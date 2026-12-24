@@ -76,6 +76,30 @@ unsafe extern "efiapi" fn stop(
     uninstall(child, &B, 7)
 }
 
+/// How often the driver has started and stopped.
+pub(crate) fn counts() -> (u64, u64) {
+    (STARTS.load(Relaxed), STOPS.load(Relaxed))
+}
+
+/// Does something while the driver is there.
+pub(crate) fn beside_driver(work: impl FnOnce(Handle)) {
+    let mut binding = DriverBinding {
+        supported: at(supported as Offer as *const ()),
+        start: at(start as Offer as *const ()),
+        stop: at(stop as Stop as *const ()),
+        version: 0x10,
+        padding: 0,
+        image: handle(),
+        driver: 0,
+    };
+    let place = at(&raw mut binding);
+    let (_, agent) = install(0, &DRIVER_BINDING, place);
+    let driver = place.saturating_add(core::mem::offset_of!(DriverBinding, driver) as u64);
+    crate::guest::write(driver, agent);
+    work(agent);
+    same!(uninstall(agent, &DRIVER_BINDING, place), Status::SUCCESS);
+}
+
 pub(crate) fn test() {
     let (bad, done) = (Status::INVALID_PARAMETER, Status::SUCCESS);
     let connect = |controller, list, path| call!(connect_controller(controller, list, path, 1));
@@ -91,44 +115,32 @@ pub(crate) fn test() {
     same!(disconnect(controller, 0, 77), bad);
     same!(disconnect(controller, 0, 0), done);
 
-    let mut binding = DriverBinding {
-        supported: at(supported as Offer as *const ()),
-        start: at(start as Offer as *const ()),
-        stop: 0,
-        version: 0x10,
-        padding: 0,
-        image: handle(),
-        driver: 0,
-    };
-    let (_, agent) = install(0, &DRIVER_BINDING, at(&raw const binding));
-    let place = at(&raw mut binding);
-    crate::guest::write(
-        place,
-        DriverBinding {
-            driver: agent,
-            ..binding
-        },
-    );
-    // A driver without all its functions is not called.
-    same!(connect(controller, 0, 0), Status::NOT_FOUND);
-    let stop = at(stop as Stop as *const ());
-    crate::guest::write(
-        place,
-        DriverBinding {
-            driver: agent,
-            stop,
-            ..binding
-        },
-    );
-    same!(connect(controller, 0, 0), done);
-    same!(STARTS.load(Relaxed), 1);
-    // It has the controller now, so it does not start again.
-    same!(connect(controller, at(&[agent, 0]), 0), Status::NOT_FOUND);
-    same!(disconnect(controller, agent, CHILD.load(Relaxed)), done);
-    same!(STOPS.load(Relaxed), 2);
-    // The protocol goes only after the driver has let go of it.
-    same!(connect(controller, at(&[agent, 0]), 0), done);
-    same!(uninstall(controller, &A, 1), done);
-    same!((STARTS.load(Relaxed), STOPS.load(Relaxed)), (2, 4));
-    same!(uninstall(agent, &DRIVER_BINDING, place), done);
+    beside_driver(|agent| {
+        same!(connect(controller, 0, 0), done);
+        same!(counts(), (1, 0));
+        // It has the controller now, so it does not start again.
+        same!(connect(controller, at(&[agent, 0]), 0), Status::NOT_FOUND);
+        same!(disconnect(controller, agent, CHILD.load(Relaxed)), done);
+        same!(counts(), (1, 2));
+        // The protocol goes only after the driver has let go of it.
+        same!(connect(controller, at(&[agent, 0]), 0), done);
+        // A driver without all its functions is not called.
+        let mut place = 0;
+        same!(
+            call!(handle_protocol(
+                agent,
+                at(&DRIVER_BINDING),
+                at(&raw mut place)
+            )),
+            done
+        );
+        let whole: DriverBinding = read(place);
+        crate::guest::write(place, DriverBinding { stop: 0, ..whole });
+        let (_, other) = install(0, &A, 1);
+        same!(connect(other, 0, 0), Status::NOT_FOUND);
+        crate::guest::write(place, whole);
+        same!(uninstall(other, &A, 1), done);
+        same!(uninstall(controller, &A, 1), done);
+        same!(counts(), (2, 4));
+    });
 }

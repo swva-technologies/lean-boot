@@ -201,6 +201,20 @@ fn lists() {
         (handle_protocol(h, &A), handle_protocol(h, &B)),
         ((DONE, 1), (DONE, 2))
     );
+    // One that is not there, or is named twice, keeps them all, though the others are the last
+    // ones of the handle.
+    for (guid, interface) in [(at(&LOADED_IMAGE), 3), (a, 1)] {
+        same!(
+            call!(uninstall_multiple(
+                h, a, 1, b, 2, guid, interface, 0, 0, 0, 0
+            )),
+            BAD
+        );
+        same!(
+            (handle_protocol(h, &A), handle_protocol(h, &B)),
+            ((DONE, 1), (DONE, 2))
+        );
+    }
     // The second is there already, so the first does not stay. The list goes onto the stack.
     let (c, d) = (Guid::new(0xc, 0, 0, [0; 8]), Guid::new(0xd, 0, 0, [0; 8]));
     let e = Guid::new(0xe, 0, 0, [0; 8]);
@@ -238,7 +252,7 @@ fn lists() {
         DONE
     );
     same!(handle_protocol(h, &e), (DONE, 5));
-    // One that is not there brings the others back.
+    // With one that is not there, the others stay.
     same!(
         call!(uninstall_multiple(
             h,

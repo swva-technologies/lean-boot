@@ -57,6 +57,7 @@ pub(crate) fn install(
         Some(handle) => s.handles.install(handle, id, interface).map(|()| handle),
     };
     let handle = made.map_err(refused)?;
+    s.changes.note(handle);
     let target = Target {
         handle,
         protocol: id,
@@ -70,10 +71,26 @@ pub(crate) fn install(
             Ok(handle)
         }
         Err(status) => {
-            let _ = s.handles.uninstall(handle, id, interface);
+            let _ = take(s, handle, id, interface);
             Err(status)
         }
     }
+}
+
+/// Takes a protocol from a handle, whoever uses it. The last one closes the handle.
+pub(crate) fn take(
+    s: &mut State,
+    handle: Handle,
+    id: Protocol,
+    interface: Address,
+) -> Result<(), Refusal> {
+    s.handles.uninstall(handle, id, interface)?;
+    if s.handles.is_open(handle) {
+        s.changes.note(handle);
+    } else {
+        s.changes.forget(handle);
+    }
+    Ok(())
 }
 
 /// `InstallProtocolInterface`.
@@ -96,8 +113,16 @@ pub(crate) extern "efiapi" fn install_protocol(
     })
 }
 
-/// Makes the drivers give a protocol back, so that it can go. The uses that need no care are
-/// forgotten.
+/// Whether a protocol is on a handle with this interface.
+fn check(s: &mut State, handle: Handle, id: Protocol, interface: Address) -> Result<(), Status> {
+    match s.handles.find(handle, id) {
+        Ok(found) if found == interface => Ok(()),
+        Ok(_) => Err(Status::NOT_FOUND),
+        Err(refusal) => Err(absent(refusal, Status::NOT_FOUND)),
+    }
+}
+
+/// Makes the drivers give a protocol back, so that it can go.
 fn release(handle: Handle, id: Protocol, interface: Address) -> Result<(), Status> {
     let target = Target {
         handle,
@@ -105,17 +130,13 @@ fn release(handle: Handle, id: Protocol, interface: Address) -> Result<(), Statu
     };
     loop {
         let driver = with(|s| {
-            let found = s.handles.find(handle, id);
-            let found = found.map_err(|e| absent(e, Status::NOT_FOUND))?;
-            if found != interface {
-                return Err(Status::NOT_FOUND);
-            }
+            check(s, handle, id, interface)?;
             let mut uses = s.uses.of(target);
             let driver = uses.find(|u| u.attributes & opens::BY_DRIVER != 0);
-            Ok(driver.map(|u| (u.agent, u.controller)))
+            Ok::<_, Status>(driver.map(|u| (u.agent, u.controller)))
         })?;
         let Some((agent, controller)) = driver else {
-            break;
+            return Ok(());
         };
         let _ = controllers::disconnect(controller, Some(agent), None);
         let still = with(|s| {
@@ -128,30 +149,65 @@ fn release(handle: Handle, id: Protocol, interface: Address) -> Result<(), Statu
             return Err(Status::ACCESS_DENIED);
         }
     }
-    with(|s| {
-        const LIGHT: u32 = opens::BY_HANDLE | opens::GET | opens::TEST;
-        s.uses
-            .forget(|u| u.target == target && u.attributes & LIGHT != 0);
-        if s.uses.of(target).next().is_some() {
-            return Err(Status::ACCESS_DENIED);
-        }
-        Ok(())
-    })
 }
 
-/// Takes a protocol from a handle.
-fn uninstall(handle: Handle, id: Protocol, interface: Address) -> Result<(), Status> {
-    if let Err(status) = release(handle, id, interface) {
-        if status == Status::ACCESS_DENIED {
-            // Drivers that gave way get the controller back.
-            let _ = controllers::connect(handle, &[], 0, true);
-        }
-        return Err(status);
+/// Whether a protocol has only uses that end without a word when it goes.
+fn unused(s: &State, handle: Handle, id: Protocol) -> Result<(), Status> {
+    const LIGHT: u32 = opens::BY_HANDLE | opens::GET | opens::TEST;
+    let target = Target {
+        handle,
+        protocol: id,
+    };
+    if s.uses.of(target).any(|u| u.attributes & LIGHT == 0) {
+        return Err(Status::ACCESS_DENIED);
     }
-    with(|s| {
-        let gone = s.handles.uninstall(handle, id, interface);
-        gone.map_err(|e| absent(e, Status::NOT_FOUND))
-    })
+    Ok(())
+}
+
+/// Forgets the uses of a protocol.
+fn forget_uses(s: &mut State, handle: Handle, id: Protocol) {
+    let target = Target {
+        handle,
+        protocol: id,
+    };
+    s.uses.forget(|u| u.target == target);
+}
+
+/// Takes protocols from a handle, all or none. No protocol goes until it is sure that every
+/// one can, because a handle without protocols is closed for good.
+fn uninstall(handle: Handle, pairs: &[(Protocol, Address)]) -> Result<(), Status> {
+    let all = |s: &mut State| {
+        for (i, &(id, interface)) in pairs.iter().enumerate() {
+            check(s, handle, id, interface)?;
+            if pairs.iter().take(i).any(|&(other, _)| other == id) {
+                return Err(Status::NOT_FOUND);
+            }
+        }
+        Ok(())
+    };
+    with(all)?;
+    let released = pairs
+        .iter()
+        .try_for_each(|&(id, interface)| release(handle, id, interface));
+    // The drivers were called, so everything is looked at again.
+    let done = released.and_then(|()| {
+        with(|s| {
+            all(s)?;
+            for &(id, _) in pairs {
+                unused(s, handle, id)?;
+            }
+            for &(id, interface) in pairs {
+                forget_uses(s, handle, id);
+                take(s, handle, id, interface).map_err(|e| absent(e, Status::NOT_FOUND))?;
+            }
+            Ok(())
+        })
+    });
+    if done == Err(Status::ACCESS_DENIED) {
+        // Drivers that gave way get the controller back.
+        let _ = controllers::connect(handle, &[], 0, true);
+    }
+    done
 }
 
 /// `UninstallProtocolInterface`.
@@ -167,7 +223,7 @@ pub(crate) extern "efiapi" fn uninstall_protocol(
     });
     known
         .done()
-        .and_then(|()| uninstall(handle, id, interface))
+        .and_then(|()| uninstall(handle, &[(id, interface)]))
         .into()
 }
 
@@ -186,8 +242,11 @@ pub(crate) extern "efiapi" fn reinstall_protocol(
     let done = known.done().and_then(|()| {
         release(handle, id, old)?;
         serve(|s| {
+            unused(s, handle, id)?;
             let done = s.handles.replace(handle, id, old, new);
             done.map_err(|e| absent(e, Status::NOT_FOUND))?;
+            forget_uses(s, handle, id);
+            s.changes.note(handle);
             let target = Target {
                 handle,
                 protocol: id,
@@ -255,7 +314,7 @@ pub(crate) extern "C" fn install_list(place: Address, list: Address) -> Status {
                 Err(status) => {
                     let undone = list.pairs().iter().take(done);
                     for &(id, interface) in undone.rev() {
-                        let _ = s.handles.uninstall(handle.unwrap_or(0), id, interface);
+                        let _ = take(s, handle.unwrap_or(0), id, interface);
                     }
                     return Err(status);
                 }
@@ -273,8 +332,8 @@ fn path_is_known(s: &State, path: Address) -> bool {
     entries.any(|e| e.protocol == protocol(DEVICE_PATH) && bytes(e.interface) == Some(new))
 }
 
-/// `UninstallMultipleProtocolInterfaces`, with the address of its list. If one cannot go, those
-/// that went come back.
+/// `UninstallMultipleProtocolInterfaces`, with the address of its list. If one cannot go, all
+/// stay.
 pub(crate) extern "C" fn uninstall_list(handle: Handle, list: Address) -> Status {
     let mut read = None;
     let known = serve(|s| {
@@ -284,19 +343,8 @@ pub(crate) extern "C" fn uninstall_list(handle: Handle, list: Address) -> Status
     let (Status::SUCCESS, Some(list)) = (known, read) else {
         return known;
     };
-    for (done, &(id, interface)) in list.pairs().iter().enumerate() {
-        if uninstall(handle, id, interface).is_err() {
-            // The handle is still there, because this protocol is or because there never was
-            // one.
-            return serve(|s| {
-                for &(id, interface) in list.pairs().iter().take(done) {
-                    let _ = install(s, Some(handle), id, interface);
-                }
-                Err(Status::INVALID_PARAMETER)
-            });
-        }
-    }
-    Status::SUCCESS
+    let done = uninstall(handle, list.pairs());
+    done.map_err(|_| Status::INVALID_PARAMETER).into()
 }
 
 /// `HandleProtocol`, which is an old form of `OpenProtocol`.

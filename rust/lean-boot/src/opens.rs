@@ -4,7 +4,7 @@
 //! The proved table in `lean-boot-handles` says which protocols there are. This remembers the
 //! rest: the uses that `OpenProtocol` records, and what `RegisterProtocolNotify` promises.
 
-use lean_boot_handles::Protocol;
+use lean_boot_handles::{ENTRIES, Protocol};
 use lean_boot_uefi::Status;
 use lean_boot_uefi::tables::OpenProtocolInformation;
 
@@ -323,6 +323,63 @@ impl Watches {
     }
 }
 
+/// Which open handles changed last, so that `StartImage` finds those a program has changed.
+#[derive(Debug)]
+pub struct Changes {
+    /// Goes up with each change.
+    count: u64,
+    /// Handles, and the count at the last change of each. Each open handle has a protocol, so
+    /// there are never more than the table of protocols has entries.
+    last: [Option<(u64, u64)>; ENTRIES],
+}
+
+impl Default for Changes {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Changes {
+    /// None.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            count: 0,
+            last: [None; ENTRIES],
+        }
+    }
+
+    /// How many changes there were.
+    #[must_use]
+    pub const fn count(&self) -> u64 {
+        self.count
+    }
+
+    /// Notes that a handle was made, or that its protocols changed.
+    pub fn note(&mut self, handle: u64) {
+        self.forget(handle);
+        self.count = self.count.saturating_add(1);
+        if let Some(place) = self.last.iter_mut().find(|place| place.is_none()) {
+            *place = Some((handle, self.count));
+        }
+    }
+
+    /// Forgets a handle, which is closed.
+    pub fn forget(&mut self, handle: u64) {
+        for place in &mut self.last {
+            if place.is_some_and(|(h, _)| h == handle) {
+                *place = None;
+            }
+        }
+    }
+
+    /// The handles that changed after there were `count` changes, in no order.
+    pub fn since(&self, count: u64) -> impl Iterator<Item = u64> {
+        let changed = self.last.iter().flatten();
+        changed.filter(move |(_, c)| *c > count).map(|(h, _)| *h)
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -402,5 +459,32 @@ mod tests {
         }
         w.end(100);
         assert_eq!(w.note(TARGET).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn changes_are_found_by_when_they_were() {
+        let mut c = Changes::new();
+        c.note(1);
+        c.note(2);
+        let before = c.count();
+        assert_eq!(c.since(before).count(), 0);
+        for handle in [3, 1, 4, 3] {
+            c.note(handle);
+        }
+        c.forget(4);
+        let mut changed: Vec<_> = c.since(before).collect();
+        changed.sort_unstable();
+        assert_eq!(changed, [1, 3]);
+    }
+
+    #[test]
+    fn every_open_handle_has_a_place() {
+        let mut c = Changes::new();
+        let open = ENTRIES as u64;
+        for handle in 1..=2 * open {
+            c.forget(handle.saturating_sub(open));
+            c.note(handle);
+        }
+        assert_eq!(c.since(0).count(), ENTRIES);
     }
 }

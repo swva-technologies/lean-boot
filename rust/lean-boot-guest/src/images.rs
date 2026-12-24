@@ -5,7 +5,9 @@ use lean_boot_uefi::protocols::{LOADED_IMAGE, LoadedImage};
 use lean_boot_uefi::{Address, Handle, Status};
 
 use crate::child;
+use crate::drivers::{beside_driver, counts};
 use crate::guest::{ABORTED, NOWHERE, Options, at, call, conclude, handle, read, same, write};
+use crate::handles::{A, uninstall};
 use crate::memory::{kind_of, map, pool};
 
 const DONE: Status = Status::SUCCESS;
@@ -84,7 +86,9 @@ pub(crate) fn test(options: &Options) -> Status {
     same!(call!(start_image(handle(), 0, 0)), BAD);
     same!(call!(start_image(77, 0, 0)), BAD);
     drivers(options);
+    connects(options);
     files(options);
+    full(options);
     conclude("programs")
 }
 
@@ -154,6 +158,86 @@ fn drivers(options: &Options) {
         same!(kind_of(base).0, Some(if unloads { 7 } else { 3 }));
     }
     copy.free();
+}
+
+/// Drivers are connected to what a program has made or changed before it is said to have ended.
+fn connects(options: &Options) {
+    beside_driver(|_| {
+        let before = counts();
+        let (status, image) = load(options.file, options.length);
+        same!(status, DONE);
+        let part = Options {
+            part: child::MAKES,
+            ..*options
+        };
+        same!(start(image, &part).0, DONE);
+        same!((counts().0 - before.0, counts().1), (2, before.1));
+        // The driver lets go of both, the one it was told of last included.
+        let mut handles = [0_u64; 4];
+        let mut size = 32_u64;
+        let found = call!(locate_handle(
+            2,
+            at(&A),
+            0,
+            at(&raw mut size),
+            at(handles.as_mut_ptr())
+        ));
+        same!((found, size), (DONE, 16));
+        same!(handles.contains(&handle()), true);
+        for &handle in handles.iter().take(2) {
+            same!(uninstall(handle, &A, child::MADE), DONE);
+        }
+    });
+}
+
+/// A program between pages of the same kind cannot go while the memory map has no room for the
+/// two entries that this leaves. It is still there then, and can go later.
+fn full(options: &Options) {
+    let (status, image) = load(options.file, options.length);
+    same!(status, DONE);
+    let own: LoadedImage = read(about(image));
+    let count = own.size / 4096;
+    same!(call!(unload_image(image)), DONE);
+    // The same pages again, with one more on each side.
+    let mut around = 0_u64;
+    let place = at(&raw mut around);
+    same!(call!(allocate_pages(0, 1, count + 2, place)), DONE);
+    let inside = around.saturating_add(4096);
+    same!(call!(free_pages(inside, count)), DONE);
+    let (status, image) = load(options.file, options.length);
+    same!(
+        (status, read::<LoadedImage>(about(image)).base),
+        (DONE, inside)
+    );
+    // Each block has an entry of its own, and holds the address of the one before it.
+    let mut last = 0;
+    let refused = loop {
+        let (status, block) = pool(2, 8);
+        if status != DONE {
+            break status;
+        }
+        write(block, last);
+        last = block;
+    };
+    same!(refused, Status::OUT_OF_RESOURCES);
+    same!(call!(unload_image(image)), Status::OUT_OF_RESOURCES);
+    let mut own = 0_u64;
+    let found = call!(handle_protocol(image, at(&LOADED_IMAGE), at(&raw mut own)));
+    same!(found, DONE);
+    same!(call!(start_image(image, 0, 0)), BAD);
+    let mut good = true;
+    while last != 0 {
+        let before = read(last);
+        good &= call!(free_pool(last)) == DONE;
+        last = before;
+    }
+    same!(good, true);
+    same!(call!(unload_image(image)), DONE);
+    same!(call!(unload_image(image)), BAD);
+    same!(kind_of(inside).0, Some(7));
+    for page in [around, inside.saturating_add(count * 4096)] {
+        same!(call!(free_pages(page, 1)), DONE);
+    }
 }
 
 /// Files that are not programs, or not good ones.

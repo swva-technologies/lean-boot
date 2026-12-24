@@ -6,11 +6,11 @@ use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use lean_boot_uefi::{
     Address, EVENT_EXIT_BOOT_SERVICES, EVENT_NOTIFY_SIGNAL, EVENT_NOTIFY_WAIT, EVENT_TIMER, Event,
-    Guid, Status, tpl,
+    Guid, Status, groups, tpl,
 };
 
 use crate::guest::{NOWHERE, at, call, conclude, same};
-use crate::memory::pool;
+use crate::memory::{map, pool};
 
 /// Units of 100 ns in a millisecond.
 const MILLISECOND: u64 = 10_000;
@@ -96,6 +96,13 @@ unsafe extern "efiapi" fn third(event: Event, context: Address) {
     }
 }
 
+/// Only counts. A function that hears of changes of the memory map may not change it.
+unsafe extern "efiapi" fn counted(_: Event, context: Address) {
+    let seen = core::ptr::with_exposed_provenance::<Seen>(context as usize);
+    // SAFETY: as in `notified`.
+    unsafe { &*seen }.calls.fetch_add(1, Relaxed);
+}
+
 /// The address of `notified`.
 fn function() -> Address {
     at(notified as *const ())
@@ -136,6 +143,7 @@ fn wait(events: [Event; 2]) -> (Status, u64) {
 pub(crate) fn test() -> Status {
     arguments();
     signals();
+    map_changes();
     for level in [tpl::CALLBACK, tpl::NOTIFY] {
         timers(level);
         levels(level);
@@ -260,9 +268,51 @@ fn signals() {
     }
     same!(call!(signal_event(pair[1])), Status::SUCCESS);
     same!(a.calls.load(Relaxed), 2);
+    // A timer of the group signals them too.
+    let mut timer = 0;
+    let made = call!(create_event_ex(
+        EVENT_TIMER,
+        0,
+        0,
+        0,
+        at(&group),
+        at(&raw mut timer)
+    ));
+    same!(made, Status::SUCCESS);
+    same!(call!(set_timer(timer, RELATIVE, 1)), Status::SUCCESS);
+    same!(wait([timer, timer]), (Status::SUCCESS, 0));
+    same!(a.calls.load(Relaxed), 4);
+    close(timer);
     for event in [plain, high, low, pair[0], pair[1]] {
         close(event);
     }
+}
+
+/// Who asks for it hears of every change of the memory map.
+fn map_changes() {
+    let seen = Seen::default();
+    let mut event = 0;
+    let made = call!(create_event_ex(
+        EVENT_NOTIFY_SIGNAL,
+        tpl::CALLBACK,
+        at(counted as *const ()),
+        at(&seen),
+        at(&groups::MEMORY_MAP_CHANGE),
+        at(&raw mut event)
+    ));
+    same!(made, Status::SUCCESS);
+    let calls = || seen.calls.load(Relaxed);
+    same!(calls(), 0);
+    let (status, block) = pool(2, 100);
+    same!((status, calls()), (Status::SUCCESS, 1));
+    let key = map(|_| ()).1;
+    same!(calls(), 1);
+    // What fails changes nothing.
+    same!(pool(2, u64::MAX).0.is_error(), true);
+    same!((map(|_| ()).1, calls()), (key, 1));
+    same!(call!(free_pool(block)), Status::SUCCESS);
+    same!(calls(), 2);
+    close(event);
 }
 
 /// A timer whose function runs at a level.

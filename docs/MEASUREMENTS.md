@@ -105,8 +105,8 @@ versions of each give the specification's answers: to 17,920 calls on tables of 
 
 | | Bytes |
 |---|---|
-| Image file | 178,912 |
-| Memory it takes, `image_size` | 1,060,864 |
+| Image file | 195,312 |
+| Memory it takes, `image_size` | 1,077,248 |
 | of that, page tables | 524,288 |
 | of that, stacks and their guard page | 274,432 |
 
@@ -115,5 +115,5 @@ A program runs on the firmware's stack of 256 KiB. UEFI asks for 128 KiB.
 On QEMU's `virt` board with 1 GiB of RAM, 6 of the 128 page tables are used at the start, and
 the memory map has 6 of its 1,024 entries.
 
-**The test program.** It makes 959 checks, on QEMU's `virt` board and, by hand, on an emulated
+**The test program.** It makes 1,010 checks, on QEMU's `virt` board and, by hand, on an emulated
 Raspberry Pi 5, whose interrupt controller is a GIC-400. All pass on both.

@@ -307,11 +307,13 @@ impl Events {
         Ok(())
     }
 
-    /// Signals the events whose timers are due. A timer that was due more than once since
-    /// the last look signals once.
+    /// Signals the events whose timers are due, each with its group. A timer that was due
+    /// more than once since the last look signals once.
     pub fn expire(&mut self, now: u64) {
-        self.raise(|e| e.due.is_some_and(|due| due <= now));
-        for event in self.events.iter_mut().flatten() {
+        for place in 0..EVENTS {
+            let Some(event) = self.events.get_mut(place).and_then(Option::as_mut) else {
+                continue;
+            };
             let Some(due) = event.due.filter(|&due| due <= now) else {
                 continue;
             };
@@ -322,6 +324,9 @@ impl Events {
                     let ticks = missed.saturating_add(1).saturating_mul(event.period);
                     due.saturating_add(ticks)
                 });
+            let number = event.number;
+            // It is an event, since it was just found.
+            let _ = self.signal(number);
         }
     }
 
@@ -449,6 +454,23 @@ mod tests {
         e.signal(b.unwrap()).unwrap();
         assert_eq!(next(&mut e, tpl::APPLICATION), Some(a.unwrap()));
         assert_eq!(e.check(b.unwrap()), Ok(Checked::Signaled));
+        assert_eq!(e.check(other), Ok(Checked::Waiting));
+    }
+
+    #[test]
+    fn a_timer_signals_its_group() {
+        let mut e = Events::new();
+        let group = Some(groups::MEMORY_MAP_CHANGE);
+        let timer = e.create(EVENT_TIMER, 0, 0, 0, group, |_| true).unwrap();
+        let peer = e.create(EVENT_NOTIFY_SIGNAL, tpl::CALLBACK, CODE, 0, group, |_| true);
+        let other = make(&mut e, 0, 0);
+        e.set_timer(timer, Timer::Periodic(10), 0).unwrap();
+        e.expire(9);
+        assert_eq!(next(&mut e, tpl::APPLICATION), None);
+        e.expire(10);
+        assert_eq!(next(&mut e, tpl::APPLICATION), Some(peer.unwrap()));
+        assert_eq!(e.next_due(), Some(20));
+        assert_eq!(e.check(timer), Ok(Checked::Signaled));
         assert_eq!(e.check(other), Ok(Checked::Waiting));
     }
 

@@ -8,7 +8,7 @@
 use core::fmt::Write;
 
 use lean_boot::events::{Checked, Timer};
-use lean_boot_uefi::{Event, Status, tpl};
+use lean_boot_uefi::{Event, Status, groups, tpl};
 
 use crate::calls;
 use crate::processor;
@@ -83,7 +83,16 @@ pub(crate) extern "C" fn interrupted() {
 
 /// Calls every function that waits and has a level above this one. Interrupts are let through
 /// in each, and it may call back into the firmware.
+///
+/// Every service comes by here when it is done, so this is where a change of the memory map is
+/// seen.
 fn dispatch(level: u64) {
+    with(|s| {
+        let key = s.memory.key();
+        if core::mem::replace(&mut s.told, key) != key {
+            s.events.signal_group(groups::MEMORY_MAP_CHANGE);
+        }
+    });
     while let Some(notification) = with(|s| s.events.take_next(level)) {
         processor::unmasked(|| calls::notify(&notification));
     }

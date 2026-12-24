@@ -13,16 +13,26 @@ use lean_boot_memory::{Kind, Place};
 use lean_boot_uefi::protocols::{DEVICE_PATH, LOADED_IMAGE, LOADED_IMAGE_DEVICE_PATH, LoadedImage};
 use lean_boot_uefi::{Address, Handle, Status};
 
-use crate::protocols::{install, locate_path, path_bytes, protocol};
+use crate::protocols::{install, locate_path, path_bytes, protocol, take};
 use crate::registers::Console;
 use crate::services::serve;
 use crate::state::{State, with};
-use crate::{calls, processor, time};
+use crate::{calls, controllers, processor, time};
 
 /// How many programs can be loaded at a time.
 pub(crate) const IMAGES: usize = 16;
 /// The subsystem of an application, which goes when it ends.
 const APPLICATION: u64 = 10;
+
+/// How far a program is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    Loaded,
+    /// It runs, or it is a driver that stays.
+    Started,
+    /// None of its code is called any more, and only its memory is left to be given back.
+    Over,
+}
 
 /// A loaded program.
 #[derive(Clone, Copy)]
@@ -38,7 +48,7 @@ struct Image {
     block: Address,
     /// Its whole device path in that block, or 0.
     path: Address,
-    started: bool,
+    stage: Stage,
     /// The place of the program that was running when it started, if any.
     before: Option<usize>,
     /// What it gave `Exit`: the size and the address.
@@ -198,7 +208,7 @@ fn load(s: &mut State, parent: Handle, path: Address, file: Range<u64>) -> Resul
             subsystem,
             block,
             path,
-            started: false,
+            stage: Stage::Loaded,
             before: None,
             exit_data: (0, 0),
         });
@@ -331,30 +341,54 @@ fn name(s: &mut State, block: Address, path: Address) -> Result<Handle, Status> 
     let handle = install(s, None, protocol(LOADED_IMAGE), block)?;
     let named = install(s, Some(handle), protocol(LOADED_IMAGE_DEVICE_PATH), path);
     if named.is_err() {
-        let _ = s.handles.uninstall(handle, protocol(LOADED_IMAGE), block);
+        let _ = take(s, handle, protocol(LOADED_IMAGE), block);
     }
     named
 }
 
-/// Takes a program that does not run out of memory.
+/// Takes a program that does not run any more out of memory. If the memory map has no room for
+/// that, the program is still there, and can be unloaded later.
 fn remove(s: &mut State, handle: Handle) -> Result<(), Status> {
-    let (place, &mut image) = s.images.get(handle)?;
+    let (place, image) = s.images.get(handle)?;
+    image.stage = Stage::Over;
+    let image = *image;
+    let end = image.start.saturating_add(image.pages.saturating_mul(PAGE));
+    // Nothing may call its functions any more.
+    s.events.close_within(image.start, end);
+    let freed = free_pages(s, image.start, image.pages);
+    if freed == Err(Status::OUT_OF_RESOURCES) {
+        return freed;
+    }
     if let Some(place) = s.images.images.get_mut(place) {
         *place = None;
     }
-    let end = image.start.saturating_add(image.pages.saturating_mul(PAGE));
-    // Its functions go, so nothing may call them.
-    s.events.close_within(image.start, end);
     s.uses
         .forget(|u| u.agent == handle || u.target.handle == handle);
     for (id, interface) in [
         (LOADED_IMAGE, image.block),
         (LOADED_IMAGE_DEVICE_PATH, image.path),
     ] {
-        let _ = s.handles.uninstall(handle, protocol(id), interface);
+        let _ = take(s, handle, protocol(id), interface);
     }
     let _ = s.memory.free_pool(image.block);
-    free_pages(s, image.start, image.pages)
+    // It is an error if the program has given its own pages back.
+    freed
+}
+
+/// Connects drivers to the handles that were made or changed after there were `count` changes.
+/// UEFI has `StartImage` do this for old drivers, which leave it to the firmware.
+fn connect_changed(count: u64) {
+    // Handles count up. Those that drivers make meanwhile are left to the drivers, so this
+    // ends.
+    let newest = with(|s| s.changes.since(count).max()).unwrap_or(0);
+    let mut last = 0;
+    while let Some(handle) = with(|s| {
+        let changed = s.changes.since(count);
+        changed.filter(|&h| last < h && h <= newest).min()
+    }) {
+        let _ = controllers::connect(handle, &[], 0, true);
+        last = handle;
+    }
 }
 
 /// `LoadImage`.
@@ -382,13 +416,15 @@ pub(crate) extern "efiapi" fn load_image(
     })
 }
 
-/// `StartImage`. It comes back when the program ends.
+/// `StartImage`. It comes back when the program has ended and drivers are connected to what it
+/// has made.
 pub(crate) extern "efiapi" fn start_image(
     handle: Handle,
     size_place: Address,
     data_place: Address,
 ) -> Status {
     let mut start = None;
+    let mut changes = 0;
     let ready = serve(|s| {
         if size_place != 0 {
             s.reach.can_store::<u64>(size_place)?;
@@ -398,12 +434,13 @@ pub(crate) extern "efiapi" fn start_image(
         }
         let before = s.images.running;
         let (place, image) = s.images.get(handle)?;
-        if image.started {
+        if image.stage != Stage::Loaded {
             return Err(Status::INVALID_PARAMETER);
         }
-        image.started = true;
+        image.stage = Stage::Started;
         image.before = before;
         start = Some((place, image.entry, s.system, s.events.tpl()));
+        changes = s.changes.count();
         s.images.running = Some(place);
         Ok(())
     });
@@ -433,6 +470,7 @@ pub(crate) extern "efiapi" fn start_image(
         }
     });
     time::return_to(level);
+    connect_changed(changes);
     status
 }
 
@@ -447,7 +485,7 @@ pub(crate) extern "efiapi" fn exit(
     let done = serve(|s| {
         let now = s.images.running;
         let (place, image) = s.images.get(handle)?;
-        if !image.started {
+        if image.stage != Stage::Started {
             return remove(s, handle);
         }
         if now != Some(place) {
@@ -471,8 +509,8 @@ pub(crate) extern "efiapi" fn unload_image(handle: Handle) -> Status {
     let mut function = 0;
     let known = serve(|s| {
         let (_, image) = s.images.get(handle)?;
-        let (started, block) = (image.started, image.block);
-        if started {
+        let (stage, block) = (image.stage, image.block);
+        if stage == Stage::Started {
             function = s.reach.load::<LoadedImage>(block)?.unload;
             // A program that runs, or a driver that cannot go.
             if !s.reach.is_code(function) {

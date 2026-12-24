@@ -25,12 +25,12 @@ UEFI requires every function pointer to be valid, so none is absent.
 | `SetTimer`, `SignalEvent`, `CheckEvent` | Yes, 4 | a period of 0 is 10 ms |
 | `WaitForEvent` | Yes, 4 | sleeps with `WFI`. A function of the type `EVT_NOTIFY_WAIT` is called 100 times a second (D25) |
 | `InstallProtocolInterface`, `ReinstallProtocolInterface`, `UninstallProtocolInterface` | Yes, 4 | at most 512 protocols on all handles together |
-| `InstallMultipleProtocolInterfaces`, `UninstallMultipleProtocolInterfaces` | Yes, 4 | variadic in C, so entered through a few lines of assembly. At most 32 protocols in one call |
+| `InstallMultipleProtocolInterfaces`, `UninstallMultipleProtocolInterfaces` | Yes, 4 | variadic in C, so entered through a few lines of assembly. At most 32 protocols in one call. The second takes all of them or none, and nothing goes before it is sure that all can |
 | `HandleProtocol`, `OpenProtocol`, `CloseProtocol`, `OpenProtocolInformation` | Yes, 4 | at most 256 uses are kept |
 | `ProtocolsPerHandle`, `LocateHandle`, `LocateHandleBuffer`, `LocateProtocol`, `LocateDevicePath`, `RegisterProtocolNotify` | Yes, 4 | at most 32 registrations. A device path is at most 4,096 bytes |
 | `ConnectController`, `DisconnectController` | Yes, 4 | works for drivers a program installed; EBBR drops the override protocols, so the order is the caller's list and then the drivers' versions. At most 32 drivers, and children 8 levels deep |
 | `InstallConfigurationTable` | Yes, 4 | at most 32 tables |
-| `LoadImage`, `StartImage`, `Exit`, `UnloadImage` | Yes, 4 | at most 16 programs at a time. From memory; without bytes, `EFI_NOT_FOUND` until 6, then from a device path, through the file system or `EFI_LOAD_FILE_PROTOCOL` |
+| `LoadImage`, `StartImage`, `Exit`, `UnloadImage` | Yes, 4 | at most 16 programs at a time. `StartImage` connects drivers to the handles that the program made or changed. From memory; without bytes, `EFI_NOT_FOUND` until 6, then from a device path, through the file system or `EFI_LOAD_FILE_PROTOCOL` |
 | `ExitBootServices` | Yes, 4 | see below |
 | `Stall`, `SetWatchdogTimer` | Yes, 4 | the watchdog resets the guest; the boot manager sets it to 5 minutes |
 | `CalculateCrc32`, `CopyMem`, `SetMem` | Yes, 4 | the last two have no status, so with a bad range they do nothing and say so on the debug console |
@@ -48,7 +48,11 @@ program returns or calls `Exit` then, the firmware says so and powers the guest 
 **When memory runs out.** The map has room for 1,024 entries. A call that would need one more
 returns `EFI_OUT_OF_RESOURCES` and changes nothing. That can be `FreePages`. Pages of one type
 that touch are one entry, even if several calls gave them out, so freeing what one of those calls
-gave out can split the entry. `FreePool` never needs room.
+gave out can split the entry. `FreePool` never needs room. If `UnloadImage` finds no room, the
+program is over but still loaded, and can be unloaded later.
+
+**The group `MEMORY_MAP_CHANGE`** is signaled at the end of every service that changed the map.
+UEFI forbids its functions to allocate or free memory. One that does is called again and again.
 
 ## Runtime services
 

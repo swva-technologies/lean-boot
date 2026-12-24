@@ -5,6 +5,7 @@ use lean_boot_uefi::protocols::{LOADED_IMAGE, LoadedImage, Unload};
 use lean_boot_uefi::{Address, EVENT_NOTIFY_SIGNAL, EVENT_TIMER, Event, Handle, Status, tpl};
 
 use crate::guest::{ABORTED, at, call, handle, read, same, write};
+use crate::handles::{A, install};
 use crate::memory::pool;
 
 /// Returns at once.
@@ -16,11 +17,25 @@ pub(crate) const NESTS: u64 = 32;
 /// Has a function that lets it be unloaded.
 pub(crate) const UNLOADS: u64 = 33;
 
+/// Gives its parent, and a handle that it makes, a protocol that a driver looks for.
+pub(crate) const MAKES: u64 = 34;
+/// The interface of that protocol.
+pub(crate) const MADE: Address = 34;
+
 pub(crate) fn run(part: u64) -> Status {
     match part {
         RETURNS => Status::SUCCESS,
         EXITS => deep(20),
         NESTS => nest(),
+        MAKES => {
+            let parent = read::<LoadedImage>(own(handle())).parent;
+            let (made, _) = install(0, &A, MADE);
+            if made == Status::SUCCESS {
+                install(parent, &A, MADE).0
+            } else {
+                made
+            }
+        }
         UNLOADS => {
             let own = own(handle());
             let unload = at(unload as Unload as *const ());

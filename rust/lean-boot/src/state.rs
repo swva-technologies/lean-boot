@@ -11,7 +11,7 @@ use core::cell::RefCell;
 
 use lean_boot::events::Events;
 use lean_boot::memory::{self, Services};
-use lean_boot::opens::{Uses, Watches};
+use lean_boot::opens::{Changes, Uses, Watches};
 use lean_boot_handles::Table;
 
 use crate::images::Images;
@@ -28,6 +28,8 @@ pub(crate) const LOADER_WORDS: usize = lean_boot_loader::words(lean_boot_loader:
 pub(crate) struct State {
     /// The memory map.
     pub(crate) memory: Services<'static, { memory::WORDS }>,
+    /// The key of the memory map that programs were last told about.
+    pub(crate) told: u64,
     /// The page tables, and through them the memory of programs.
     pub(crate) reach: Reach,
     /// Handles and protocols.
@@ -36,6 +38,8 @@ pub(crate) struct State {
     pub(crate) uses: Uses,
     /// Who waits for which.
     pub(crate) watches: Watches,
+    /// Which handles changed when.
+    pub(crate) changes: Changes,
     /// Events and the priority level.
     pub(crate) events: Events,
     /// The clock and the watchdog.

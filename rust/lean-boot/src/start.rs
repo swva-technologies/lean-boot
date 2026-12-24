@@ -12,7 +12,7 @@ use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use lean_boot::events::Events;
 use lean_boot::fault::Frame;
 use lean_boot::memory::{self, Services};
-use lean_boot::opens::{Uses, Watches};
+use lean_boot::opens::{Changes, Uses, Watches};
 use lean_boot::plan::{self, Image, Problem};
 use lean_boot::tables::{Table as PageTable, Tables};
 use lean_boot_handles::Table;
@@ -371,11 +371,13 @@ fn boot(tree: &'static [u8], memory: &'static mut Memory, asked: u64) -> Result<
     let interrupts = unsafe { Interrupts::new(&interrupts) };
     state::begin(State {
         memory: Services::new(map),
+        told: 0,
         // The stack is not among what programs may not name, since they run on it.
         reach: Reach::new(tables, image.constants.end..image.guard.end),
         handles: Table::new(&mut memory.handles),
         uses: Uses::new(),
         watches: Watches::new(),
+        changes: Changes::new(),
         events: Events::new(),
         clock: Clock::start(interrupts),
         images: Images::new(),
