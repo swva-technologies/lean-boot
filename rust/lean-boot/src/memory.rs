@@ -226,7 +226,7 @@ mod tests {
 
     /// The map as its bytes say, by kind, address, pages and attributes.
     fn read(services: &mut Services<'_, WORDS>) -> (Vec<[u64; 4]>, MapInfo) {
-        let mut buffer = [0xff; 4096];
+        let mut buffer = std::vec![0xff; 40 * 1024];
         let (status, info) = services.get_memory_map(&mut buffer);
         assert_eq!(status, Status::SUCCESS);
         assert!(buffer.iter().skip(info.size).all(|&byte| byte == 0xff));
@@ -291,6 +291,25 @@ mod tests {
         assert_eq!(services.exit_boot_services(now.key), Ok(()));
         let refused = services.allocate_pool(Kind::LOADER_DATA, 1);
         assert_eq!(refused, Err(Status::UNSUPPORTED));
+    }
+
+    #[test]
+    fn a_full_map_refuses_a_free_that_splits_an_entry() {
+        let mut words = [0; WORDS];
+        let start = Start::new(&mut words).add(0x4000_0000, 1 << 30).unwrap();
+        let mut s = Services::new(start.done());
+        let data = Kind::LOADER_DATA;
+        let first = s.allocate_pages(Place::ANY, data, 1).unwrap();
+        s.allocate_pages(Place::ANY, data, 1).unwrap();
+        let mut last = 0;
+        while let Ok(block) = s.allocate_pool(data, 1) {
+            last = block;
+        }
+        let before = read(&mut s);
+        assert_eq!(s.free_pages(first, 1), Err(Status::OUT_OF_RESOURCES));
+        assert_eq!(read(&mut s), before);
+        assert_eq!(s.free_pool(last), Ok(()));
+        assert_eq!(s.free_pages(first, 1), Ok(()));
     }
 
     #[test]

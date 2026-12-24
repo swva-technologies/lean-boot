@@ -44,8 +44,9 @@ the notification functions did stays done. Then the timer stops, `EXIT_BOOT_SERV
 notified, the devices are reset and boot services end.
 
 **When memory runs out.** The map has room for 1,024 entries. A call that would need one more
-returns `EFI_OUT_OF_RESOURCES` and changes nothing. That can be `FreePages`, if it frees the
-middle of what was given out; freeing all of it always works.
+returns `EFI_OUT_OF_RESOURCES` and changes nothing. That can be `FreePages`. Pages of one type
+that touch are one entry, even if several calls gave them out, so freeing what one of those calls
+gave out can split the entry. `FreePool` never needs room.
 
 ## Runtime services
 
