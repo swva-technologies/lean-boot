@@ -4,7 +4,14 @@
 # `unsafe` is denied but in the modules that `scripts/check_unsafe.py` names.
 [workspace]
 resolver = "3"
-members = ["lean-boot", "lean-boot-memory", "lean-boot-test", "lean-boot-tree"]
+members = [
+    "lean-boot",
+    "lean-boot-handles",
+    "lean-boot-loader",
+    "lean-boot-memory",
+    "lean-boot-test",
+    "lean-boot-tree",
+]
 
 [workspace.package]
 version = "0.3.0"

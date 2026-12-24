@@ -19,6 +19,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     for (module, generator, vectors) in [
         ("DeviceTree", "TreeVectors.lean", "tree.vectors"),
         ("MemoryMap", "MemoryVectors.lean", "memory.vectors"),
+        ("Handles", "HandleVectors.lean", "handles.vectors"),
+        ("Loader", "ProgramVectors.lean", "programs.vectors"),
     ] {
         let generator = here.join(generator);
         println!("cargo::rerun-if-changed={}", generator.display());

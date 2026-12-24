@@ -11,12 +11,16 @@ use core::fmt::{self, Write};
 use core::hint::black_box;
 use core::panic::PanicInfo;
 
+use lean_boot_handles::{ENTRIES as ROWS, Protocol, words as rows};
+use lean_boot_loader::Next;
 use lean_boot_memory::{ENTRIES, Kind, Place, words};
 
+use crate::handles::{self, Calls as _, Handles};
 use crate::memory::{Calls, Linked, Maps, Prepare, Space};
-use crate::replay::{self, BLANK};
+use crate::programs::{self, Opens, Reads as _};
+use crate::replay::{self, BLANK, Failure};
 use crate::written_memory::Written;
-use crate::{MAPS, READERS, ROOM, written};
+use crate::{LOADERS, MAPS, READERS, ROOM, TABLES, written, written_handles, written_programs};
 
 global_asm!(
     ".section .text.entry, \"ax\"",
@@ -33,28 +37,129 @@ global_asm!(
 extern "C" fn run() -> ! {
     let mut good = true;
     for (name, read) in READERS {
-        good &= match replay::replay(read) {
-            Ok(calls) => writeln!(
-                Console,
-                "device tree, {name}: {calls} answers agree with the specification"
-            ),
-            Err(e) => writeln!(Console, "device tree, {name}: {e}").and(Err(fmt::Error)),
-        }
-        .is_ok();
+        good &= says("device tree", name, replay::replay(read));
     }
-    let mut space = Space::new();
-    for (name, live) in MAPS {
-        good &= match live(&mut space) {
-            Ok(calls) => writeln!(
-                Console,
-                "memory map, {name}: {calls} answers agree with the specification"
-            ),
-            Err(e) => writeln!(Console, "memory map, {name}: {e}").and(Err(fmt::Error)),
+    {
+        let mut space = Space::new();
+        for (name, live) in MAPS {
+            good &= says("memory map", name, live(&mut space));
         }
-        .is_ok();
+        good &= measure().is_some() && measure_map(&mut space).is_some();
     }
-    let measured = measure().and_then(|()| measure_map(&mut space));
-    stop(u64::from(!(good && measured.is_some())))
+    let mut space = handles::Space::new();
+    for (name, keep) in TABLES {
+        good &= says("handles", name, keep(&mut space));
+    }
+    for (name, open) in LOADERS {
+        good &= says("programs", name, open());
+    }
+    good &= measure_handles(&mut space).is_some() && measure_loader().is_some();
+    stop(u64::from(!good))
+}
+
+/// Says how a replay went, and whether it went well.
+fn says(what: &str, name: &str, answers: Result<usize, Failure>) -> bool {
+    match answers {
+        Ok(calls) => writeln!(
+            Console,
+            "{what}, {name}: {calls} answers agree with the specification"
+        ),
+        Err(e) => writeln!(Console, "{what}, {name}: {e}").and(Err(fmt::Error)),
+    }
+    .is_ok()
+}
+
+/// Prints the counts of some calls beside those of the same calls written in Rust.
+fn compare(names: &[&str], linked: &[u64], direct: &[u64]) -> Option<()> {
+    for ((name, lean), rust) in names.iter().zip(linked).zip(direct) {
+        // A count of 0 means that nothing was counted.
+        if *lean == 0 || *rust == 0 {
+            return None;
+        }
+        writeln!(
+            Console,
+            "  {name}: {lean} instructions compiled from Lean, {rust} written in Rust"
+        )
+        .ok()?;
+    }
+    Some(())
+}
+
+/// Counts the instructions of calls on a small table of handles and on one that is nearly full.
+fn measure_handles(space: &mut handles::Space) -> Option<()> {
+    for more in [4, 500] {
+        let linked = handle_calls::<handles::Linked>(space, more)?;
+        let direct = handle_calls::<written_handles::Written>(space, more)?;
+        writeln!(Console, "table of {more} protocols, instructions:").ok()?;
+        let names = [
+            "to make a handle",
+            "to add a protocol to it",
+            "to find that protocol",
+            "to take it away",
+            "to refuse a closed handle",
+        ];
+        compare(&names, &linked, &direct)?;
+    }
+    Some(())
+}
+
+/// The instructions of one call of each sort, on the newest handle of so many.
+fn handle_calls<H: Handles>(space: &mut handles::Space, handles: u64) -> Option<[u64; 5]> {
+    let (id, other) = black_box((Protocol(1, 2), Protocol(1, 3)));
+    let mut table = H::start::<{ rows(ROWS) }, ROWS>(space)?;
+    for i in 0..handles {
+        table.create(id, i).ok()?;
+    }
+    let mut counts = [0; 5];
+    let [create, install, find, uninstall, refuse] = &mut counts;
+    let handle = count(create, || table.create(id, 7)).ok()?;
+    count(install, || table.install(black_box(handle), other, 8)).ok()?;
+    let found = count(find, || table.find(black_box(handle), other)).ok()?;
+    count(uninstall, || table.uninstall(handle, other, black_box(8))).ok()?;
+    let refused = count(refuse, || {
+        table.find(black_box(handles.wrapping_add(9)), id)
+    });
+    (found == 8 && refused.is_err()).then_some(counts)
+}
+
+/// Counts the instructions of reading one program and of finding its words to relocate.
+fn measure_loader() -> Option<()> {
+    let mut memory = [0; programs::BYTES];
+    let size = programs::first(&mut memory).ok()?;
+    let file = memory.get(..size)?;
+    let (words, linked) = program_calls::<programs::Linked>(file)?;
+    let (same, direct) = program_calls::<written_programs::Written>(file)?;
+    if words != same {
+        return None;
+    }
+    writeln!(
+        Console,
+        "program of 5 parts and {words} words to relocate, instructions:"
+    )
+    .ok()?;
+    let names = ["to read its headers", "to find every word"];
+    compare(&names, &linked, &direct)
+}
+
+/// How many words there are to relocate, and the instructions to open a file and to find them.
+fn program_calls<O: Opens>(file: &[u8]) -> Option<(u64, [u64; 2])> {
+    let mut words = [0; lean_boot_loader::words(6)];
+    let mut counts = [0; 2];
+    let [open, find] = &mut counts;
+    let mut program = count(open, || O::open(black_box(file), &mut words)).ok()?;
+    let mut found = 0_u64;
+    let last = count(find, || {
+        loop {
+            match program.next_word() {
+                Next::Word(offset) => {
+                    black_box(offset);
+                    found = found.wrapping_add(1);
+                }
+                last => return last,
+            }
+        }
+    });
+    (last == Next::Finished).then_some((found, counts))
 }
 
 /// Counts the instructions of calls on a small map and on one that is nearly full.
@@ -74,17 +179,7 @@ fn measure_map(space: &mut Space) -> Option<()> {
             "to refuse an old key",
             "to read the map",
         ];
-        for ((name, lean), rust) in names.iter().zip(linked).zip(direct) {
-            // A count of 0 means that nothing was counted.
-            if lean == 0 || rust == 0 {
-                return None;
-            }
-            writeln!(
-                Console,
-                "  {name}: {lean} instructions compiled from Lean, {rust} written in Rust"
-            )
-            .ok()?;
-        }
+        compare(&names, &linked, &direct)?;
     }
     Some(())
 }
