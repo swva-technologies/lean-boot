@@ -22,9 +22,11 @@ impl Table {
     pub const EMPTY: Self = Self([0; ENTRIES]);
 }
 
-/// How a range may be used. No range can be written and executed.
+/// How a range may be used. Only [`Self::Open`] can be both written and executed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {
+    /// Read, written and executed: memory that a program allocated for code (decision D8).
+    Open,
     /// Read and executed.
     Code,
     /// Read.
@@ -68,10 +70,27 @@ pub const MEMORY_TYPES: u64 = 0x04ff;
 const DEVICE_TYPE: u64 = 1 << 2;
 
 impl Access {
+    /// Whether it is memory that can be read, and written if asked.
+    #[must_use]
+    pub const fn is_memory(self, written: bool) -> bool {
+        match self {
+            Self::Open | Self::Data => true,
+            Self::Code | Self::Constants => !written,
+            Self::Device => false,
+        }
+    }
+
+    /// Whether it can be executed.
+    #[must_use]
+    pub const fn is_code(self) -> bool {
+        matches!(self, Self::Open | Self::Code)
+    }
+
     /// The bits of an entry that say this.
     const fn bits(self) -> u64 {
         let normal = VALID | INNER_SHAREABLE | ACCESSED | NOT_EXECUTED_BELOW;
         match self {
+            Self::Open => normal,
             Self::Code => normal | READ_ONLY,
             Self::Constants => normal | READ_ONLY | NOT_EXECUTED,
             Self::Data => normal | NOT_EXECUTED,
@@ -81,8 +100,14 @@ impl Access {
 
     /// Reads the bits back. `None` if they are not exactly those of one kind.
     fn of(entry: u64) -> Option<Self> {
-        [Self::Code, Self::Constants, Self::Data, Self::Device]
-            .into_iter()
+        let all = [
+            Self::Open,
+            Self::Code,
+            Self::Constants,
+            Self::Data,
+            Self::Device,
+        ];
+        all.into_iter()
             .find(|access| access.bits() == entry & !ADDRESS & !TABLE)
     }
 }
@@ -137,8 +162,17 @@ impl Level {
     }
 }
 
-/// Tables under construction. They must not be in use yet: changing a live entry takes
-/// more care than this.
+/// What tables that are in use need beside plain stores.
+#[derive(Clone, Copy, Debug)]
+pub struct Live {
+    /// Puts a new entry in the place of one that the processor may hold, so that it never holds
+    /// both. No access meets the addresses in between.
+    pub replace: fn(&mut u64, u64),
+    /// Makes the processor drop what it holds of old entries.
+    pub flush: fn(),
+}
+
+/// The tables.
 pub struct Tables<'m> {
     /// The supply. The first is the root.
     supply: &'m mut [Table],
@@ -146,6 +180,8 @@ pub struct Tables<'m> {
     base: u64,
     /// How many are used.
     used: usize,
+    /// How to change them, once they are in use.
+    live: Option<Live>,
 }
 
 impl<'m> Tables<'m> {
@@ -159,6 +195,7 @@ impl<'m> Tables<'m> {
             supply,
             base,
             used: 1,
+            live: None,
         })
     }
 
@@ -174,13 +211,56 @@ impl<'m> Tables<'m> {
         self.used
     }
 
+    /// From here on the processor reads the tables, and every change is made for it to see.
+    pub const fn go_live(&mut self, live: Live) {
+        self.live = Some(live);
+    }
+
+    /// Divides entries until one starts at each of two addresses. Nothing is mapped otherwise.
+    /// A later [`Self::set`] of any whole pages between them needs no new table if the
+    /// addresses are those of the pages.
+    pub fn divide(&mut self, start: u64, end: u64) -> Result<(), Refusal> {
+        for edge in [start, end] {
+            if !edge.is_multiple_of(PAGE) || edge > LIMIT {
+                return Err(Refusal::Range);
+            }
+            let (mut table, mut level) = (0, Level::Gigabyte);
+            while !edge.is_multiple_of(level.size()) {
+                let Some(below) = level.below() else { break };
+                let first = edge & !level.size().wrapping_sub(1);
+                table = self.inner(table, level.index(edge), level, below, first)?;
+                level = below;
+            }
+        }
+        Ok(())
+    }
+
     /// Maps the addresses from `start` to `end` to themselves, or takes them out of the
     /// map. What the range was before does not matter.
     pub fn set(&mut self, start: u64, end: u64, access: Option<Access>) -> Result<(), Refusal> {
         if !start.is_multiple_of(PAGE) || !end.is_multiple_of(PAGE) || end > LIMIT {
             return Err(Refusal::Range);
         }
-        self.fill(0, Level::Gigabyte, (start, end), access)
+        let done = self.fill(0, Level::Gigabyte, (start, end), access);
+        if let Some(live) = self.live {
+            (live.flush)();
+        }
+        done
+    }
+
+    /// Changes an entry. What is in use needs more care if a table comes or goes. Else only
+    /// the permissions of an address change, and the flush that follows is enough.
+    fn put(&mut self, table: usize, index: usize, level: Level, new: u64) -> Result<(), Refusal> {
+        let live = self.live;
+        let entry = self.entry(table, index)?;
+        let shape = |entry| level.is_table(entry);
+        match live {
+            Some(live) if *entry & VALID != 0 && shape(*entry) != shape(new) => {
+                (live.replace)(entry, new);
+            }
+            _ => *entry = new,
+        }
+        Ok(())
     }
 
     /// Does the part of [`Self::set`] that is in one table. The range is not larger than
@@ -201,7 +281,7 @@ impl<'m> Tables<'m> {
                     let inner = self.inner(table, index, level, below, first)?;
                     self.fill(inner, below, (start, end.min(next)), access)?;
                 }
-                _ => *self.entry(table, index)? = level.leaf(first, access),
+                _ => self.put(table, index, level, level.leaf(first, access))?,
             }
             start = next;
         }
@@ -230,7 +310,7 @@ impl<'m> Tables<'m> {
         self.used = new.saturating_add(1);
         let offset = u64::try_from(new).map_err(|_| Refusal::Full)?;
         let address = self.base.saturating_add(offset.saturating_mul(PAGE));
-        *self.entry(table, index)? = address | VALID | TABLE;
+        self.put(table, index, level, address | VALID | TABLE)?;
         Ok(new)
     }
 
@@ -250,6 +330,11 @@ impl<'m> Tables<'m> {
     /// mapped to itself by a well-formed entry, and otherwise `None`.
     #[must_use]
     pub fn access(&self, address: u64) -> Option<Access> {
+        self.look(address).map(|(access, _)| access)
+    }
+
+    /// The same, with the end of what the entry covers.
+    fn look(&self, address: u64) -> Option<(Access, u64)> {
         if address >= LIMIT {
             return None;
         }
@@ -264,8 +349,28 @@ impl<'m> Tables<'m> {
             }
             let access = Access::of(entry)?;
             let first = address & !level.size().wrapping_sub(1);
-            return (entry == level.leaf(first, Some(access))).then_some(access);
+            let stop = first.saturating_add(level.size());
+            return (entry == level.leaf(first, Some(access))).then_some((access, stop));
         }
+    }
+
+    /// Whether every address of a range passes a test. A range that wraps does not.
+    #[must_use]
+    pub fn each(&self, start: u64, length: u64, test: impl Fn(Access) -> bool) -> bool {
+        let Some(end) = start.checked_add(length) else {
+            return false;
+        };
+        let mut at = start;
+        while at < end {
+            let Some((access, stop)) = self.look(at) else {
+                return false;
+            };
+            if !test(access) {
+                return false;
+            }
+            at = stop;
+        }
+        true
     }
 
     /// Whether every page from `start` to `end` may be used in this way.
@@ -297,8 +402,9 @@ mod tests {
     use std::vec;
 
     const BASE: u64 = 0x7000_0000;
-    const KINDS: [Option<Access>; 5] = [
+    const KINDS: [Option<Access>; 6] = [
         None,
+        Some(Access::Open),
         Some(Access::Code),
         Some(Access::Constants),
         Some(Access::Data),
@@ -325,7 +431,7 @@ mod tests {
             let round = [1, 512, 1 << 18][usize::try_from(random(3)).unwrap()];
             let start = random(PAGES) / round * round;
             let count = (random(4 * round) + 1).min(PAGES - start);
-            let access = KINDS[usize::try_from(random(5)).unwrap()];
+            let access = KINDS[usize::try_from(random(6)).unwrap()];
             let address = |page| FIRST + page * PAGE;
             tables
                 .set(address(start), address(start + count), access)
@@ -370,15 +476,72 @@ mod tests {
     /// The bits are those of the architecture: a write needs bit 7 clear and execution at
     /// EL1 needs bit 53 clear.
     #[test]
-    fn nothing_is_written_and_executed() {
+    fn only_open_memory_is_written_and_executed() {
         for access in KINDS.into_iter().flatten() {
             let bits = access.bits();
-            assert!(bits & 1 << 7 != 0 || bits & 1 << 53 != 0);
-            assert_eq!(
-                bits & 1 << 7 == 0,
-                matches!(access, Access::Data | Access::Device)
-            );
-            assert_eq!(bits & 1 << 53 == 0, access == Access::Code);
+            let (written, executed) = (bits & 1 << 7 == 0, bits & 1 << 53 == 0);
+            assert_eq!(written && executed, access == Access::Open);
+            assert_eq!(executed, access.is_code());
+            assert_eq!(written, access.is_memory(true) || access == Access::Device);
         }
+    }
+
+    #[test]
+    fn divided_tables_need_no_more_room() {
+        let mut supply = vec![Table::EMPTY; 4];
+        let mut tables = Tables::new(&mut supply, BASE).unwrap();
+        tables.set(0, 4 << 30, Some(Access::Data)).unwrap();
+        // Both edges are in one range of 1 GiB, and in two of 2 MiB.
+        let (start, end) = ((1 << 30) + PAGE, (1 << 30) + (4 << 20) + PAGE);
+        tables.divide(start, end).unwrap();
+        assert_eq!(tables.used(), 4);
+        assert!(tables.all(0, 4 << 30, Some(Access::Data)));
+        tables.set(start, end, Some(Access::Open)).unwrap();
+        tables.set(start, end, Some(Access::Data)).unwrap();
+        assert!(tables.divide(PAGE, 2 * PAGE).is_err());
+        assert!(tables.all(0, 4 << 30, Some(Access::Data)));
+    }
+
+    #[test]
+    fn a_range_is_looked_at_to_its_end() {
+        let mut supply = vec![Table::EMPTY; 4];
+        let mut tables = Tables::new(&mut supply, BASE).unwrap();
+        tables.set(1 << 30, 2 << 30, Some(Access::Data)).unwrap();
+        tables
+            .set((2 << 30) - PAGE, 2 << 30, Some(Access::Code))
+            .unwrap();
+        let end = 2 << 30;
+        let read = |start, length| tables.each(start, length, |a| a.is_memory(false));
+        let write = |start, length| tables.each(start, length, |a| a.is_memory(true));
+        assert!(read(1 << 30, 1 << 30) && !read(1 << 30, (1 << 30) + 1));
+        assert!(write(1 << 30, (1 << 30) - PAGE) && !write(end - PAGE - 1, 2));
+        assert!(read(end - 1, 1) && !read(end, 1) && !read((1 << 30) - 1, 2));
+        assert!(!read(u64::MAX, 2) && read(5, 0));
+    }
+
+    /// In use, a table never comes or goes by a plain store, and each change ends in a flush.
+    #[test]
+    fn live_changes_are_made_with_care() {
+        use std::cell::Cell;
+        std::thread_local! {
+            static DONE: Cell<(u32, u32)> = const { Cell::new((0, 0)) };
+        }
+        let mut supply = vec![Table::EMPTY; 8];
+        let mut tables = Tables::new(&mut supply, BASE).unwrap();
+        tables.set(0, 1 << 30, Some(Access::Data)).unwrap();
+        tables.go_live(Live {
+            replace: |entry, new| {
+                *entry = new;
+                DONE.with(|d| d.set((d.get().0 + 1, d.get().1)));
+            },
+            flush: || DONE.with(|d| d.set((d.get().0, d.get().1 + 1))),
+        });
+        tables.set(PAGE, 2 * PAGE, Some(Access::Open)).unwrap();
+        assert_eq!(DONE.get(), (2, 1));
+        tables.set(PAGE, 2 * PAGE, Some(Access::Data)).unwrap();
+        assert_eq!(DONE.get(), (2, 2));
+        // The table of 2 MiB goes.
+        tables.set(0, 1 << 21, Some(Access::Data)).unwrap();
+        assert_eq!(DONE.get(), (3, 3));
     }
 }
