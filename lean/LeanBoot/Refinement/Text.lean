@@ -71,6 +71,39 @@ theorem cell_eq (i : UInt64) (h : i.toNat + 4 ≤ n.toNat) :
 theorem cell_lt (i : UInt64) (h : i.toNat + 4 ≤ n.toNat) : (t.cell i).toNat < 4294967296 := by
   rw [cell_eq t i h]; exact big4_lt _ _
 
+theorem little_lt (b : Bytes) (k : Nat) : ∀ p, b.little p k < 256 ^ k := by
+  induction k with
+  | zero => intro p; simp [Bytes.little]
+  | succ k ih =>
+    intro p
+    have := (b.byte p).toNat_lt
+    have := ih (p + 1)
+    simp only [Bytes.little, Nat.pow_succ]
+    omega
+
+theorem half_eq (i : UInt64) (h : i.toNat + 2 ≤ 2 ^ 64) :
+    (t.half i).toNat = t.view.little i.toNat 2 := by
+  have e1 : (i + 1).toNat = i.toNat + 1 := by simp; omega
+  have b0 := (t.view.byte i.toNat).toNat_lt
+  have b1 := (t.view.byte (i.toNat + 1)).toNat_lt
+  simp only [Input.half, UInt64.toNat_add, UInt64.toNat_mul, at_eq, e1, UInt64.toNat_ofNat,
+    Bytes.little]
+  omega
+
+theorem word_eq (i : UInt64) (h : i.toNat + 4 ≤ 2 ^ 64) :
+    (t.word i).toNat = t.view.little i.toNat 4 := by
+  have e2 : (i + 2).toNat = i.toNat + 2 := by simp; omega
+  have h0 := half_eq t i (by omega)
+  have h2 := half_eq t (i + 2) (by omega)
+  have b0 := little_lt t.view 2 i.toNat
+  have b2 := little_lt t.view 2 (i.toNat + 2)
+  have split : t.view.little i.toNat 4 =
+      t.view.little i.toNat 2 + t.view.little (i.toNat + 2) 2 * 65536 := by
+    simp only [Bytes.little, Nat.add_assoc, Nat.reduceAdd]; omega
+  simp only [split, Input.word, UInt64.toNat_add, UInt64.toNat_mul, h0, h2, e2,
+    UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
+  omega
+
 /-- One comparison of `reads%`. -/
 theorem at_beq (q c : UInt64) (k : Nat) (b : UInt8) (hq : q.toNat = k) (hc : c.toNat = b.toNat) :
     (t.at q == c) = (t.view.byte k == b) := by

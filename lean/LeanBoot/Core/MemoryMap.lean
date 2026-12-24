@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Core.Memory
+import LeanBoot.Core.Rows
 
 /-!
 # Memory map: the code that runs
@@ -31,32 +31,9 @@ namespace LeanBoot.Core.MemoryMap
 variable {w : UInt64}
 
 open Mem (word put)
+open Rows
 
 /-! ## Runs -/
-
-/-- How many runs fit. -/
-@[inline] def slots (w : UInt64) : UInt64 := (w - 32) / 4
-
-theorem word_inside {i k : UInt64} (room : 32 ≤ w.toNat) (h : i < slots w) (hk : k.toNat < 4) :
-    (32 + i * 4 + k).toNat < w.toNat := by
-  simp only [slots, UInt64.lt_iff_toNat_lt, UInt64.toNat_div, UInt64.toNat_sub,
-    UInt64.toNat_add, UInt64.toNat_mul, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod] at h ⊢
-  have := w.toNat_lt
-  omega
-
-/-- Word `k` of run `i`. -/
-@[inline] def part (m : @& Mem w) (i k : UInt64) (h : i < slots w)
-    (hk : k.toNat < 4 := by decide) : UInt64 :=
-  m.get (32 + i * 4 + k) (word_inside m.room h hk)
-
-/-- Changes word `k` of run `i`. -/
-@[inline] def setPart (m : Mem w) (i k v : UInt64) (h : i < slots w)
-    (hk : k.toNat < 4 := by decide) : Mem w :=
-  m.set (32 + i * 4 + k) v (word_inside m.room h hk)
-
-/-- Writes run `i`. -/
-@[inline] def write (m : Mem w) (i first count tag asked : UInt64) (h : i < slots w) : Mem w :=
-  setPart (setPart (setPart (setPart m i 0 first h) i 1 count h) i 2 tag h) i 3 asked h
 
 /-- Whose a run is. -/
 @[inline] def owner (tag : UInt64) : UInt64 := tag / 4294967296

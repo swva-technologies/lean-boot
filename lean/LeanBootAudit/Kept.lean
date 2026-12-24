@@ -36,4 +36,25 @@ theorem memory_entry_core : shower.Promise := shower_kept
 /-- The memory services, as the linked calls make them in the words the firmware has. -/
 theorem memory_services_safe : MemoryMap.Promise (services Sizes.firmware) := services_kept _
 
+/-- The linked call that starts the table of handles, whatever its words held. -/
+theorem handles_start_core : Core.Handles.starter.Promise := Core.Handles.starter_kept
+
+/-- The five linked calls that use the table of handles, after any calls before them. -/
+theorem handles_calls_core : Core.Handles.caller.Promise := Core.Handles.caller_kept
+
+/-- Handles and protocols, as the linked calls keep them in the words the firmware has. -/
+theorem handles_safe : Handles.Promise (Core.Handles.table Core.Handles.Sizes.firmware) :=
+  Core.Handles.table_kept _
+
+/-- The linked call that reads a program's headers and sections. -/
+theorem loader_open_core : Core.Loader.opener.Promise := Core.Loader.opener_kept
+
+/-- The linked call that finds the next word to relocate, after any such calls. -/
+theorem loader_next_core : Core.Loader.goer.Promise := Core.Loader.goer_kept
+
+/-- What the firmware does to load a program, whatever is in the file. What the words for the
+answer held does not matter, by `Core.Loader.plan_same`. -/
+theorem loader_safe : Loader.Promise (Core.Loader.plan Core.Loader.Room.firmware) :=
+  Core.Loader.plan_kept _
+
 end LeanBootAudit
