@@ -10,7 +10,7 @@ only: status and order of work are in `planning/PLAN.md`, decisions in
 lean-boot is a UEFI firmware that runs inside the guests of Odo, a virtual machine
 monitor for the seLe4n microkernel. It reads a disk, finds a boot loader and starts it.
 Decisions on outside data are made by cores proved in Lean and linked into Rust.
-Lean 4.28.0, workspace version `0.1.0`.
+Lean 4.28.0, workspace version `0.2.0`.
 
 ## Commands
 
@@ -18,6 +18,8 @@ Lean 4.28.0, workspace version `0.1.0`.
 scripts/setup_lean.sh   # install the pinned Lean toolchain
 scripts/check.sh        # everything CI runs; run it before every pull request
 lake build              # the Lean side alone
+scripts/test_firmware.py   # the firmware and the cores, under QEMU
+scripts/test_gates.py      # each gate against its planted fault
 ```
 
 ## Boundaries
@@ -77,8 +79,8 @@ lake build              # the Lean side alone
   UEFI specification.
 - Cada (allocation) and Lean-gz (CRC-32) may be used, each pinned to one commit and named
   in the dependency gate. Do not prove again what they prove.
-- Tools: Cargo, Lake, the C compiler in Lean's toolchain, Python 3's standard library,
-  shellcheck, QEMU. A new tool needs a decision record.
+- Tools: Cargo and the `llvm-tools` of its toolchain, Lake, the C compiler in Lean's
+  toolchain, Python 3's standard library, shellcheck, QEMU. A new tool needs a decision record.
 - Odo is GPL-3.0-or-later and this project is MIT. Follow Odo's style, and copy none of
   its code.
 
@@ -101,8 +103,8 @@ lake build              # the Lean side alone
 - Every file starts with an `SPDX-License-Identifier: MIT` line.
 - When behavior, a promise or status changes, update the documents in the same pull
   request.
-- Every pull request after the first raises the version, in `lakefile.toml`, this file and
-  `README.md`.
+- Every pull request after the first raises the version, in `lakefile.toml`, this file,
+  `README.md` and `rust/Cargo.toml`.
 - Steps of the plan run in order. A step starts when the one before it is merged.
 
 ## Links and vulnerabilities

@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Threat model
 
-Nothing described here is built yet. "Proved" means that a statement in
+Startup and the device tree reader are built, and the reader's promises are proved. The rest
+is not built yet: there, "proved" means that a statement in
 [`Promises.lean`](../lean/LeanBoot/Promises.lean) will cover it once its step is done.
 
 ## What is protected
@@ -75,6 +76,10 @@ handled correctly. A program's own use of a device is its own concern.
 - **All Rust and assembly in the firmware.** It calls the cores in the right order with
   the right buffers, carries out exactly what they answer, and sets up page tables and
   exceptions. It decides nothing on outside data. Tests and review cover it, not proofs.
+
+`unsafe` is in four files of the firmware, which `scripts/check_unsafe.py` lists: startup,
+page tables, device registers and the face of the device tree reader. QEMU does not model
+caches, so the cache maintenance at startup is held by review alone.
 
 The hand-back to Odo in step 8 lists each Rust module that handles raw pointers.
 

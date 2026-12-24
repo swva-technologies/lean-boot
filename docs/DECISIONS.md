@@ -20,6 +20,10 @@ them by saying so. Numbers are never reused.
 | D11 | Variables live in a 64 KiB store until step 8 measures what shim and GRUB need | Default |
 | D12 | With nothing to boot, the firmware says so and powers the guest off | Default |
 | D13 | Block writes from a program are passed on. The firmware itself writes nothing to a disk | Default |
+| D14 | The device tree reader makes one pass and answers with a list of findings. No range of a property's value leaves it | Default |
+| D15 | `llvm-nm` and `llvm-objcopy`, from the pinned Rust toolchain, are allowed tools | Default |
+| D16 | Page tables use the largest entries that fit, with a 4 KiB granule | Default |
+| D17 | A fault of the firmware is reported on the debug console and powers the guest off | Default |
 
 ## D2 — How a core is linked
 
@@ -33,10 +37,11 @@ reference count.
 
 Lean proves that a function stops, not how long it takes. Cada bounds the steps of its
 specifications and still owes a bound on the running code. Here every loop of a core is
-one function, given a largest number of rounds and the step to repeat, and inlined by the
-compiler. A second function counts the rounds that the same step makes, and the promise
-`Core.Promise.bounded` is about that count. An audit refuses a core that recurses in any
-other way, so no loop escapes the count.
+one function, `LeanBoot.Core.loop`, given a largest number of rounds and the step to repeat,
+which the compiler builds into it. Each round adds 1 to a count that is part of the core's
+memory in the Lean model and costs no instruction in the compiled code. So the count covers
+loops inside loops, and the promise `Core.Promise.bounded` is about it. An audit refuses a
+core that recurses in any other way, so no loop escapes the count.
 
 ## D8 — Memory that a program allocates
 
@@ -56,6 +61,25 @@ executable, and links them into memory it allocates.
 
 The choice becomes code in step 4. Whether
 all three distributions work with A is known only in step 8.
+
+## D14 — What the device tree reader answers
+
+The firmware needs a dozen kinds of facts, all of which one pass finds. So the core has one
+call that writes them all as records of eight words, and not one call for each question. It
+decodes every property itself: Rust gets numbers, and the place of each node's name.
+
+One promise is then kept in an empty way. `DeviceTree.Promise.values_inside` says that every
+range of a property's value the reader hands out lies inside the tree. It hands out none. The
+statement stays, for a reader that would.
+
+## D16 — Page tables
+
+The brief asks for 4 KiB granules. Mapping all RAM in single 4 KiB pages would take 2 MiB of
+tables for each GiB of RAM, from memory that must be found before there is a memory map. With
+entries of 1 GiB and 2 MiB where they fit, 64 tables inside the image are enough, and the
+number does not grow with RAM. Changing the permissions of a program's pages in step 4 means
+dividing a larger entry that is in use, which needs the architecture's break-before-make
+sequence.
 
 ## Open points that need no answer now
 

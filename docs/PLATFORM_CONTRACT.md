@@ -34,7 +34,7 @@ The image runs at any 2 MiB-aligned base in RAM and relocates itself.
 | `x0` | the physical address of the device tree; `x1` to `x3` are 0 |
 | MMU | off |
 | Interrupts | debug, SError, IRQ and FIQ all masked |
-| Caches | the image and the device tree are cleaned to the point of coherency, since the first reads bypass the data cache; no stale instruction cache lines for the image |
+| Caches | the image, all `image_size` bytes of it, and the device tree are cleaned to the point of coherency, since the first reads bypass the data cache; no stale instruction cache lines for the image |
 | `CNTFRQ_EL0` | the counter's frequency |
 | Processors | one is on. The rest are off until the operating system calls PSCI `CPU_ON` |
 | Devices | every virtio device is reset; no DMA is in progress |
@@ -46,6 +46,10 @@ Until the MMU is on, the firmware makes only aligned accesses.
 A flattened tree of version 17 or later, at an 8-byte-aligned address, at most 2 MiB, inside
 RAM and outside the image. It is the only description of the machine.
 
+The firmware reads the children of the root and of `/reserved-memory`, and takes at most 256
+ranges and devices from them. A device deeper in the tree is ignored. A tree that is not in
+the format, or a node it would use with a property that makes no sense, stops the start.
+
 | Node | Used for | Needed |
 |---|---|---|
 | `/memory` | all RAM. Several nodes or ranges are allowed. Partial pages are dropped | yes |
@@ -55,8 +59,8 @@ RAM and outside the image. It is the only description of the machine.
 | `arm,armv8-timer` | the virtual timer's interrupt (third entry) | yes |
 | `arm,cortex-a15-gic` or `arm,gic-400` | distributor and CPU interface | yes |
 | `virtio,mmio` | registers, one interrupt and its trigger type | one block device, one console |
-| `/chosen`, `stdout-path` | the console; EBBR requires it | see gap G5 |
-| `arm,pl011` | debug console on QEMU | no |
+| `/chosen`, `stdout-path` | nothing: the firmware does not read it. EBBR requires it for the operating system | see gap G5 |
+| `arm,pl011` | debug console on QEMU: the first one, if there is one. The firmware never waits for it, so it must accept every byte at once, as QEMU's does | no |
 | `arm,pl031` | the clock on QEMU | no |
 
 Nodes whose `status` is neither absent, `okay` nor `ok` are ignored. Others are ignored
@@ -72,7 +76,8 @@ device tree, as Linux expects.
 ## 4. Processor, interrupts and time
 
 - Addresses are at most 39 bits, Odo's limit. RAM is mapped one-to-one with 4 KiB
-  granules.
+  granules, in the largest entries that fit. A range marked `no-map` is not mapped, and
+  neither is a page that is only partly RAM.
 - The virtual counter and timer only. Odo emulates the physical ones, at one exit an
   access.
 - GICv2: every interrupt in group 0, enabled by `GICD_CTLR` and `GICC_CTLR` bit 0. The
@@ -107,8 +112,9 @@ Disks are raw, with 512-byte or 4,096-byte blocks.
 
 ## 6. Smallest RAM
 
-Not known yet. Step 2 measures the first number and step 8 the final one. It is
-`image_size`, the device tree's copy, the pool and what the boot loader takes. The guest
+The final number comes from step 8. It is `image_size`, the device tree's copy, the pool
+and what the boot loader takes. The first part is measured: version 0.2.0 takes 388 KiB and a
+device tree at most 2 MiB, so startup alone fits in 4 MiB. The guest
 also needs what its operating system needs, which is much more.
 
 ## 7. What the firmware promises Odo
@@ -116,7 +122,9 @@ also needs what its operating system needs, which is much more.
 - It uses only the devices in the device tree, and makes no hypervisor call but PSCI.
 - After `ExitBootServices` it touches no device. Its runtime code makes PSCI calls and
   reads its own memory.
-- With nothing to boot it says so on the console and calls `SYSTEM_OFF`.
+- With nothing to boot it says so on the console and calls `SYSTEM_OFF`. After a fault of its
+  own it reports the registers on the debug console and does the same. If the device tree
+  cannot be read, it does not know how to call PSCI, and waits for ever with `WFI`.
 
 ## 8. QEMU stands in
 

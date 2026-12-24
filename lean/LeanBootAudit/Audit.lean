@@ -20,7 +20,8 @@ environment and never from source text:
   a hypothesis nor a stand-in for a core counts as kept.
 * **Coverage.** Every file under `lean/LeanBoot/` is a module this audit loaded.
 
-It also reports how many lists of promises are kept, and names the open ones.
+It also reports how many linked calls keep `Core.Promise`, which each one owes, and which
+of the other lists are kept.
 `scripts/check.sh` elaborates it every time, since a cached build would not notice a
 new file that nothing imports.
 -/
@@ -86,6 +87,7 @@ run_cmd do
   let mut decls : Array Name := #[]
   let mut promised : Array Name := #[]
   let mut kept : NameSet := {}
+  let mut cores := 0
   for i in (List.range names.size).reverse do
     let name := names[i]!
     let data := env.header.moduleData[i]!
@@ -100,6 +102,7 @@ run_cmd do
             violations := violations.push s!"{decl} concludes a promise from an assumption"
           else if !isAboutCore env type then
             violations := violations.push s!"{decl} is not about a running core"
+          else if about == ``LeanBoot.Core.Promise then cores := cores + 1
           else kept := kept.insert about
     let mine := name.getRoot == `LeanBoot
     unless mine || reached.contains name do continue
@@ -110,7 +113,8 @@ run_cmd do
     unless mine do continue
     decls := decls ++ data.constNames
     if name == `LeanBoot.Promises then
-      promised := data.constNames.filter fun n => isPromiseName n && isStructure env n
+      promised := data.constNames.filter fun n =>
+        isPromiseName n && isStructure env n && n != ``LeanBoot.Core.Promise
     let some layer := moduleLayer? name
       | violations := violations.push s!"{name} is in no known layer"
         continue
@@ -139,6 +143,6 @@ run_cmd do
     throwError m!"LeanBoot audit failed:\n{"\n".intercalate violations.toList}"
   let isOpen := promised.filter fun p => !kept.contains p
   logInfo m!"LeanBoot audit: {decls.size} declarations, standard axioms and imports only; \
-    {promised.size - isOpen.size} of {promised.size} lists of promises kept, open: {isOpen.toList}"
+    `Core.Promise` kept by {cores} linked calls; {promised.size - isOpen.size} of {promised.size} other lists of promises kept, open: {isOpen.toList}"
 
 end LeanBootAudit

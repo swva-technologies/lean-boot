@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Plan
 
-**Status (24 December 2026, version 0.1.0):** step 1 is in review. Nothing is proved and
-there is no firmware.
+**Status (24 December 2026, version 0.2.0):** step 1 is merged. Step 2 is complete and in
+review: the firmware starts on QEMU, and the device tree reader's promises are kept.
 
 Steps run in this order. Each is one or more pull requests and starts when the one above
 is merged. A row uses only rows above it. A core goes into the firmware together with its
@@ -40,8 +40,8 @@ through its own EFI stub. Each image is pinned by URL and SHA-256.
 | 2.3 | The image header, relocation to the load address, the stack, and the debug console | one image prints from three different bases |
 | 2.4 | The exception vectors, and a report of any fault on the console | a planted fault is reported, not silent |
 | 2.5 | **Pilot core:** the device tree reader | `DeviceTree.Promise` and `Core.Promise` are kept |
-| 2.6 | Measure the pilot: instructions, size, proof effort | the numbers are recorded. If the method costs too much, the maintainer hears it before another core is written |
-| 2.7 | Page tables: RAM one-to-one in 4 KiB pages, the firmware's pages never writable and executable, caches on | a test reads the tables back; a write to code and a jump to data both fault |
+| 2.6 | Measure the pilot: instructions, size, proof effort | the numbers are in [`MEASUREMENTS.md`](../docs/MEASUREMENTS.md). If the method costs too much, the maintainer hears it before another core is written |
+| 2.7 | Page tables: RAM one-to-one with 4 KiB granules (D16), the firmware's pages never writable and executable, caches on | a test reads the tables back; a write to code and a jump to data both fault |
 
 ## Step 3. Memory
 
@@ -139,12 +139,17 @@ places where the exact statement says something the brief did not spell out.
     promise speaks of a whole read, the Lean model covers the sequence of calls, and review
     and tests hold the Rust loop to it.
 
+12. **No property's value leaves the device tree reader** (D14), so the promise about those
+    ranges holds without saying anything. What the reader decodes from them is held to the
+    specification by `Core.Promise.equal`.
+
 ## Risks
 
 | Risk | Answer |
 |---|---|
-| Proof effort for six parsers | the pilot measures it in step 2, before the rest starts |
+| Proof effort for six parsers | the pilot took about 2,900 lines of proof for 365 of core ([`MEASUREMENTS.md`](../docs/MEASUREMENTS.md)). FAT and the program loader are larger; the parts for loops, memory and text are shared |
 | A distribution's boot loader breaks a rule on memory permissions | D8. Ubuntu's files were read and fit; Debian's and Fedora's are read in step 4 |
 | The image hosts for Debian and Fedora are closed to the build environment | ask the maintainer to allow them before step 4 |
+| QEMU does not model caches, so the maintenance at startup is untested | review now; run on Odo or on a Raspberry Pi 5 under another hypervisor as soon as one can |
 | Odo's board differs from QEMU | the contract's sections 8 and 9; run on Odo as soon as it can start a guest |
 | A distribution's boot loader needs a service EBBR leaves out | step 8 finds it, and the service table records it |

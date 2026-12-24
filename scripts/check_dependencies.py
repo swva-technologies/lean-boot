@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""No code from outside: reads `cargo metadata`, Lake's manifest and `lakefile.toml`."""
+
+import json
+import pathlib
+import sys
+import tomllib
+
+from rust_tools import ROOT, RUST, run
+
+# Which crate may use which. The test program holds a second reader, so nothing uses it.
+MAY_USE = {
+    "lean-boot": {"lean-boot-tree"},
+    "lean-boot-test": {"lean-boot-tree"},
+    "lean-boot-tree": set(),
+}
+
+
+def problems():
+    # `--locked` fails if `Cargo.lock` is not what the manifests ask for.
+    data = json.loads(run(["cargo", "metadata", "--locked", "--format-version", "1"]))
+    for package in data["packages"]:
+        name = package["name"]
+        inside = pathlib.Path(package["manifest_path"]).is_relative_to(RUST)
+        if package["source"] is not None or not inside:
+            yield f"crate {name} comes from outside this repository"
+        elif name not in MAY_USE:
+            yield f"crate {name} is not in this gate's list"
+        else:
+            for used in {d["name"] for d in package["dependencies"]} - MAY_USE[name]:
+                yield f"crate {name} may not use {used}"
+    manifest = json.loads((ROOT / "lake-manifest.json").read_text())
+    for package in manifest["packages"]:
+        yield f"Lean package {package['name']} comes from outside this repository"
+    for required in tomllib.loads((ROOT / "lakefile.toml").read_text()).get("require", []):
+        yield f"lakefile.toml requires {required.get('name')}"
+
+
+def main():
+    found = list(problems())
+    for problem in found:
+        print(problem, file=sys.stderr)
+    print(f"dependencies: {len(found)} problems")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

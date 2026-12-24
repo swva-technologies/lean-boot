@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "lean-boot"
+description = "UEFI firmware that runs inside Odo's guests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# For the tests alone: after startup, check the page tables with the processor and cause
+# the fault that `x1` asks for. A released image is built without it.
+planted-faults = []
+
+[dependencies]
+lean-boot-tree = { path = "../lean-boot-tree" }
+
+[lints]
+workspace = true

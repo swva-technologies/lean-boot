@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: MIT
+//! The parts of the firmware that touch neither the processor nor a device, so that they
+//! also run in tests on the host.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+pub mod fault;
+pub mod plan;
+pub mod tables;

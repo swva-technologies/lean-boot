@@ -19,12 +19,15 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install zstd and shellcheck
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq zstd shellcheck
+      - name: Install zstd, shellcheck and QEMU
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq zstd shellcheck qemu-system-arm
       - run: scripts/setup_lean.sh
+      - name: Install the pinned Rust toolchain
+        working-directory: rust
+        run: rustup toolchain install
       - run: scripts/check.sh
