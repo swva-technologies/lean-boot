@@ -211,7 +211,9 @@ fn arguments() {
     same!(call!(wait_for_event(0, at(&plain), index)), bad);
     same!(call!(wait_for_event(1, 0, index)), bad);
     same!(call!(wait_for_event(1, NOWHERE, index)), bad);
-    same!(call!(wait_for_event(1, at(&plain), 0)), bad);
+    same!(call!(wait_for_event(1, at(&plain), NOWHERE)), bad);
+    same!(call!(signal_event(plain)), Status::SUCCESS);
+    same!(call!(wait_for_event(1, at(&plain), 0)), Status::SUCCESS);
     let with_function = new(EVENT_NOTIFY_SIGNAL, tpl::CALLBACK, &seen);
     same!(call!(check_event(with_function)), bad);
     same!(wait([plain, with_function]), (bad, 1));

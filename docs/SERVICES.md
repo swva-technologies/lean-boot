@@ -26,7 +26,7 @@ UEFI requires every function pointer to be valid, so none is absent.
 | `WaitForEvent` | Yes, 4 | sleeps with `WFI`. A function of the type `EVT_NOTIFY_WAIT` is called 100 times a second (D25) |
 | `InstallProtocolInterface`, `ReinstallProtocolInterface`, `UninstallProtocolInterface` | Yes, 4 | at most 512 protocols on all handles together |
 | `InstallMultipleProtocolInterfaces`, `UninstallMultipleProtocolInterfaces` | Yes, 4 | variadic in C, so entered through a few lines of assembly. At most 32 protocols in one call. The second takes all of them or none, and nothing goes before it is sure that all can |
-| `HandleProtocol`, `OpenProtocol`, `CloseProtocol`, `OpenProtocolInformation` | Yes, 4 | at most 256 uses are kept |
+| `HandleProtocol`, `OpenProtocol`, `CloseProtocol`, `OpenProtocolInformation` | Yes, 4 | at most 256 uses are kept. Those that are in nobody's way are kept only while there is room |
 | `ProtocolsPerHandle`, `LocateHandle`, `LocateHandleBuffer`, `LocateProtocol`, `LocateDevicePath`, `RegisterProtocolNotify` | Yes, 4 | at most 32 registrations. Handles that have the protocol already are the first news, as in EDK II. At most 256 handles can wait as news; past that, installing a protocol that somebody waits for gives `EFI_OUT_OF_RESOURCES`. A device path is at most 4,096 bytes |
 | `ConnectController`, `DisconnectController` | Yes, 4 | works for drivers a program installed; EBBR drops the override protocols, so the order is the caller's list and then the drivers' versions. At most 32 drivers, and children 8 levels deep |
 | `InstallConfigurationTable` | Yes, 4 | at most 32 tables |
@@ -155,7 +155,7 @@ as numbers and never follows them, but for the four protocols the table names.
 | `GetMemoryMap` | size: read and write. Descriptor size: write. Key and version: write, if not 0. Buffer: write for the size of the map, and only if it is large enough |
 | `AllocatePool` | the place: write |
 | `CreateEvent`, `CreateEventEx` | the place: write. The group: read. The function: code, for the two types that have one. The context is passed on as it is |
-| `WaitForEvent` | the list: read, one entry at a time. The index: write. Each event is known |
+| `WaitForEvent` | the list: read, one entry at a time. The index: write, if not 0. Each event is known |
 | `SignalEvent`, `CloseEvent`, `CheckEvent` | the event is known |
 | `InstallProtocolInterface` | GUID: read. The handle's place: read and write. A handle that is not 0: open |
 | `ReinstallProtocolInterface`, `UninstallProtocolInterface` | GUID: read. The handle is open. The interface is compared with the one that is installed, or `EFI_NOT_FOUND` |
@@ -167,10 +167,10 @@ as numbers and never follows them, but for the four protocols the table names.
 | `RegisterProtocolNotify` | GUID: read. The event is known. The place: write |
 | `LocateDevicePath` | GUID: read. The path's place: read and write. The path: each node read, within 4,096 bytes. The handle's place: write. Paths that are installed are read in the same way, and a bad one is passed over |
 | `ConnectController` | the list of drivers: read, at most 32. The path: as above. The controller: open. `EFI_DRIVER_BINDING_PROTOCOL`: read each time, and its three functions are code, or the driver is passed over |
-| `DisconnectController` | the three handles: open, if not 0. The binding protocol as above |
+| `DisconnectController` | the three handles: open, if not 0, and the driver has a binding protocol. The binding protocol as above |
 | `InstallConfigurationTable` | GUID: read. The table is passed on as it is |
 | `LoadImage` | the image's place: write. The parent has `EFI_LOADED_IMAGE_PROTOCOL`. The file: read, all of it. The path: as above |
-| `StartImage` | the image is loaded and not started. The two places: write, if not 0 |
+| `StartImage` | the image is loaded and not started. The place for the data: write, if not 0, and then the one for its size too |
 | `Exit` | the image is the one that runs, or is not started. The data is handed to who started it, unread |
 | `UnloadImage` | the image is loaded. If it is started, `Unload` in its `EFI_LOADED_IMAGE_PROTOCOL` is read and is code, or `EFI_UNSUPPORTED` |
 | `ExitBootServices` | the image has `EFI_LOADED_IMAGE_PROTOCOL`. The key is the map's |

@@ -115,5 +115,5 @@ A program runs on the firmware's stack of 256 KiB. UEFI asks for 128 KiB.
 On QEMU's `virt` board with 1 GiB of RAM, 6 of the 128 page tables are used at the start, and
 the memory map has 6 of its 1,024 entries.
 
-**The test program.** It makes 1,119 checks, on QEMU's `virt` board and, by hand, on an emulated
+**The test program.** It makes 1,133 checks, on QEMU's `virt` board and, by hand, on an emulated
 Raspberry Pi 5, whose interrupt controller is a GIC-400. All pass on both.

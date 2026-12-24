@@ -202,20 +202,23 @@ pub(crate) fn disconnect(
         {
             return Err(Status::INVALID_PARAMETER);
         }
+        if driver.is_some_and(|d| s.handles.find(d, protocol(DRIVER_BINDING)).is_err()) {
+            return Err(Status::INVALID_PARAMETER);
+        }
         let uses = s.uses.iter();
         let mine =
             uses.filter(|u| u.attributes & opens::BY_DRIVER != 0 && u.controller == controller);
         Ok(Handles::of(mine.map(|u| u.agent)))
     })?;
-    let mut result = Ok(());
+    let (mut any, mut failed) = (false, false);
     for &agent in drivers.list() {
-        let Some((at, b)) = with(|s| binding(s, agent)) else {
-            result = Err(Status::DEVICE_ERROR);
-            continue;
-        };
-        if driver.is_some_and(|d| d != agent && d != b.image) {
+        if driver.is_some_and(|d| d != agent) {
             continue;
         }
+        let Some((at, b)) = with(|s| binding(s, agent)) else {
+            failed = true;
+            continue;
+        };
         let all = with(|s| children(s, agent, controller));
         let one = child.map(|c| [c]);
         let stopped = match &one {
@@ -229,11 +232,15 @@ pub(crate) fn disconnect(
         if good && stopped.len() == all.count {
             good = calls::stop(b.stop, at, controller, &[]) == Status::SUCCESS;
         }
-        if !good {
-            result = Err(Status::DEVICE_ERROR);
-        }
+        any |= good;
+        failed |= !good;
     }
-    result
+    // It is a success if one of them has stopped, or none had to.
+    if failed && !any {
+        Err(Status::DEVICE_ERROR)
+    } else {
+        Ok(())
+    }
 }
 
 /// `DisconnectController`.

@@ -188,6 +188,52 @@ fn wrong() {
     same!(call!(locate_device_path(image, p, p)), BAD);
 }
 
+/// Calls a service that takes a list with a list of this many pairs, which are 32 or 33.
+macro_rules! long_list {
+    ($name:ident, $first:expr, $list:expr; $($i:literal)*) => {{
+        type Long = unsafe extern "efiapi" fn(u64 $(, long_list!(@ $i))*) -> Status;
+        let function = crate::guest::boot().$name;
+        // SAFETY: the service takes any number of arguments, which are passed in the same way.
+        let function = unsafe { core::mem::transmute::<*const (), Long>(function as *const ()) };
+        let list: &[u64] = $list;
+        // SAFETY: the list ends with a 0.
+        unsafe { function($first $(, list.get($i).copied().unwrap_or(0))*) }
+    }};
+    (@ $i:literal) => { u64 };
+}
+
+/// The longest list, and one that is too long.
+fn long_lists() {
+    let guids: [Guid; 33] = core::array::from_fn(|i| Guid::new(0x100 + i as u32, 0, 0, [3; 8]));
+    let pairs: [u64; 66] = core::array::from_fn(|i| match guids.get(i / 2) {
+        Some(guid) if i % 2 == 0 => at(guid),
+        _ => i as u64,
+    });
+    let long = pairs.get(..64).unwrap_or_default();
+    let mut h = 0_u64;
+    let p = at(&raw mut h);
+    macro_rules! call_long {
+        ($name:ident, $first:expr, $list:expr) => {
+            long_list!($name, $first, $list; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19
+                20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46
+                47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66)
+        };
+    }
+    same!(
+        call_long!(install_multiple, p, &pairs),
+        Status::OUT_OF_RESOURCES
+    );
+    same!(call_long!(install_multiple, p, long), DONE);
+    let good = guids.iter().zip(0_u64..).take(32);
+    let good = good.filter(|(guid, i)| handle_protocol(h, guid) == (DONE, 2 * i + 1));
+    same!(good.count(), 32);
+    same!(call_long!(uninstall_multiple, h, long), DONE);
+    same!(
+        call!(locate_handle(2, at(&guids), 0, p, p)),
+        Status::NOT_FOUND
+    );
+}
+
 /// The services that take a list.
 fn lists() {
     let (a, b) = (at(&A), at(&B));
@@ -301,6 +347,7 @@ fn lists() {
         BAD
     );
     same!(h, 0);
+    long_lists();
 }
 
 fn opening() {
@@ -312,6 +359,17 @@ fn opening() {
         call!(open_protocol(h, at(&DEVICE_PATH), 0, own, 0, TEST)),
         Status::UNSUPPORTED
     );
+    // One that is not there gives no interface.
+    let mut found = 5_u64;
+    let missing = call!(open_protocol(
+        h,
+        at(&DEVICE_PATH),
+        at(&raw mut found),
+        own,
+        0,
+        GET
+    ));
+    same!((missing, found), (Status::UNSUPPORTED, 0));
     same!(open(h, own, 0, GET), DONE);
     same!(open(h, own, second, BY_DRIVER), DONE);
     same!(open(h, own, second, BY_DRIVER), Status::ALREADY_STARTED);

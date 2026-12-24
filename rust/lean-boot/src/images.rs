@@ -426,6 +426,8 @@ pub(crate) extern "efiapi" fn start_image(
 ) -> Status {
     let mut start = None;
     let mut changes = 0;
+    // UEFI ignores the place for the size if the data is not asked for.
+    let size_place = if data_place == 0 { 0 } else { size_place };
     let ready = serve(|s| {
         if size_place != 0 {
             s.reach.can_store::<u64>(size_place)?;

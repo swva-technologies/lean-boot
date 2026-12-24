@@ -157,12 +157,11 @@ fn release(handle: Handle, id: Protocol, interface: Address) -> Result<(), Statu
 
 /// Whether a protocol has only uses that end without a word when it goes.
 fn unused(s: &State, handle: Handle, id: Protocol) -> Result<(), Status> {
-    const LIGHT: u32 = opens::BY_HANDLE | opens::GET | opens::TEST;
     let target = Target {
         handle,
         protocol: id,
     };
-    if s.uses.of(target).any(|u| u.attributes & LIGHT == 0) {
+    if s.uses.of(target).any(|u| u.attributes & opens::LIGHT == 0) {
         return Err(Status::ACCESS_DENIED);
     }
     Ok(())
@@ -285,12 +284,14 @@ impl List {
             pairs: [(Protocol(0, 0), 0); MOST_LISTED],
             count: 0,
         };
-        for (pair, i) in list.pairs.iter_mut().zip(0_u64..) {
+        let mut pairs = list.pairs.iter_mut();
+        for i in 0_u64.. {
             let place = at.saturating_add(i.saturating_mul(16));
             let guid: Address = reach.load(place)?;
             if guid == 0 {
                 return Ok(list);
             }
+            let Some(pair) = pairs.next() else { break };
             let interface = reach.load(place.saturating_add(8))?;
             *pair = (protocol_at(reach, guid)?, interface);
             list.count = list.count.saturating_add(1);
@@ -388,7 +389,13 @@ pub(crate) extern "efiapi" fn open_protocol(
             }
             let interface = match s.handles.find(handle, target.protocol) {
                 Ok(interface) => interface,
-                Err(e) => return Err(absent(e, Status::UNSUPPORTED)),
+                Err(e) => {
+                    let status = absent(e, Status::UNSUPPORTED);
+                    if asks && status == Status::UNSUPPORTED {
+                        s.reach.store(place, 0_u64)?;
+                    }
+                    return Err(status);
+                }
             };
             let is_open = |handle| s.handles.is_open(handle);
             Uses::check(target, agent, controller, attributes, is_open)?;
@@ -402,10 +409,8 @@ pub(crate) extern "efiapi" fn open_protocol(
                     return Err(Status::ALREADY_STARTED);
                 }
                 Err(Conflict::Denied) => return Err(Status::ACCESS_DENIED),
-                Err(Conflict::Driver(agent)) => {
-                    let mut uses = s.uses.of(target);
-                    let used = uses.find(|u| u.agent == agent);
-                    driver = used.map(|u| (agent, u.controller));
+                Err(Conflict::Driver(agent, controller)) => {
+                    driver = Some((agent, controller));
                     return Err(Status::ACCESS_DENIED);
                 }
             }

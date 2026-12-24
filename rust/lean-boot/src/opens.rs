@@ -27,6 +27,8 @@ pub const BY_CHILD: u32 = 8;
 pub const BY_DRIVER: u32 = 0x10;
 /// `EFI_OPEN_PROTOCOL_EXCLUSIVE`.
 pub const EXCLUSIVE: u32 = 0x20;
+/// The uses that are in nobody's way.
+pub const LIGHT: u32 = BY_HANDLE | GET | TEST;
 
 /// A protocol on a handle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,8 +61,8 @@ pub enum Conflict {
     AlreadyStarted,
     /// Somebody has it for themselves.
     Denied,
-    /// A driver has it, and may give it back if it is asked to.
-    Driver(u64),
+    /// A driver has it for a controller, and may give it back if it is asked to.
+    Driver(u64, u64),
 }
 
 /// All uses.
@@ -135,17 +137,20 @@ impl Uses {
                 return Err(Conflict::Denied);
             }
             if u.attributes & BY_DRIVER != 0 {
-                driver = Some(u.agent);
+                driver = Some((u.agent, u.controller));
             }
         }
         match driver {
             None => Ok(()),
-            Some(driver) if attributes & EXCLUSIVE != 0 => Err(Conflict::Driver(driver)),
+            Some((agent, controller)) if attributes & EXCLUSIVE != 0 => {
+                Err(Conflict::Driver(agent, controller))
+            }
             Some(_) => Err(Conflict::Denied),
         }
     }
 
-    /// Records a use. `TEST` leaves no trace.
+    /// Records a use. `TEST` leaves no trace. A use that is in nobody's way is recorded only as
+    /// long as there is room, and goes when one that matters needs its place.
     ///
     /// # Errors
     ///
@@ -168,8 +173,21 @@ impl Uses {
             u.count = u.count.saturating_add(1);
             return Ok(());
         }
-        let place = self.0.iter_mut().find(|place| place.is_none());
-        *place.ok_or(Status::OUT_OF_RESOURCES)? = Some(Use {
+        let is_light = |attributes: u32| attributes & LIGHT != 0;
+        let free = self.0.iter().position(Option::is_none);
+        let place = free.or_else(|| {
+            let mut uses = self.0.iter();
+            uses.position(|u| u.is_some_and(|u| is_light(u.attributes)))
+                .filter(|_| !is_light(attributes))
+        });
+        let Some(place) = place.and_then(|i| self.0.get_mut(i)) else {
+            return if is_light(attributes) {
+                Ok(())
+            } else {
+                Err(Status::OUT_OF_RESOURCES)
+            };
+        };
+        *place = Some(Use {
             target,
             agent,
             controller,
@@ -402,11 +420,12 @@ mod tests {
     #[test]
     fn one_driver_at_a_time() {
         let mut uses = Uses::new();
+        uses.add(TARGET, 10, 0, GET).unwrap();
         uses.add(TARGET, 10, 1, BY_DRIVER).unwrap();
         let asks = |uses: &Uses, agent, attributes| uses.conflict(TARGET, agent, attributes);
         assert_eq!(asks(&uses, 10, BY_DRIVER), Err(Conflict::AlreadyStarted));
         assert_eq!(asks(&uses, 11, BY_DRIVER), Err(Conflict::Denied));
-        assert_eq!(asks(&uses, 11, EXCLUSIVE), Err(Conflict::Driver(10)));
+        assert_eq!(asks(&uses, 11, EXCLUSIVE), Err(Conflict::Driver(10, 1)));
         assert_eq!(asks(&uses, 11, GET), Ok(()));
         let other = Target {
             handle: 2,
@@ -443,10 +462,18 @@ mod tests {
         }
         let counts: Vec<_> = uses.of(TARGET).map(|u| (u.attributes, u.count)).collect();
         assert_eq!(counts, [(GET, 3)]);
-        for agent in (0..).take(USES).skip(1) {
+        // Those that matter get the places of those that do not.
+        for agent in (0..).take(USES) {
             uses.add(TARGET, agent, 7, GET).unwrap();
         }
-        assert_eq!(uses.add(TARGET, 0, 8, GET), Err(Status::OUT_OF_RESOURCES));
+        assert_eq!(uses.iter().count(), USES);
+        for agent in (0..).take(USES) {
+            uses.add(TARGET, agent, 9, BY_CHILD).unwrap();
+        }
+        assert_eq!(uses.add(TARGET, 0, 8, GET), Ok(()));
+        assert!(uses.iter().all(|u| u.attributes == BY_CHILD));
+        let full = Err(Status::OUT_OF_RESOURCES);
+        assert_eq!(uses.add(TARGET, 0, 8, BY_CHILD), full);
     }
 
     #[test]

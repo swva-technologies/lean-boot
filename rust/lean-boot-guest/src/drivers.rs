@@ -11,6 +11,7 @@ use crate::handles::{A, B, install, uninstall};
 
 const BY_DRIVER: u32 = 0x10;
 const BY_CHILD: u32 = 8;
+const GET: u32 = 2;
 const EXCLUSIVE: u32 = 0x20;
 
 static STARTS: AtomicU64 = AtomicU64::new(0);
@@ -53,6 +54,8 @@ unsafe extern "efiapi" fn supported(binding: Address, controller: Handle, _: Add
 
 unsafe extern "efiapi" fn start(binding: Address, controller: Handle, _: Address) -> Status {
     let agent = driver(binding);
+    // It looks first, for no controller.
+    let _ = open(controller, agent, 0, GET);
     let status = open(controller, agent, controller, BY_DRIVER);
     if status == Status::SUCCESS {
         STARTS.fetch_add(1, Relaxed);
@@ -119,6 +122,8 @@ pub(crate) fn test() {
     same!(disconnect(77, 0, 0), bad);
     same!(disconnect(controller, 77, 0), bad);
     same!(disconnect(controller, 0, 77), bad);
+    // This program's handle is none of a driver.
+    same!(disconnect(controller, handle(), 0), bad);
     same!(disconnect(controller, 0, 0), done);
 
     beside_driver(|agent| {
@@ -128,6 +133,11 @@ pub(crate) fn test() {
         same!(connect(controller, at(&[agent, 0]), 0), Status::NOT_FOUND);
         same!(disconnect(controller, agent, CHILD.load(Relaxed)), done);
         same!(counts(), (1, 2));
+        same!(connect(controller, at(&[agent, 0]), 0), done);
+        // Who wants it alone gets it after the driver has let go.
+        same!(open(controller, handle(), 0, EXCLUSIVE), done);
+        same!(counts(), (2, 4));
+        same!(close(controller, handle(), 0), done);
         same!(connect(controller, at(&[agent, 0]), 0), done);
         // A driver that says it has stopped and has not is asked once, and keeps it.
         LIES.store(1, Relaxed);
@@ -154,6 +164,6 @@ pub(crate) fn test() {
         crate::guest::write(place, whole);
         same!(uninstall(other, &A, 1), done);
         same!(uninstall(controller, &A, 1), done);
-        same!(counts(), (2, 4));
+        same!(counts(), (3, 6));
     });
 }

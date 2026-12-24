@@ -216,9 +216,15 @@ pub(crate) extern "efiapi" fn check_event(event: Event) -> Status {
     time::check_event(event)
 }
 
-/// `WaitForEvent`.
+/// `WaitForEvent`. As in EDK II, the place for the index can be left out.
 pub(crate) extern "efiapi" fn wait_for_event(count: u64, list: Address, place: Address) -> Status {
-    let ready = serve(|s| s.reach.can_store::<u64>(place));
+    let ready = serve(|s| {
+        if place == 0 {
+            Ok(())
+        } else {
+            s.reach.can_store::<u64>(place)
+        }
+    });
     if ready != Status::SUCCESS {
         return ready;
     }
@@ -227,7 +233,9 @@ pub(crate) extern "efiapi" fn wait_for_event(count: u64, list: Address, place: A
         Err((Status::UNSUPPORTED, _)) => return Status::UNSUPPORTED,
         Err(refused) => refused,
     };
-    let _ = with(|s| s.reach.store(place, index));
+    if place != 0 {
+        let _ = with(|s| s.reach.store(place, index));
+    }
     status
 }
 

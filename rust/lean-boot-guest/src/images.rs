@@ -59,6 +59,10 @@ pub(crate) fn test(options: &Options) -> Status {
     // A program that returns goes.
     let (image, ended) = run(child::RETURNS);
     same!((ended, is_there(image)), ((DONE, 0, 0), false));
+    // Without a place for the data, the one for its size does not count. The
+    // program runs, and says that it has no options.
+    let (_, image) = load(options.file, options.length);
+    same!(call!(start_image(image, NOWHERE, 0)), Status::NOT_FOUND);
     // One that calls `Exit` from deep below, with its level raised, a timer that runs and an
     // event that is never closed.
     let (image, (status, size, data)) = run(child::EXITS);
