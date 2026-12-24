@@ -1,0 +1,150 @@
+<!-- SPDX-License-Identifier: MIT -->
+# Plan
+
+**Status (24 December 2026, version 0.1.0):** step 1 is in review. Nothing is proved and
+there is no firmware.
+
+Steps run in this order. Each is one or more pull requests and starts when the one above
+is merged. A row uses only rows above it. A core goes into the firmware together with its
+proof, never before it.
+
+**Done, for the whole project:** unmodified arm64 images of Debian, Ubuntu and Fedora boot
+to a login prompt, through shim and GRUB where they use them, and a Linux kernel boots
+through its own EFI stub. Each image is pinned by URL and SHA-256.
+
+## What every core owes
+
+1. A specification in `lean/LeanBoot/Spec/`, checked by review against the standard it reads.
+2. The running core in `Core/`, and a proof in `Refinement/` that the two agree on every
+   input.
+3. Its promises from [`Promises.lean`](../lean/LeanBoot/Promises.lean), proved of the running
+   core and listed in `lean/LeanBootAudit/Kept.lean`.
+4. The specification's answers replayed against the linked core, on the host and on the
+   emulated Cortex-A76.
+5. Inputs corrupted from a fixed seed, core against specification.
+6. Its instruction count beside the same operation written directly in Rust.
+
+## Step 1. Rules, documents and statements
+
+| Row | Work | Done when |
+|---|---|---|
+| 1.1 | `CLAUDE.md`, threat model, platform contract, service table, decisions, this plan | the maintainer has reviewed them |
+| 1.2 | The promises, as Lean statements that compile; the audit; a planted fault for each gate | `scripts/check.sh` passes and each fault is caught |
+
+## Step 2. Startup, and the device tree reader as the pilot
+
+| Row | Work | Done when |
+|---|---|---|
+| 2.1 | The Rust workspace, the gates for dependencies, `unsafe` and allocation, and the test runner under QEMU | each gate catches its planted fault |
+| 2.2 | How a core is built and linked: standing alone, the audit of its compiled form, the shared loop function (D7) | a planted allocation, constant and free recursion are refused |
+| 2.3 | The image header, relocation to the load address, the stack, and the debug console | one image prints from three different bases |
+| 2.4 | The exception vectors, and a report of any fault on the console | a planted fault is reported, not silent |
+| 2.5 | **Pilot core:** the device tree reader | `DeviceTree.Promise` and `Core.Promise` are kept |
+| 2.6 | Measure the pilot: instructions, size, proof effort | the numbers are recorded. If the method costs too much, the maintainer hears it before another core is written |
+| 2.7 | Page tables: RAM one-to-one in 4 KiB pages, the firmware's pages never writable and executable, caches on | a test reads the tables back; a write to code and a jump to data both fault |
+
+## Step 3. Memory
+
+| Row | Work | Done when |
+|---|---|---|
+| 3.1 | The memory map core, with a fixed number of entries, behind a small interface that Cada's allocator can later fill | `MemoryMap.Promise` is kept |
+| 3.2 | `AllocatePages`, `FreePages`, `GetMemoryMap`, `AllocatePool`, `FreePool` | random call sequences agree with the specification |
+| 3.3 | The memory side of `ExitBootServices` | a stale key changes nothing, in the test too |
+
+## Step 4. Handles, events and programs
+
+| Row | Work | Done when |
+|---|---|---|
+| 4.1 | The handle and protocol table core. Handles carry a generation, as Cada's pool does | `Handles.Promise` is kept |
+| 4.2 | The generic timer and the GIC; events, timers, priority levels, `Stall` and the watchdog, all waiting with `WFI` | a notification function that calls back into the firmware works at each level |
+| 4.3 | The program loader core | `Loader.Promise` is kept |
+| 4.4 | `LoadImage` from memory, `StartImage`, `Exit`, `UnloadImage`; FP and SIMD on; caches cleaned after loading; page permissions by D8 | our own test program starts, calls every service so far with good and bad arguments, and exits |
+| 4.5 | The list of what is checked of each pointer a program passes, call by call, in `SERVICES.md` | review |
+
+## Step 5. Virtio
+
+| Row | Work | Done when |
+|---|---|---|
+| 5.1 | The queue core, driver side | `Virtqueue.Promise` is kept |
+| 5.2 | Finding devices, agreeing features, setting up queues in the restricted pool, time limits and reset | works with and without a pool in the device tree; every address written lies in the pool |
+| 5.3 | Block, with several requests in flight; block I/O protocol | reads agree with the disk's file |
+| 5.4 | Console, output batched; text input and output protocols; device paths | a session by script |
+| 5.5 | Entropy; the random number protocol | bytes arrive |
+| 5.6 | A hostile device that rewrites queue memory between reads | a planted double read is caught |
+
+## Step 6. Disks and files
+
+| Row | Work | Done when |
+|---|---|---|
+| 6.1 | The GPT and MBR core. CRC-32 comes from Lean-gz if it is ready; if not, from a core here that Lean-gz later replaces | `Partition.Promise` is kept |
+| 6.2 | The FAT core: volume, chains, directories, long names | `Fat.FilePromise` and `Fat.DirectoryPromise` are kept |
+| 6.3 | The file protocol, large reads, a sector cache of fixed size, collation; `LoadImage` from a device path | our test program loads from FAT12, FAT16 and FAT32 |
+
+## Step 7. Boot manager, variables and runtime
+
+| Row | Work | Done when |
+|---|---|---|
+| 7.1 | The variable store core and the boot order core | `Variables.Promise` and `BootOrder.Promise` are kept |
+| 7.2 | The boot manager: load options, short device paths, the fallback program | each path is tested, and each way to fail |
+| 7.3 | The runtime part, 64 KiB-aligned, with no absolute pointers; `SetVirtualAddressMap`, reset, the clock, the property tables | it works at new addresses, with boot memory overwritten first |
+| 7.4 | The HII database and string protocols | EBBR's list is complete but for the known gaps |
+| 7.5 | A Linux kernel through its EFI stub | it reaches user space, and reads variables at run time |
+
+## Step 8. The distributions, and the first hand-back
+
+| Row | Work | Done when |
+|---|---|---|
+| 8.1 | Debian, Ubuntu and Fedora, pinned by URL and SHA-256, in CI if they fit and otherwise nightly | a login prompt on each |
+| 8.2 | Every parser against corrupted input, end to end | no fault, no endless run |
+| 8.3 | Measurements: instructions and device register accesses to the start of the boot loader and to `ExitBootServices`; image size; RAM use | recorded, and budgets proposed. They become gates once the maintainer agrees |
+| 8.4 | Hand-back to Odo | the list below is complete |
+
+**The hand-back:** one commit to pin; a reproducible build of one image file and its SHA-256;
+the platform contract with the smallest RAM; the service table; the exact theorem names; the
+measurements; and everything trusted or unproved, with each Rust module that handles raw
+pointers.
+
+## Step 9. A proposal for Secure Boot and persistent variables
+
+A document for the maintainer: what each protects, the signature code it needs, how that
+code would be proved, and where keys and variables would live.
+
+## Conditions the promises carry
+
+The brief's table of proofs was turned into statements. None looked false. These are the
+places where the exact statement says something the brief did not spell out.
+
+1. **Work bounded "by sizes the firmware chose".** A FAT chain's length is chosen by the
+   disk. The bound still holds, through the format's limits: a file is under 4 GiB, and a
+   directory is at most 2 MiB. So a walk follows fewer than 2^23 links, a fixed number but a
+   large one. Each single call of a core is small.
+2. **A core's work may depend on the size of a buffer it is handed,** such as a program's
+   file. It never depends on what the buffer holds.
+3. **"Changes nothing" in `ExitBootServices`** is about the call. UEFI lets a program's own
+   functions run during it, and they can allocate.
+4. **Keys never repeat** only if the counter never wraps, so the memory services refuse
+   changes after 2^64 − 1 of them.
+5. **RAM means whole 4 KiB pages.** A part of a page at the edge of RAM is dropped.
+6. **The 64 KiB rule is promised in a stronger form.** Runtime code and data never share a
+   64 KiB frame with anything else, so an operating system with 64 KiB pages can give them
+   different permissions.
+7. **Permissions are per page.** A program whose code and writable data share a page is
+   refused, even if its sections are declared properly.
+8. **"Reads return the last write"** ends at `ExitBootServices` for variables that are not
+   marked for run time. UEFI hides them.
+9. **Choosing what to boot always ends.** The program that is chosen may not.
+10. **Partitions inside an MBR extended partition are not listed.** The extended one holds
+    them, so listing both would break the rule that partitions do not overlap.
+11. **The Rust loop that feeds a core** disk blocks or device answers is not proved. Where a
+    promise speaks of a whole read, the Lean model covers the sequence of calls, and review
+    and tests hold the Rust loop to it.
+
+## Risks
+
+| Risk | Answer |
+|---|---|
+| Proof effort for six parsers | the pilot measures it in step 2, before the rest starts |
+| A distribution's boot loader breaks a rule on memory permissions | D8. Ubuntu's files were read and fit; Debian's and Fedora's are read in step 4 |
+| The image hosts for Debian and Fedora are closed to the build environment | ask the maintainer to allow them before step 4 |
+| Odo's board differs from QEMU | the contract's sections 8 and 9; run on Odo as soon as it can start a guest |
+| A distribution's boot loader needs a service EBBR leaves out | step 8 finds it, and the service table records it |
