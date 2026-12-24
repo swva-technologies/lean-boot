@@ -66,7 +66,8 @@ lake build              # the Lean side alone
 - **Never hold a borrow of global state across a call out of the firmware.** A program's
   notification function can call back in.
 - Wait with `WFI`, never by spinning. Keep device register accesses few.
-- The firmware's own pages are never both writable and executable.
+- The firmware's own pages are never both writable and executable, nor are those of a
+  program it loads. Only memory a program allocates as code may be both (decision D8).
 - Runtime code is a separate part, with no absolute pointers and no use of boot-time
   state.
 

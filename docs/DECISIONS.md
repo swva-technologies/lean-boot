@@ -14,7 +14,7 @@ them by saying so. Numbers are never reused.
 | D5 | UEFI 2.11 reduced to EBBR 2.4.0, with two known gaps: optical images, and the network protocol. So EBBR's conformance profile is not claimed | Maintainer; the last point is a default |
 | D6 | One script, `scripts/check.sh`, is everything CI runs | Default |
 | D7 | Every loop of a core goes through one shared function that counts its rounds | Default |
-| D8 | Permissions of memory that a program allocates | **Open**, below |
+| D8 | Memory a program allocates as code may be writable and executable; no other memory may | Maintainer |
 | D9 | A partition table with one bad or overlapping partition is refused whole | Default |
 | D10 | A wrong map key stops `ExitBootServices` before any notification function runs | Default |
 | D11 | Variables live in a 64 KiB store until step 8 measures what shim and GRUB need | Default |
@@ -38,7 +38,9 @@ compiler. A second function counts the rounds that the same step makes, and the 
 `Core.Promise.bounded` is about that count. An audit refuses a core that recurses in any
 other way, so no loop escapes the count.
 
-## D8 — Open: memory that a program allocates
+## D8 — Memory that a program allocates
+
+Decided by the maintainer on 24 December 2026: choice A.
 
 The brief says that a section is never both writable and executable. That covers programs
 the firmware loads. It does not cover memory that a program asks for and fills with code
@@ -48,11 +50,11 @@ executable, and links them into memory it allocates.
 
 | Choice | Effect |
 |---|---|
-| **A. Code memory only** (recommended) | Memory a program allocates as `EfiLoaderCode` or `EfiBootServicesCode` is writable and executable. All other memory is not executable. The firmware's own pages, and programs it loads, keep the strict rule |
+| **A. Code memory only** (chosen) | Memory a program allocates as `EfiLoaderCode` or `EfiBootServicesCode` is writable and executable. All other memory is not executable. The firmware's own pages, and programs it loads, keep the strict rule |
 | B. All memory programs allocate | Also covers old boot loaders that put code in data memory. Nearly all RAM is then executable |
 | C. None | Strictest. A program would need `EFI_MEMORY_ATTRIBUTE_PROTOCOL` to run code it loaded. Ubuntu's report says some arm64 shims crash when that protocol is there |
 
-The plan assumes A until the maintainer answers. The choice becomes code in step 4. Whether
+The choice becomes code in step 4. Whether
 all three distributions work with A is known only in step 8.
 
 ## Open points that need no answer now
