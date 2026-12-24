@@ -15,6 +15,9 @@ environment and never from source text:
 * **Imports.** Everything a `LeanBoot` module reaches is `Init`, `Std` or `LeanBoot`.
 * **Layers.** The promises import nothing of this project. A specification
   imports no core and no proof. A module in no known layer is refused.
+* **Kept promises.** A theorem in `Kept` that concludes a promise assumes nothing, and
+  what it is about is built from code in `LeanBoot.Core`. So neither a promise taken as
+  a hypothesis nor a stand-in for a core counts as kept.
 * **Coverage.** Every file under `lean/LeanBoot/` is a module this audit loaded.
 
 It also reports how many lists of promises are kept, and names the open ones.
@@ -55,6 +58,24 @@ def isPromiseName : Name → Bool
   | .str _ s => s.endsWith "Promise"
   | _ => false
 
+/-- Whether a declaration is built from one in a `LeanBoot.Core` module, looking through
+every `LeanBoot` declaration it uses. -/
+partial def usesCore (env : Environment) (decl : Name) : StateM NameSet Bool := do
+  if (← get).contains decl then return false
+  modify (·.insert decl)
+  let some idx := env.getModuleIdxFor? decl | return false
+  let home := env.header.moduleNames[idx]!
+  if (`LeanBoot.Core).isPrefixOf home then return true
+  unless home.getRoot == `LeanBoot || home == `LeanBootAudit.Kept do return false
+  let some value := (env.find? decl).bind (·.value?) | return false
+  value.getUsedConstants.anyM (usesCore env)
+
+/-- Whether an argument of a promise is built from a running core. -/
+def isAboutCore (env : Environment) (type : Expr) : Bool :=
+  let search : StateM NameSet Bool :=
+    type.getAppArgs.anyM fun a => a.getUsedConstants.anyM (usesCore env)
+  (search.run {}).1
+
 run_cmd do
   let env ← getEnv
   let names := env.header.moduleNames
@@ -72,7 +93,14 @@ run_cmd do
       decls := decls ++ data.constNames
       for decl in data.constNames do
         if let some (.thmInfo t) := env.find? decl then
-          kept := kept.insert (subject t.type)
+          let about := subject t.type
+          unless isPromiseName about do continue
+          let type := t.type.consumeMData
+          if type.isForall then
+            violations := violations.push s!"{decl} concludes a promise from an assumption"
+          else if !isAboutCore env type then
+            violations := violations.push s!"{decl} is not about a running core"
+          else kept := kept.insert about
     let mine := name.getRoot == `LeanBoot
     unless mine || reached.contains name do continue
     for imp in data.imports do

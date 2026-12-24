@@ -631,9 +631,11 @@ structure FilePromise (read : Volume → File → (offset length : Nat) → Opti
   length_right : ∀ v f offset length r, read v f offset length = some r →
     r.bytes.length = min length (f.size - offset)
   /-- They are the bytes the file's chain names: byte `i` of the file is byte
-  `i % clusterSize` of the chain's cluster number `i / clusterSize`. -/
+  `i % clusterSize` of the chain's cluster number `i / clusterSize`. Reaching each
+  cluster after the first takes one link. -/
   bytes_right : ∀ v f offset length r, 0 < v.clusterSize → read v f offset length = some r →
-    r.bytes ≠ [] → ∃ chain, v.Chain f.first chain ∧ ∀ i < r.bytes.length,
+    r.bytes ≠ [] → ∃ chain, v.Chain f.first chain ∧ chain.length ≤ r.links + 1 ∧
+      ∀ i < r.bytes.length,
       ∃ c, chain[(offset + i) / v.clusterSize]? = some c ∧
         r.bytes[i]? = some (v.byte c ((offset + i) % v.clusterSize))
 
@@ -645,14 +647,18 @@ structure DirectoryPromise (directory : Volume → (first : Nat) → Option Read
   /-- Every chain stops, also one that runs in a circle. -/
   chain_stops : ∀ v first r, 0 < v.clusterSize → directory v first = some r →
     r.links ≤ 2 ^ 21 / v.clusterSize + 1
+  /-- A directory that is read is at most 2 MiB. -/
+  size_limited : ∀ v first r, directory v first = some r ∨ root v = some r →
+    r.bytes.length ≤ 2 ^ 21
   /-- Every sector asked for is inside the partition. -/
   sectors_inside : ∀ v first r, directory v first = some r ∨ root v = some r →
     ∀ n ∈ r.sectors, n < v.sectors
   /-- The bytes are those of the clusters the chain names, each of them whole, up to
-  the chain's end mark. -/
+  the chain's end mark. One link is followed for each cluster. -/
   bytes_right : ∀ v first r, 0 < v.clusterSize → directory v first = some r →
     ∃ chain, v.Chain first chain ∧ (∃ last, chain.getLast? = some last ∧
-      v.isEnd (v.table last) = true) ∧ r.bytes.length = chain.length * v.clusterSize ∧
+      v.isEnd (v.table last) = true) ∧ r.links = chain.length ∧
+      r.bytes.length = chain.length * v.clusterSize ∧
       ∀ i < r.bytes.length, ∃ c, chain[i / v.clusterSize]? = some c ∧
         r.bytes[i]? = some (v.byte c (i % v.clusterSize))
 
