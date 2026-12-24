@@ -196,7 +196,7 @@ pub(crate) extern "efiapi" fn create_event_ex(
 pub(crate) extern "efiapi" fn close_event(event: Event) -> Status {
     serve(|s| {
         s.events.close(event)?;
-        s.watches.end(event);
+        s.watches.end(|e| e == event);
         Ok(())
     })
 }

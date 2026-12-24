@@ -154,8 +154,8 @@ places where the exact statement says something the brief did not spell out.
 | Risk | Answer |
 |---|---|
 | Proof effort for six parsers | the pilot took about 2,900 lines of proof for 365 of core, the memory map 4,500 for 329, and the program loader 1,600 for 160 ([`MEASUREMENTS.md`](../docs/MEASUREMENTS.md)). FAT is larger; the parts for loops, memory, text and rows are shared |
-| A distribution's boot loader breaks a rule on memory permissions | D8. The proved loader accepts Ubuntu's shim, GRUB and kernel. Debian's and Fedora's have not been read, because their hosts are closed to the build environment |
-| The image hosts for Debian and Fedora are closed to the build environment | the maintainer is asked to allow them with step 4 |
+| A distribution's boot loader breaks a rule on memory permissions | D8. The proved loader accepts the shim, GRUB and kernels of Ubuntu and Debian. Fedora's have not been read, because its hosts are closed to the build environment |
+| The image hosts for Fedora are closed to the build environment | the maintainer is asked to allow them before step 8. Debian's are open |
 | QEMU does not model caches, so the maintenance at startup and after loading a program is untested | review now; run on Odo or on a Raspberry Pi 5 under another hypervisor as soon as one can |
 | Odo's board differs from QEMU | the contract's sections 8 and 9; run on Odo as soon as it can start a guest |
 | A boot loader keeps so many pool blocks that the map is full, since each block is an entry (D19) | step 8 counts them. Cada's allocator can take the map's place, or its size can grow |

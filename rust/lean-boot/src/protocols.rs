@@ -85,6 +85,10 @@ pub(crate) fn take(
     interface: Address,
 ) -> Result<(), Refusal> {
     s.handles.uninstall(handle, id, interface)?;
+    s.watches.gone(Target {
+        handle,
+        protocol: id,
+    });
     if s.handles.is_open(handle) {
         s.changes.note(handle);
     } else {
@@ -237,30 +241,34 @@ pub(crate) extern "efiapi" fn reinstall_protocol(
     let mut id = Protocol(0, 0);
     let known = serve(|s| {
         id = protocol_at(&s.reach, guid)?;
-        Ok(())
+        check(s, handle, id, old)
     });
-    let done = known.done().and_then(|()| {
-        release(handle, id, old)?;
+    if known != Status::SUCCESS {
+        return known;
+    }
+    let done = release(handle, id, old).and_then(|()| {
         serve(|s| {
+            check(s, handle, id, old)?;
             unused(s, handle, id)?;
-            let done = s.handles.replace(handle, id, old, new);
-            done.map_err(|e| absent(e, Status::NOT_FOUND))?;
-            forget_uses(s, handle, id);
-            s.changes.note(handle);
             let target = Target {
                 handle,
                 protocol: id,
             };
-            for event in s.watches.note(target)? {
+            // This can fail for want of room, so it comes before the change.
+            let events = s.watches.note(target)?;
+            let done = s.handles.replace(handle, id, old, new);
+            done.map_err(|e| absent(e, Status::NOT_FOUND))?;
+            forget_uses(s, handle, id);
+            s.changes.note(handle);
+            for event in events {
                 let _ = s.events.signal(event);
             }
             Ok(())
         })
         .done()
     });
-    if done.is_ok() || done == Err(Status::ACCESS_DENIED) {
-        let _ = controllers::connect(handle, &[], 0, true);
-    }
+    // The drivers get the controller back, whether they find something new there or not.
+    let _ = controllers::connect(handle, &[], 0, true);
     done.into()
 }
 
@@ -366,6 +374,7 @@ pub(crate) extern "efiapi" fn open_protocol(
     controller: Handle,
     attributes: u32,
 ) -> Status {
+    let mut asked = None;
     loop {
         let mut driver = None;
         let status = serve(|s| {
@@ -383,7 +392,7 @@ pub(crate) extern "efiapi" fn open_protocol(
             };
             let is_open = |handle| s.handles.is_open(handle);
             Uses::check(target, agent, controller, attributes, is_open)?;
-            match s.uses.conflict(target, agent, controller, attributes) {
+            match s.uses.conflict(target, agent, attributes) {
                 Ok(()) => {
                     s.uses.add(target, agent, controller, attributes)?;
                 }
@@ -405,9 +414,11 @@ pub(crate) extern "efiapi" fn open_protocol(
             }
             Ok(())
         });
-        let Some((agent, controller)) = driver else {
+        let Some((agent, controller)) = driver.filter(|_| driver != asked) else {
+            // Also if a driver says that it has stopped, and has not.
             return status;
         };
+        asked = driver;
         // Whoever wants it alone makes the driver that has it stop.
         if controllers::disconnect(controller, Some(agent), None).is_err() {
             return Status::ACCESS_DENIED;
@@ -557,14 +568,12 @@ pub(crate) extern "efiapi" fn register_protocol_notify(
 /// The handles that a search finds, each once and the oldest first.
 type Found = Many<Handle, { lean_boot_handles::ENTRIES }>;
 
-/// Searches as `LocateHandle` does. `most` is how many handles there is room for.
-fn search(
-    s: &mut State,
-    kind: u32,
-    guid: Address,
-    key: Address,
-    most: u64,
-) -> Result<Found, Status> {
+/// `ByRegisterNotify`, one of the ways to search.
+const BY_NOTIFY: u32 = 1;
+
+/// Searches as `LocateHandle` does. With `BY_NOTIFY` the caller takes the handle from the news
+/// when it has given it to the program.
+fn search(s: &State, kind: u32, guid: Address, key: Address) -> Result<Found, Status> {
     let handles: Found = match kind {
         // `AllHandles`. A handle comes with the first of its protocols.
         0 => {
@@ -572,18 +581,11 @@ fn search(
             let first = |(i, h): (usize, Handle)| (!entries().take(i).any(|o| o == h)).then_some(h);
             Many::of(entries().enumerate().filter_map(first))
         }
-        // `ByRegisterNotify`.
-        1 => {
+        BY_NOTIFY => {
             if key == 0 {
                 return Err(Status::INVALID_PARAMETER);
             }
-            let table = &s.handles;
-            let still = |t: Target| {
-                let mut entries = table.entries();
-                entries.any(|e| e.handle == t.handle && e.protocol == t.protocol)
-            };
-            // What is new stays new until there is room for it.
-            Many::of(core::iter::once(s.watches.next(key, most == 0, still)?))
+            Many::of(core::iter::once(s.watches.next(key)?))
         }
         // `ByProtocol`.
         2 => {
@@ -610,7 +612,7 @@ pub(crate) extern "efiapi" fn locate_handle(
     serve(|s| {
         let room: u64 = s.reach.load(size)?;
         s.reach.can_store::<u64>(size)?;
-        let handles = search(s, kind, guid, key, room >> 3)?;
+        let handles = search(s, kind, guid, key)?;
         let needed = (handles.iter().count() as u64).saturating_mul(8);
         s.reach.store(size, needed)?;
         if room < needed {
@@ -619,6 +621,9 @@ pub(crate) extern "efiapi" fn locate_handle(
         let (places, _) = s.reach.bytes_mut(buffer, needed)?.as_chunks_mut::<8>();
         for (place, handle) in places.iter_mut().zip(handles.iter()) {
             *place = handle.to_le_bytes();
+        }
+        if kind == BY_NOTIFY {
+            s.watches.take_next(key);
         }
         Ok(())
     })
@@ -635,12 +640,16 @@ pub(crate) extern "efiapi" fn locate_handle_buffer(
     serve(|s| {
         s.reach.can_store::<u64>(count)?;
         s.reach.can_store::<Address>(place)?;
-        let handles = search(s, kind, guid, key, u64::MAX);
+        let handles = search(s, kind, guid, key);
         if handles.is_err() {
             s.reach.store(count, 0_u64)?;
             s.reach.store(place, 0_u64)?;
         }
-        give(s, place, count, handles?.iter())
+        give(s, place, count, handles?.iter())?;
+        if kind == BY_NOTIFY {
+            s.watches.take_next(key);
+        }
+        Ok(())
     })
 }
 
@@ -657,8 +666,9 @@ pub(crate) extern "efiapi" fn locate_protocol(
             let mut entries = s.handles.entries();
             entries.find(|e| e.protocol == id).map(|e| e.interface)
         } else {
-            let handles = search(s, 1, 0, registration, 1)?;
+            let handles = search(s, BY_NOTIFY, 0, registration)?;
             let handle = handles.iter().next().unwrap_or(0);
+            s.watches.take_next(registration);
             s.handles.find(handle, id).ok()
         };
         s.reach.store(place, interface.unwrap_or(0))?;

@@ -67,6 +67,11 @@ pub(crate) fn test(options: &Options) -> Status {
     same!(call!(free_pool(data)), DONE);
     same!(call!(raise_tpl(4)), 4);
     same!(call!(stall(5000)), DONE);
+    // Its request to hear of a protocol went with its event, so there is always room for one.
+    for _ in 0..32 {
+        let (_, (status, _, data)) = run(child::EXITS);
+        same!((status, call!(free_pool(data))), (ABORTED, DONE));
+    }
     // One that starts another one, which ends.
     same!(run(child::NESTS).1.0, DONE);
 

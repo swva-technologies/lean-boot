@@ -88,6 +88,11 @@ fn deep(more: u64) -> Status {
         at(&raw mut event)
     ));
     let _ = call!(set_timer(event, 1, 10_000));
+    let mut key = 0_u64;
+    let watches = call!(register_protocol_notify(at(&A), event, at(&raw mut key)));
+    if watches != Status::SUCCESS {
+        return watches;
+    }
     let (_, data) = pool(4, 10);
     let text: [u16; 5] = [b'b', b'y', b'e', b'!', 0].map(u16::from);
     call!(copy_mem(data, at(&text), 10));

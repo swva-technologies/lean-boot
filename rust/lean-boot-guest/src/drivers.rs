@@ -11,9 +11,12 @@ use crate::handles::{A, B, install, uninstall};
 
 const BY_DRIVER: u32 = 0x10;
 const BY_CHILD: u32 = 8;
+const EXCLUSIVE: u32 = 0x20;
 
 static STARTS: AtomicU64 = AtomicU64::new(0);
 static STOPS: AtomicU64 = AtomicU64::new(0);
+/// Not 0 if the driver only says that it stops.
+static LIES: AtomicU64 = AtomicU64::new(0);
 /// The child that the driver has made of its controller.
 static CHILD: AtomicU64 = AtomicU64::new(0);
 
@@ -66,6 +69,9 @@ unsafe extern "efiapi" fn stop(
     count: u64,
     children: Address,
 ) -> Status {
+    if LIES.load(Relaxed) != 0 {
+        return Status::SUCCESS;
+    }
     let agent = driver(binding);
     STOPS.fetch_add(1, Relaxed);
     if count == 0 {
@@ -122,8 +128,15 @@ pub(crate) fn test() {
         same!(connect(controller, at(&[agent, 0]), 0), Status::NOT_FOUND);
         same!(disconnect(controller, agent, CHILD.load(Relaxed)), done);
         same!(counts(), (1, 2));
-        // The protocol goes only after the driver has let go of it.
         same!(connect(controller, at(&[agent, 0]), 0), done);
+        // A driver that says it has stopped and has not is asked once, and keeps it.
+        LIES.store(1, Relaxed);
+        same!(
+            open(controller, handle(), 0, EXCLUSIVE),
+            Status::ACCESS_DENIED
+        );
+        LIES.store(0, Relaxed);
+        // The protocol goes only after the driver has let go of it.
         // A driver without all its functions is not called.
         let mut place = 0;
         same!(

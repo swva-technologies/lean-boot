@@ -123,9 +123,11 @@ work as UEFI says; `BootNext` is deleted before its option starts. `OsIndication
 
 What real files look like, read on 24 December 2026: in Ubuntu 24.04's shim 15.8, its GRUB
 2.12 and its 7.0.0-56 kernel for arm64, all sections are 4 KiB-aligned and none is both
-writable and executable. Debian's and Fedora's have not been read yet. The proved
-loader accepts Ubuntu's shim 15.8, its GRUB 2.12, the four other programs beside them, and
-the 6.8.0-31 kernel.
+writable and executable. The proved loader accepts Ubuntu's shim 15.8, its GRUB 2.12, the four
+other programs beside them, and the 6.8.0-31 kernel. It also accepts all 23 arm64 UEFI programs
+read from the packages of Debian 12 and 13: shim 16.1 with its two helpers, GRUB 2.06 and 2.12
+in four forms each, systemd-boot 252 and 257 with its stubs, and the kernels 6.1.0-50 and
+6.12.117, plain and for clouds. Fedora's have not been read yet.
 
 ## What is checked of a program's pointers
 

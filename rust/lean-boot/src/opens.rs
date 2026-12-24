@@ -121,20 +121,14 @@ impl Uses {
     /// # Errors
     ///
     /// The conflict.
-    pub fn conflict(
-        &self,
-        target: Target,
-        agent: u64,
-        controller: u64,
-        attributes: u32,
-    ) -> Result<(), Conflict> {
+    pub fn conflict(&self, target: Target, agent: u64, attributes: u32) -> Result<(), Conflict> {
         if attributes & (BY_DRIVER | EXCLUSIVE) == 0 {
             return Ok(());
         }
         let mut driver = None;
         for u in self.of(target) {
-            let same = (u.agent, u.controller) == (agent, controller);
-            if u.attributes & BY_DRIVER != 0 && u.attributes == attributes && same {
+            // UEFI asks only who the driver is, not what it has the protocol for.
+            if u.attributes & BY_DRIVER != 0 && u.attributes == attributes && u.agent == agent {
                 return Err(Conflict::AlreadyStarted);
             }
             if u.attributes & EXCLUSIVE != 0 {
@@ -253,10 +247,10 @@ impl Watches {
         Ok(key)
     }
 
-    /// Ends the watches of an event.
-    pub fn end(&mut self, event: u64) {
+    /// Ends the watches whose events are closed.
+    pub fn end(&mut self, mut is_closed: impl FnMut(u64) -> bool) {
         for (key, place) in (1..).zip(&mut self.watches) {
-            if place.is_some_and(|(_, e)| e == event) {
+            if place.is_some_and(|(_, event)| is_closed(event)) {
                 *place = None;
                 Self::remove(&mut self.news, |&(k, _)| k == key);
             }
@@ -295,30 +289,31 @@ impl Watches {
         Ok(events.into_iter().flatten())
     }
 
-    /// The next handle that is new to a watch and still passes a test. It is not new after,
-    /// unless it is only looked at.
+    /// Notes that a protocol was taken from a handle, so it is no news any more.
+    pub fn gone(&mut self, target: Target) {
+        let mut news = self.news;
+        for (key, protocol, _) in self.keyed() {
+            if protocol == target.protocol {
+                Self::remove(&mut news, |n| *n == (key, target.handle));
+            }
+        }
+        self.news = news;
+    }
+
+    /// The next handle that is new to a watch. It stays new until it is taken.
     ///
     /// # Errors
     ///
     /// UEFI's status: there is no such watch, or nothing new.
-    pub fn next(
-        &mut self,
-        key: u64,
-        look: bool,
-        still: impl Fn(Target) -> bool,
-    ) -> Result<u64, Status> {
-        let protocol = self.keyed().find(|w| w.0 == key).map(|w| w.1);
-        let protocol = protocol.ok_or(Status::NOT_FOUND)?;
-        loop {
-            let first = self.news.iter().flatten().find(|n| n.0 == key);
-            let news @ (_, handle) = *first.ok_or(Status::NOT_FOUND)?;
-            let good = still(Target { handle, protocol });
-            if !(good && look) {
-                Self::remove(&mut self.news, |n| *n == news);
-            }
-            if good {
-                return Ok(handle);
-            }
+    pub fn next(&self, key: u64) -> Result<u64, Status> {
+        let first = self.news.iter().flatten().find(|n| n.0 == key);
+        first.map(|n| n.1).ok_or(Status::NOT_FOUND)
+    }
+
+    /// Takes that handle, so that the one after it is next.
+    pub fn take_next(&mut self, key: u64) {
+        if let Ok(handle) = self.next(key) {
+            Self::remove(&mut self.news, |n| *n == (key, handle));
         }
     }
 }
@@ -396,7 +391,7 @@ mod tests {
     fn one_driver_at_a_time() {
         let mut uses = Uses::new();
         uses.add(TARGET, 10, 1, BY_DRIVER).unwrap();
-        let asks = |uses: &Uses, agent, attributes| uses.conflict(TARGET, agent, 1, attributes);
+        let asks = |uses: &Uses, agent, attributes| uses.conflict(TARGET, agent, attributes);
         assert_eq!(asks(&uses, 10, BY_DRIVER), Err(Conflict::AlreadyStarted));
         assert_eq!(asks(&uses, 11, BY_DRIVER), Err(Conflict::Denied));
         assert_eq!(asks(&uses, 11, EXCLUSIVE), Err(Conflict::Driver(10)));
@@ -405,7 +400,7 @@ mod tests {
             handle: 2,
             ..TARGET
         };
-        assert_eq!(uses.conflict(other, 11, 1, BY_DRIVER), Ok(()));
+        assert_eq!(uses.conflict(other, 11, BY_DRIVER), Ok(()));
         assert!(uses.forget(|u| u.agent == 10) && !uses.forget(|u| u.agent == 10));
         uses.add(TARGET, 12, 0, EXCLUSIVE).unwrap();
         for attributes in [BY_DRIVER, EXCLUSIVE, BY_DRIVER | EXCLUSIVE] {
@@ -451,14 +446,34 @@ mod tests {
             let events: Vec<_> = w.note(Target { handle, ..TARGET }).unwrap().collect();
             assert_eq!(events, [100]);
         }
-        assert_eq!(w.next(key, true, |_| true), Ok(3));
-        assert_eq!(w.next(key, false, |_| true), Ok(3));
-        assert_eq!(w.next(key, false, |t| t.handle != 1), Ok(4));
-        for key in [key, other, 0, 99] {
-            assert_eq!(w.next(key, false, |_| true), Err(Status::NOT_FOUND));
+        w.gone(TARGET);
+        for handle in [3, 4] {
+            assert_eq!((w.next(key), w.next(key)), (Ok(handle), Ok(handle)));
+            w.take_next(key);
         }
-        w.end(100);
+        for key in [key, other, 0, 99] {
+            w.take_next(key);
+            assert_eq!(w.next(key), Err(Status::NOT_FOUND));
+        }
+        w.end(|event| event == 100);
         assert_eq!(w.note(TARGET).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_refused_note_changes_nothing() {
+        let mut w = Watches::new();
+        let key = w.add(TARGET.protocol, 100).unwrap();
+        for handle in (1..).take(NEWS) {
+            assert!(w.note(Target { handle, ..TARGET }).is_ok());
+        }
+        let one_more = Target {
+            handle: 9999,
+            ..TARGET
+        };
+        assert!(w.note(one_more).is_err() && w.note(TARGET).is_ok());
+        w.gone(TARGET);
+        assert!(w.note(one_more).is_ok());
+        assert_eq!(w.next(key), Ok(2));
     }
 
     #[test]

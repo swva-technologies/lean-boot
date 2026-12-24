@@ -315,6 +315,17 @@ fn opening() {
     same!(open(h, own, 0, GET), DONE);
     same!(open(h, own, second, BY_DRIVER), DONE);
     same!(open(h, own, second, BY_DRIVER), Status::ALREADY_STARTED);
+    // The same driver has it, though for another controller. It gets the interface.
+    let mut found = 0_u64;
+    let again = call!(open_protocol(
+        h,
+        at(&A),
+        at(&raw mut found),
+        own,
+        h,
+        BY_DRIVER
+    ));
+    same!((again, found), (Status::ALREADY_STARTED, 1));
     same!(open(h, second, h, BY_DRIVER), Status::ACCESS_DENIED);
     // It is in use by a driver that is none, so it cannot be made to let go.
     same!(open(h, second, 0, EXCLUSIVE), Status::ACCESS_DENIED);
@@ -366,6 +377,10 @@ fn watching() {
         )
     };
     same!(next(0).0, Status::BUFFER_TOO_SMALL);
+    // News is not lost on a bad place.
+    let mut room = 8_u64;
+    let room = at(&raw mut room);
+    same!(call!(locate_handle(1, 0, key, room, NOWHERE)), BAD);
     same!(next(8), (DONE, first));
     let mut interface = 0_u64;
     same!(
@@ -378,8 +393,33 @@ fn watching() {
         call!(locate_handle(1, 0, 0, at(&raw mut interface), 0)),
         BAD
     );
+    // What comes and goes is no news, however much of it there is.
+    let mut good = 0;
+    for _ in 0..300 {
+        let (status, passing) = install(0, &A, 3);
+        good += u32::from(status == DONE && uninstall(passing, &A, 3) == DONE);
+    }
+    same!((good, next(8).0), (300, Status::NOT_FOUND));
+    // Without room for the news, an interface stays as it was. One handle for each of the 256
+    // places is the most the table of news holds.
+    let mut others = [0; 256];
+    for place in &mut others {
+        let (status, other) = install(0, &A, 3);
+        good += u32::from(status == DONE);
+        *place = other;
+    }
+    same!(good, 556);
+    let reinstall = |old, new| call!(reinstall_protocol_interface(first, at(&A), old, new));
+    same!(reinstall(1, 5), Status::OUT_OF_RESOURCES);
+    same!(handle_protocol(first, &A), (DONE, 1));
+    for &other in &others {
+        good += u32::from(uninstall(other, &A, 3) == DONE);
+    }
+    same!(good, 812);
+    same!(reinstall(1, 5), DONE);
+    same!(next(8), (DONE, first));
     same!(call!(close_event(event)), DONE);
-    same!(uninstall(first, &A, 1), DONE);
+    same!(uninstall(first, &A, 5), DONE);
     same!(uninstall(second, &A, 2), DONE);
 }
 
