@@ -3,7 +3,8 @@
 //!
 //! The granule is 4 KiB and an address has 39 bits, so there are three levels: an entry
 //! covers 1 GiB, 2 MiB or 4 KiB. A range gets the largest entries that fit it, and one that
-//! is only partly changed later is divided. The tables come from a fixed supply.
+//! is only partly changed later is divided. The tables come from a fixed supply, and one that
+//! is used stays in its place. So however often a range changes, it needs no more of them.
 
 /// Bytes in a page.
 pub const PAGE: u64 = 4096;
@@ -276,8 +277,9 @@ impl<'m> Tables<'m> {
             let first = start & !level.size().wrapping_sub(1);
             let next = first.wrapping_add(level.size());
             let index = level.index(start);
+            let divided = level.is_table(*self.entry(table, index)?);
             match level.below() {
-                Some(below) if start != first || end < next => {
+                Some(below) if divided || start != first || end < next => {
                     let inner = self.inner(table, index, level, below, first)?;
                     self.fill(inner, below, (start, end.min(next)), access)?;
                 }
@@ -540,8 +542,25 @@ mod tests {
         assert_eq!(DONE.get(), (2, 1));
         tables.set(PAGE, 2 * PAGE, Some(Access::Data)).unwrap();
         assert_eq!(DONE.get(), (2, 2));
-        // The table of 2 MiB goes.
+        // The table of 2 MiB stays, so nothing is replaced.
         tables.set(0, 1 << 21, Some(Access::Data)).unwrap();
-        assert_eq!(DONE.get(), (3, 3));
+        assert_eq!(DONE.get(), (2, 3));
+    }
+
+    #[test]
+    fn changing_a_range_again_needs_no_more_tables() {
+        let mut supply = vec![Table::EMPTY; 3];
+        let mut tables = Tables::new(&mut supply, BASE).unwrap();
+        let whole = 1 << 30;
+        tables.set(0, whole, Some(Access::Data)).unwrap();
+        for _ in 0..5 {
+            tables.set(PAGE, 2 * PAGE, Some(Access::Code)).unwrap();
+            assert_eq!(tables.access(PAGE), Some(Access::Code));
+            tables.set(0, 1 << 21, Some(Access::Open)).unwrap();
+            assert!(tables.all(0, 1 << 21, Some(Access::Open)));
+            tables.set(0, whole, Some(Access::Data)).unwrap();
+            assert!(tables.all(0, whole, Some(Access::Data)));
+        }
+        assert_eq!(tables.used(), 3);
     }
 }

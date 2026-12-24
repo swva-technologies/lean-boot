@@ -92,7 +92,8 @@ entries of 1 GiB and 2 MiB where they fit, 64 tables inside the image are enough
 number does not grow with RAM. Changing the permissions of a program's pages in step 4 means
 dividing a larger entry that is in use, by the architecture's break-before-make sequence. So
 startup divides the entries at both ends of the image, and no later change touches an entry that
-maps the running code. The tables are now 128, for the ends of programs.
+maps the running code. The tables are now 128, for the ends of programs. A
+table that was needed once stays where it is, so changing a range again needs no other.
 
 ## D18 to D20 — How memory is kept
 

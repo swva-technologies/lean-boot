@@ -216,6 +216,22 @@ fn code() {
         call!(free_pages(start.saturating_add(2 * PAGE), 1)),
         Status::SUCCESS
     );
+    // 4 MiB hold a whole entry of 2 MiB, which one page in it divides. However often that is
+    // done, the page tables do not run out.
+    const PAGES: u64 = 1024;
+    let mut good = 0;
+    for _ in 0..150 {
+        let (status, start) = pages(ANY, CODE, PAGES, 0);
+        let middle = start.saturating_add(PAGES / 2 * PAGE);
+        let after = middle.saturating_add(PAGE);
+        let gone = [
+            call!(free_pages(middle, 1)),
+            call!(free_pages(start, PAGES / 2)),
+            call!(free_pages(after, PAGES / 2 - 1)),
+        ];
+        good += u32::from(status == Status::SUCCESS && gone == [Status::SUCCESS; 3]);
+    }
+    same!(good, 150);
 }
 
 /// Stores a function that gives 42, and calls it.

@@ -560,7 +560,8 @@ pub(crate) extern "efiapi" fn register_protocol_notify(
         if !s.events.exists(event) {
             return Err(Status::INVALID_PARAMETER);
         }
-        let key = s.watches.add(id, event)?;
+        let entries = s.handles.entries().filter(|e| e.protocol == id);
+        let key = s.watches.add(id, event, entries.map(|e| e.handle))?;
         s.reach.store(place, key)
     })
 }

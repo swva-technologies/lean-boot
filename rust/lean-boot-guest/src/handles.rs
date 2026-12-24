@@ -358,6 +358,7 @@ fn opening() {
 fn watching() {
     let mut event = 0;
     same!(call!(create_event(0, 0, 0, 0, at(&raw mut event))), DONE);
+    let (_, early) = install(0, &A, 9);
     let mut key = 0_u64;
     same!(
         call!(register_protocol_notify(at(&A), event, at(&raw mut key))),
@@ -381,6 +382,9 @@ fn watching() {
     let mut room = 8_u64;
     let room = at(&raw mut room);
     same!(call!(locate_handle(1, 0, key, room, NOWHERE)), BAD);
+    // What was there before comes first.
+    same!(next(8), (DONE, early));
+    same!(uninstall(early, &A, 9), DONE);
     same!(next(8), (DONE, first));
     let mut interface = 0_u64;
     same!(

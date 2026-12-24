@@ -233,16 +233,28 @@ impl Watches {
         watches.filter_map(|(key, w)| w.map(|(protocol, event)| (key, protocol, event)))
     }
 
-    /// Starts a watch, and answers with its key.
+    /// Starts a watch, and answers with its key. The handles that have the protocol already
+    /// are its first news.
     ///
     /// # Errors
     ///
-    /// UEFI's status: there is no room for it.
-    pub fn add(&mut self, protocol: Protocol, event: u64) -> Result<u64, Status> {
+    /// UEFI's status: there is no room for it or for its news.
+    pub fn add(
+        &mut self,
+        protocol: Protocol,
+        event: u64,
+        handles: impl Iterator<Item = u64>,
+    ) -> Result<u64, Status> {
         let mut places = (1..).zip(&mut self.watches);
         let (key, place) = places
             .find(|(_, place)| place.is_none())
             .ok_or(Status::OUT_OF_RESOURCES)?;
+        let mut news = self.news;
+        let mut free = news.iter_mut().filter(|place| place.is_none());
+        for handle in handles {
+            *free.next().ok_or(Status::OUT_OF_RESOURCES)? = Some((key, handle));
+        }
+        self.news = news;
         *place = Some((protocol, event));
         Ok(key)
     }
@@ -440,14 +452,14 @@ mod tests {
     #[test]
     fn a_watch_hears_of_each_handle_once() {
         let mut w = Watches::new();
-        let key = w.add(TARGET.protocol, 100).unwrap();
-        let other = w.add(Protocol(2, 2), 200).unwrap();
+        let key = w.add(TARGET.protocol, 100, [9, 8].into_iter()).unwrap();
+        let other = w.add(Protocol(2, 2), 200, [].into_iter()).unwrap();
         for handle in [3, 1, 3, 4] {
             let events: Vec<_> = w.note(Target { handle, ..TARGET }).unwrap().collect();
             assert_eq!(events, [100]);
         }
         w.gone(TARGET);
-        for handle in [3, 4] {
+        for handle in [9, 8, 3, 4] {
             assert_eq!((w.next(key), w.next(key)), (Ok(handle), Ok(handle)));
             w.take_next(key);
         }
@@ -462,7 +474,9 @@ mod tests {
     #[test]
     fn a_refused_note_changes_nothing() {
         let mut w = Watches::new();
-        let key = w.add(TARGET.protocol, 100).unwrap();
+        assert!(w.add(TARGET.protocol, 100, 0..=NEWS as u64).is_err());
+        assert_eq!(w.note(TARGET).unwrap().count(), 0);
+        let key = w.add(TARGET.protocol, 100, [].into_iter()).unwrap();
         for handle in (1..).take(NEWS) {
             assert!(w.note(Target { handle, ..TARGET }).is_ok());
         }
