@@ -197,6 +197,10 @@ structure Entry where
 def Free (map : List Entry) (page : Nat) : Prop :=
   ∃ e ∈ map, e.kind = .free ∧ e.pages.Holds page
 
+/-- The map shows this page as being of this kind. -/
+def Shows (map : List Entry) (kind : Kind) (page : Nat) : Prop :=
+  ∃ e ∈ map, e.kind = kind ∧ e.pages.Holds page
+
 /-- UEFI's 64 KiB rule, so that an operating system with 64 KiB pages can map
 runtime memory. Where a 64 KiB frame holds a page of a named kind, all the
 frame's RAM has the same attributes. We ask more of runtime memory: the whole
@@ -235,6 +239,11 @@ def Call.wants : Call → Nat
   | .allocatePool _ bytes => max bytes 1
   | _ => 0
 
+/-- The kind of memory a call asks for, if it asks for any. -/
+def Call.kind : Call → Option Kind
+  | .allocatePages kind _ _ | .allocatePool kind _ => some kind
+  | _ => none
+
 /-- Why a call is refused. -/
 inductive Refusal where
   /-- `EFI_INVALID_PARAMETER`. -/
@@ -269,15 +278,47 @@ structure Machine where
   map : State → List Entry
   /-- The map key it would give. -/
   key : State → Nat
-  /-- Whether the byte at an address is handed out and not yet freed. -/
-  live : State → Nat → Prop
+  /-- Whether boot services have ended. -/
+  ended : State → Bool
+  /-- Whether a page was handed out by `AllocatePages` and not yet freed. -/
+  paged : State → Nat → Prop
+  /-- The blocks that `AllocatePool` handed out and that are not yet freed, each with
+  its address and the bytes asked for. -/
+  blocks : State → List Span
   /-- Whether a page is one that `AllocatePool` cuts its blocks from. -/
   pool : State → Nat → Prop
   /-- The most entries the map can hold, a size the firmware chose. -/
   capacity : Nat
 
+/-- The byte at an address is handed out and not yet freed. -/
+def Machine.Live (m : Machine) (s : m.State) (x : Nat) : Prop :=
+  m.paged s (x / 4096) ∨ ∃ b ∈ m.blocks s, b.Holds x
+
+/-- What a call does to the memory that is handed out, given its answer. A program can
+free some of the pages it was given, but only a whole block. Any other pair of call and
+answer hands out nothing and takes nothing back. -/
+def Machine.HandsOver (m : Machine) (s s' : m.State) : Call → Reply → Prop
+  | .allocatePages _ _ count, .block a => (m.blocks s').Perm (m.blocks s) ∧
+      ∀ p, m.paged s' p ↔ m.paged s p ∨ Span.Holds ⟨a / 4096, count⟩ p
+  | .allocatePool _ bytes, .block a =>
+      (m.blocks s').Perm (⟨a, max bytes 1⟩ :: m.blocks s) ∧ ∀ p, m.paged s' p ↔ m.paged s p
+  | .freePages address count, .done => address % 4096 = 0 ∧ 0 < count ∧
+      (∀ p, Span.Holds ⟨address / 4096, count⟩ p → m.paged s p) ∧
+      (m.blocks s').Perm (m.blocks s) ∧
+      ∀ p, m.paged s' p ↔ m.paged s p ∧ ¬ Span.Holds ⟨address / 4096, count⟩ p
+  | .freePool address, .done =>
+      (∃ size, (m.blocks s).Perm (⟨address, size⟩ :: m.blocks s')) ∧
+      ∀ p, m.paged s' p ↔ m.paged s p
+  | _, _ => (m.blocks s').Perm (m.blocks s) ∧ ∀ p, m.paged s' p ↔ m.paged s p
+
 /-- What the memory services promise, for any RAM and after any calls. -/
 structure Promise (m : Machine) : Prop where
+  /-- At the start boot services have not ended, nothing is handed out and the pool has
+  no pages. -/
+  starts_empty : ∀ ram s, m.start ram s →
+    m.ended s = false ∧ m.blocks s = [] ∧ ∀ p, ¬ m.paged s p ∧ ¬ m.pool s p
+  /-- The map never outgrows the room it has. -/
+  fits : ∀ ram s, Reachable (m.start ram) m.step s → (m.map s).length ≤ m.capacity
   /-- No entry is empty, and no two entries overlap. -/
   entries_apart : ∀ ram s, Reachable (m.start ram) m.step s →
     (m.map s).Pairwise (fun a b => a.pages.Apart b.pages) ∧ ∀ e ∈ m.map s, 0 < e.pages.length
@@ -286,23 +327,36 @@ structure Promise (m : Machine) : Prop where
   covers_ram : ∀ ram s, Reachable (m.start ram) m.step s →
     ∀ p, (∃ e ∈ m.map s, e.pages.Holds p) ↔ ∃ r ∈ ram, r.Holds p
   /-- Memory is never handed out twice. A block handed out is as large as was
-  asked, shares no byte with a live block, and becomes live; no other byte changes
-  hands. It lies in pages the map showed as free, or in the pool's own, so it is
-  never the firmware's code or data. Address 0 is never handed out, since it reads
-  as "none". -/
+  asked and shares no byte with memory that is handed out. It lies in pages the map
+  showed as free, or in the pool's own, so it is never the firmware's code or data.
+  Address 0 is never handed out, since it reads as "none". -/
   handed_out_once : ∀ ram s call a, Reachable (m.start ram) m.step s →
     (m.step s call).2 = .block a →
       a ≠ 0 ∧ 0 < call.wants ∧
       (∀ x, Span.Holds ⟨a, call.wants⟩ x →
-        ¬ m.live s x ∧ (Free (m.map s) (x / 4096) ∨ m.pool s (x / 4096))) ∧
-      ∀ x, m.live (m.step s call).1 x ↔ m.live s x ∨ Span.Holds ⟨a, call.wants⟩ x
-  /-- The pool starts with no pages, and grows only by free ones. -/
-  pool_from_free : ∀ ram s, (m.start ram s → ∀ p, ¬ m.pool s p) ∧
-    ∀ call p, Reachable (m.start ram) m.step s → m.pool (m.step s call).1 p →
-      m.pool s p ∨ Free (m.map s) p
+        ¬ m.Live s x ∧ (Free (m.map s) (x / 4096) ∨ m.pool s (x / 4096)))
+  /-- What is handed out changes only as `HandsOver` says. So freeing one block never
+  frees another, and freeing what was never handed out is refused. -/
+  hands_over : ∀ ram s call, Reachable (m.start ram) m.step s →
+    m.HandsOver s (m.step s call).1 call (m.step s call).2
+  /-- The pool grows only by free pages. -/
+  pool_from_free : ∀ ram s call p, Reachable (m.start ram) m.step s →
+    m.pool (m.step s call).1 p → m.pool s p ∨ Free (m.map s) p
+  /-- The map shows a block's pages as the kind that was asked for, and goes on doing so
+  while they are handed out. An operating system reuses memory by its kind. -/
+  kind_right : ∀ ram s call, Reachable (m.start ram) m.step s →
+    (∀ a kind, (m.step s call).2 = .block a → call.kind = some kind →
+      ∀ x, Span.Holds ⟨a, call.wants⟩ x → Shows (m.map (m.step s call).1) kind (x / 4096)) ∧
+    ∀ x kind, m.Live s x → m.Live (m.step s call).1 x → Shows (m.map s) kind (x / 4096) →
+      Shows (m.map (m.step s call).1) kind (x / 4096)
+  /-- Pages are where the program wanted them. -/
+  placed : ∀ ram s kind count a limit, Reachable (m.start ram) m.step s →
+    ((m.step s (.allocatePages kind (.exactly limit) count)).2 = .block a → a = limit) ∧
+    ((m.step s (.allocatePages kind (.below limit) count)).2 = .block a →
+      a + 4096 * count ≤ limit + 1)
   /-- A live byte is never in memory the map shows as free. -/
   live_not_free : ∀ ram s, Reachable (m.start ram) m.step s →
-    ∀ x, m.live s x → ¬ Free (m.map s) (x / 4096)
+    ∀ x, m.Live s x → ¬ Free (m.map s) (x / 4096)
   /-- A block starts on a page if pages were asked for, and on a multiple of 8
   bytes otherwise. -/
   aligned : ∀ ram s call a, Reachable (m.start ram) m.step s → (m.step s call).2 = .block a →
@@ -310,9 +364,16 @@ structure Promise (m : Machine) : Prop where
   /-- `ExitBootServices`, called with any key but the current one is refused, and nothing
   changes. (UEFI lets a program's own notification functions run during the call.
   What they do is theirs; this is about the call itself.) -/
-  stale_key : ∀ ram s key, Reachable (m.start ram) m.step s → key ≠ m.key s →
-    m.step s (.exit key) = (s, .refused .invalidParameter) ∨
-      m.step s (.exit key) = (s, .refused .ended)
+  stale_key : ∀ ram s key, Reachable (m.start ram) m.step s → m.ended s = false →
+    key ≠ m.key s → m.step s (.exit key) = (s, .refused .invalidParameter)
+  /-- Boot services end when `ExitBootServices` succeeds, and at no other time. -/
+  ends_at_exit : ∀ ram s call, Reachable (m.start ram) m.step s →
+    (m.ended (m.step s call).1 = true ↔
+      m.ended s = true ∨ (m.step s call).2 = .done ∧ ∃ key, call = .exit key)
+  /-- From then on every call is refused for that reason, and before then none is. -/
+  ended_refuses : ∀ ram s call, Reachable (m.start ram) m.step s →
+    (m.ended s = true → m.step s call = (s, .refused .ended)) ∧
+    (m.ended s = false → (m.step s call).2 ≠ .refused .ended)
   /-- A key goes stale as soon as the map changes, and never becomes current again:
   keys only grow, and grow whenever the map differs. -/
   keys_grow : ∀ ram s call, Reachable (m.start ram) m.step s →
@@ -323,15 +384,14 @@ structure Promise (m : Machine) : Prop where
     (m.step s call).2 = .refused why → (m.step s call).1 = s
   /-- UEFI's 64 KiB rule holds, in the stronger form of `FrameRule`. -/
   frame_rule : ∀ ram s, Reachable (m.start ram) m.step s → FrameRule (m.map s)
-  /-- Loader memory is not refused while it could be given. If enough free pages lie
-  together, off page 0, and the map has room for the two entries a split can add,
-  the call succeeds. -/
+  /-- Loader memory is not refused while it could be given. Before boot services end, if
+  enough free pages lie together, off page 0, and the map has room for the two
+  entries a split can add, the call succeeds. -/
   gives_what_it_has : ∀ ram s kind first count, Reachable (m.start ram) m.step s →
-    kind = .loaderCode ∨ kind = .loaderData → 0 < count → 0 < first →
+    m.ended s = false → kind = .loaderCode ∨ kind = .loaderData → 0 < count → 0 < first →
     (∀ p, Span.Holds ⟨first, count⟩ p → Free (m.map s) p) →
     (m.map s).length + 2 ≤ m.capacity → m.key s + 1 < 2 ^ 64 →
-    (m.step s (.allocatePages kind .any count)).2 = .refused .ended ∨
-      ∃ a, (m.step s (.allocatePages kind .any count)).2 = .block a
+    ∃ a, (m.step s (.allocatePages kind .any count)).2 = .block a
 
 end MemoryMap
 
@@ -432,6 +492,8 @@ def Machine.step (m : Machine) (s : m.State) :
 
 /-- What the queue promises, whatever a backend writes and whenever. -/
 structure Promise (m : Machine) : Prop where
+  /-- A queue starts with no request pending. -/
+  starts_empty : ∀ pool s, m.start pool s → m.pending s = []
   /-- An accepted completion is for a request the firmware made and has not seen
   completed, with a length no larger than the device was allowed to write. The
   request is then no longer pending, so it is accepted once. -/
@@ -439,13 +501,18 @@ structure Promise (m : Machine) : Prop where
     (m.receive s claim).2 = some (ticket, length) →
       ∃ r ∈ m.pending s, r.ticket = ticket ∧ length ≤ r.writable ∧
         m.pending (m.receive s claim).1 = (m.pending s).erase r
-  /-- A claim that is not accepted leaves every request pending. -/
-  refused_unchanged : ∀ pool s claim, Reachable (m.start pool) m.step s →
-    (m.receive s claim).2 = none → m.pending (m.receive s claim).1 = m.pending s
-  /-- A new request is recorded as it was made, with a ticket never given before. -/
+  /-- A claim that is not accepted, or a request that is refused, leaves the pending
+  requests as they were. So one that was completed never comes back. -/
+  refused_unchanged : ∀ pool s, Reachable (m.start pool) m.step s →
+    (∀ claim, (m.receive s claim).2 = none → m.pending (m.receive s claim).1 = m.pending s) ∧
+    ∀ buffers writable, (m.submit s buffers writable).2 = none →
+      m.pending (m.submit s buffers writable).1 = m.pending s
+  /-- A new request is recorded as it was made, with a ticket never given before. The
+  device may write no more bytes than the buffers have. -/
   submits : ∀ pool s buffers writable r, Reachable (m.start pool) m.step s →
     (m.submit s buffers writable).2 = some r →
-      r.buffers = buffers ∧ r.writable = writable ∧ m.next s ≤ r.ticket ∧
+      r.buffers = buffers ∧ r.writable = writable ∧
+        writable ≤ (buffers.map (·.length)).sum ∧ m.next s ≤ r.ticket ∧
         r.ticket < m.next (m.submit s buffers writable).1 ∧
         (m.pending (m.submit s buffers writable).1).Perm (r :: m.pending s)
   /-- No two pending requests share a ticket, and the number above every ticket never
@@ -576,6 +643,14 @@ namespace Fat
 structure Volume where
   /-- The partition's size in sectors. -/
   sectors : Nat
+  /-- Bytes in a sector. -/
+  sectorSize : Nat
+  /-- The sector where cluster 2, the first one, starts. -/
+  dataStart : Nat
+  /-- The sector where the fixed root directory of FAT12 and FAT16 starts. -/
+  rootStart : Nat
+  /-- The size of that directory in bytes. FAT32 has none, and this is 0. -/
+  rootSize : Nat
   /-- How many data clusters it has; they are numbered from 2. -/
   clusters : Nat
   /-- Bytes in a cluster. -/
@@ -584,11 +659,15 @@ structure Volume where
   table : Nat → Nat
   /-- Whether a table value marks the end of a chain. -/
   isEnd : Nat → Bool
-  /-- Each byte of each cluster. -/
-  byte : (cluster offset : Nat) → UInt8
+  /-- Each byte of the partition. -/
+  byte : Nat → UInt8
 
 /-- A cluster number that names a data cluster. -/
 def Volume.IsData (v : Volume) (c : Nat) : Prop := 2 ≤ c ∧ c < v.clusters + 2
+
+/-- Where a byte of a cluster is in the partition. -/
+def Volume.place (v : Volume) (cluster offset : Nat) : Nat :=
+  v.dataStart * v.sectorSize + (cluster - 2) * v.clusterSize + offset
 
 /-- The chain from a cluster: each one names the next in the table, and all are data
 clusters. -/
@@ -615,6 +694,11 @@ structure Read where
   /-- How many chain links it followed. -/
   links : Nat
 
+/-- Byte `i` of a read is the partition's byte at `place`, and its sector is among those
+the read asked for. -/
+def Read.Has (r : Read) (v : Volume) (i place : Nat) : Prop :=
+  r.bytes[i]? = some (v.byte place) ∧ (0 < v.sectorSize → place / v.sectorSize ∈ r.sectors)
+
 /-- What reading a file promises, for any table a disk may hold. `none` is a
 refusal: the chain ends early or leaves the volume. -/
 structure FilePromise (read : Volume → File → (offset length : Nat) → Option Read) : Prop where
@@ -635,9 +719,8 @@ structure FilePromise (read : Volume → File → (offset length : Nat) → Opti
   cluster after the first takes one link. -/
   bytes_right : ∀ v f offset length r, 0 < v.clusterSize → read v f offset length = some r →
     r.bytes ≠ [] → ∃ chain, v.Chain f.first chain ∧ chain.length ≤ r.links + 1 ∧
-      ∀ i < r.bytes.length,
-      ∃ c, chain[(offset + i) / v.clusterSize]? = some c ∧
-        r.bytes[i]? = some (v.byte c ((offset + i) % v.clusterSize))
+      ∀ i < r.bytes.length, ∃ c, chain[(offset + i) / v.clusterSize]? = some c ∧
+        r.Has v i (v.place c ((offset + i) % v.clusterSize))
 
 /-- What reading a directory promises. A directory states no size, so its chain is
 followed to its end. FAT allows it 65,536 entries of 32 bytes, 2 MiB, and a longer one
@@ -660,7 +743,12 @@ structure DirectoryPromise (directory : Volume → (first : Nat) → Option Read
       v.isEnd (v.table last) = true) ∧ r.links = chain.length ∧
       r.bytes.length = chain.length * v.clusterSize ∧
       ∀ i < r.bytes.length, ∃ c, chain[i / v.clusterSize]? = some c ∧
-        r.bytes[i]? = some (v.byte c (i % v.clusterSize))
+        r.Has v i (v.place c (i % v.clusterSize))
+  /-- The fixed root directory is read whole, from its own place, and only on a volume
+  that has one. -/
+  root_right : ∀ v r, root v = some r →
+    0 < v.rootSize ∧ r.bytes.length = v.rootSize ∧ r.links = 0 ∧
+      ∀ i < r.bytes.length, r.Has v i (v.rootStart * v.sectorSize + i)
 
 end Fat
 
@@ -697,9 +785,7 @@ structure Machine (Name : Type) where
   read : State → Name → Option Value
   /-- Whether boot services have ended. -/
   ended : State → Bool
-  /-- The bytes in use. -/
-  used : State → Nat
-  /-- The store's size, which the firmware chose. -/
+  /-- The most bytes the variables can hold together, which the firmware chose. -/
   capacity : Nat
 
 /-- What the store promises, after any calls. -/
@@ -722,16 +808,23 @@ structure Promise {Name : Type} (m : Machine Name) : Prop where
   /-- A refused call changes nothing. -/
   refused_unchanged : ∀ s call, Reachable m.start m.step s →
     (m.step s call).2 = false → (m.step s call).1 = s
-  /-- The store never holds more than its size. -/
-  within_size : ∀ s, Reachable m.start m.step s → m.used s ≤ m.capacity
+  /-- The store never holds more than its size, counted from what can be read: the
+  values of any variables, each counted once, fit together. -/
+  within_size : ∀ s (names : List Name), Reachable m.start m.step s → names.Nodup →
+    (names.map fun name => ((m.read s name).map (·.data.length)).getD 0).sum ≤ m.capacity
+  /-- Boot services have not ended at the start, and no write ends them. -/
+  ends_at_exit : ∀ s, (m.start s → m.ended s = false) ∧
+    ∀ name value, Reachable m.start m.step s →
+      m.ended (m.step s (.write name value)).1 = m.ended s ∧
+        m.ended (m.step s (.append name value)).1 = m.ended s
   /-- When boot services end, the variables marked for run time stay readable as they
   were and the others are gone. -/
   exit_keeps_runtime : ∀ s name, Reachable m.start m.step s → m.ended s = false →
     m.ended (m.step s .exit).1 = true ∧
       m.read (m.step s .exit).1 name = (m.read s name).filter (·.runtime)
-  /-- From then on nothing can be written. -/
-  read_only_after : ∀ s name value, Reachable m.start m.step s → m.ended s = true →
-    (m.step s (.write name value)).2 = false ∧ (m.step s (.append name value)).2 = false
+  /-- From then on every call is refused, so nothing can be written. -/
+  read_only_after : ∀ s call, Reachable m.start m.step s → m.ended s = true →
+    (m.step s call).2 = false
 
 end Variables
 
@@ -849,12 +942,24 @@ structure Machine (Handle Id : Type) where
 def Machine.Open {Handle Id : Type} (m : Machine Handle Id) (s : m.State) (h : Handle) : Prop :=
   ∃ r ∈ m.rows s, r.handle = h
 
+/-- What a call does to the rows, given its answer. Any other pair of call and answer
+leaves them as they were. -/
+def Changes {Handle Id : Type} (rows rows' : List (Row Handle Id)) :
+    Call Handle Id → Reply Handle → Prop
+  | .create id interface, .created h => rows'.Perm (⟨h, id, interface⟩ :: rows)
+  | .install h id interface, .done => rows'.Perm (⟨h, id, interface⟩ :: rows)
+  | .uninstall h id interface, .done => rows.Perm (⟨h, id, interface⟩ :: rows')
+  | _, _ => rows' = rows
+
 /-- What the table promises, after any calls with any arguments. -/
 structure Promise {Handle Id : Type} (m : Machine Handle Id) : Prop where
   /-- A call that names a handle that is not open is refused and changes nothing.
   That covers a number that was never a handle, and a closed one. -/
   unknown_refused : ∀ s call h, Reachable m.start m.step s → call.names = some h → ¬ m.Open s h →
     m.step s call = (s, .invalidParameter)
+  /-- A call changes the one row it names, and only if it was done. -/
+  changes_right : ∀ s call, Reachable m.start m.step s →
+    Changes (m.rows s) (m.rows (m.step s call).1) call (m.step s call).2
   /-- A closed handle is never open again, so a program cannot reach a new object
   through an old handle. -/
   closed_for_good : ∀ s call h, Reachable m.start m.step s → m.closed s h →

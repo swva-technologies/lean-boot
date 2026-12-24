@@ -53,11 +53,49 @@ def sample : Partition.GptCopy := ⟨sampleHeader, sampleEntries⟩
   [.option 7, .option 3, .option 1, .fallback 0, .fallback 1]
 
 /-- A volume whose cluster 2 leads to 3 and 3 back to 2. -/
-def circle : Fat.Volume := ⟨100, 2, 512, fun c => if c = 2 then 3 else 2, fun _ => false, fun _ _ => 0⟩
+def circle : Fat.Volume :=
+  { sectors := 100, sectorSize := 512, dataStart := 10, rootStart := 0, rootSize := 0
+    clusters := 2, clusterSize := 512, table := fun c => if c = 2 then 3 else 2
+    isEnd := fun _ => false, byte := fun _ => 0 }
 
 -- A circle has chains of any length, so nothing in the disk itself stops a walk.
 example : circle.Chain 2 [2, 3, 2, 3] :=
   .next ⟨by decide, by decide⟩ (.next ⟨by decide, by decide⟩
     (.next ⟨by decide, by decide⟩ (.one ⟨by decide, by decide⟩)))
+
+-- Cluster 3 is the second one, so it starts a cluster after the data does.
+#guard circle.place 3 7 = 10 * 512 + 512 + 7
+
+/-! Four ways to break a promise while reporting that all is well. Each is refuted from
+the list it belongs to. -/
+
+/-- A root directory made up out of nothing. -/
+example (directory : Fat.Volume → Nat → Option Fat.Read) :
+    ¬ Fat.DirectoryPromise directory fun _ => some ⟨[1], [], 0⟩ := fun h =>
+  absurd (h.root_right circle _ rfl).1 (by decide)
+
+/-- Memory services that refuse every call as if boot services had ended. -/
+example (m : MemoryMap.Machine) (ram : List Span) (s : m.State) (h : MemoryMap.Promise m)
+    (hs : m.start ram s) (call : MemoryMap.Call) :
+    (m.step s call).2 ≠ .refused .ended :=
+  (h.ended_refuses ram s call (.start hs)).2 (h.starts_empty ram s hs).1
+
+/-- A refused request that brings a completed one back. -/
+example (m : Virtqueue.Machine) (pool : Span) (s : m.State) (h : Virtqueue.Promise m)
+    (hs : Reachable (m.start pool) m.step s) (buffers : List Span) (writable : Nat)
+    (hn : (m.submit s buffers writable).2 = none) (r : Virtqueue.Request)
+    (hr : r ∉ m.pending s) : r ∉ m.pending (m.submit s buffers writable).1 := by
+  rw [(h.refused_unchanged pool s hs).2 buffers writable hn]; exact hr
+
+/-- A store that accepts a value larger than itself. -/
+example {Name : Type} (m : Variables.Machine Name) (s : m.State) (h : Variables.Promise m)
+    (hs : Reachable m.start m.step s) (name : Name) (value : Variables.Value)
+    (hv : m.capacity < value.data.length) : (m.step s (.write name value)).2 = false := by
+  refine Bool.eq_false_iff.mpr fun ha => ?_
+  have hw := h.within_size _ [name] (.step (.write name value) hs) (by simp)
+  have hne : value.data ≠ [] := by intro h0; simp [h0] at hv
+  simp only [List.map_cons, List.map_nil, h.reads_last_write s name value hs ha, if_neg hne,
+    Option.map_some, Option.getD_some, List.sum_cons, List.sum_nil] at hw
+  omega
 
 end LeanBootAudit
