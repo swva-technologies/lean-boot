@@ -40,6 +40,19 @@ def sampleHeader : Bytes := bytesOf <|
 /-- The sample's one entry. -/
 def sampleEntries : Bytes := bytesOf (List.replicate 128 9)
 
+/-- Two GPT entries, the first unused and the second for blocks 40 to 49. -/
+def twoEntries : Bytes := bytesOf <|
+  List.replicate 128 0 ++ List.replicate 32 5 ++ [40, 0, 0, 0, 0, 0, 0, 0] ++
+    [49, 0, 0, 0, 0, 0, 0, 0] ++ List.replicate 80 0
+
+-- The unused entry is passed over, and the last block belongs to the partition.
+#guard (Partition.GptCopy.partitions
+  ⟨bytesOf (List.replicate 80 0 ++ [2, 0, 0, 0, 128, 0, 0, 0]), twoEntries⟩) = [⟨40, 10⟩]
+
+-- An MBR whose second entry is a Linux partition of 5 blocks at block 2048.
+#guard Partition.mbrPartitions (bytesOf (List.replicate 462 0 ++
+  [0, 0, 0, 0, 0x83, 0, 0, 0, 0, 8, 0, 0, 5, 0, 0, 0] ++ List.replicate 34 0)) = [⟨2048, 5⟩]
+
 /-- The sample as a copy of a GPT. -/
 def sample : Partition.GptCopy := ⟨sampleHeader, sampleEntries⟩
 
@@ -66,8 +79,16 @@ example : circle.Chain 2 [2, 3, 2, 3] :=
 -- Cluster 3 is the second one, so it starts a cluster after the data does.
 #guard circle.place 3 7 = 10 * 512 + 512 + 7
 
-/-! Four ways to break a promise while reporting that all is well. Each is refuted from
-the list it belongs to. -/
+/-! Ways to break a promise while reporting that all is well. Each is refuted from the
+list it belongs to. -/
+
+/-- A partition table with an overlap, or any other broken promise, whose bad entries are
+quietly left out. -/
+example (read : Partition.Disk → Partition.Reads → Option Partition.Table)
+    (h : Partition.Promise read) (disk : Partition.Disk) (reads : Partition.Reads)
+    (table : Partition.Table) (ht : read disk reads = some table) :
+    (reads.listed table.source).Pairwise Span.Apart :=
+  h.listed_right disk reads table ht ▸ h.partitions_apart disk reads table ht
 
 /-- A root directory made up out of nothing. -/
 example (directory : Fat.Volume → Nat → Option Fat.Read) :
@@ -75,10 +96,18 @@ example (directory : Fat.Volume → Nat → Option Fat.Read) :
   absurd (h.root_right circle _ rfl).1 (by decide)
 
 /-- Memory services that refuse every call as if boot services had ended. -/
-example (m : MemoryMap.Machine) (ram : List Span) (s : m.State) (h : MemoryMap.Promise m)
-    (hs : m.start ram s) (call : MemoryMap.Call) :
+example (m : MemoryMap.Machine) (mem : MemoryMap.Memory) (s : m.State) (h : MemoryMap.Promise m)
+    (hs : m.start mem s) (call : MemoryMap.Call) :
     (m.step s call).2 ≠ .refused .ended :=
-  (h.ended_refuses ram s call (.start hs)).2 (h.starts_empty ram s hs).1
+  (h.ended_refuses mem s call (.start hs)).2 (h.starts_empty mem s hs).1
+
+/-- Memory services that hand out a page of the firmware's own. -/
+example (m : MemoryMap.Machine) (mem : MemoryMap.Memory) (s : m.State)
+    (h : MemoryMap.Promise m) (hs : Reachable (m.start mem) m.step s) (call : MemoryMap.Call)
+    (a : Nat) (ha : (m.step s call).2 = .block a) (x : Nat)
+    (hx : Span.Holds ⟨a, call.wants⟩ x) : ¬ ∃ r ∈ mem.own, r.Holds (x / 4096) := fun ho =>
+  have hk := h.own_kept mem s _ hs ho
+  ((h.handed_out_once mem s call a hs ha).2.2 x hx).2.elim hk.1 hk.2.1
 
 /-- A refused request that brings a completed one back. -/
 example (m : Virtqueue.Machine) (pool : Span) (s : m.State) (h : Virtqueue.Promise m)

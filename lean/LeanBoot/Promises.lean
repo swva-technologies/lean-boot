@@ -21,6 +21,11 @@ and where they stop.
 
 Numbers here are unbounded, so nothing wraps. A core works on 64-bit words, and
 proving that its words mean these numbers is part of `Core.Promise.equal`.
+
+**What two lists leave out.** The device tree reader's and the program loader's lists say
+that an answer is safe to act on, not that it is the one the file means. An empty answer
+would satisfy most of them. Which answer is right is their specification's to say, in
+`lean/LeanBoot/Spec/`, and `Core.Promise.equal` ties the running code to it.
 -/
 
 namespace LeanBoot
@@ -266,12 +271,20 @@ inductive Reply where
   | refused (why : Refusal)
   deriving DecidableEq, Repr
 
+/-- The memory a guest starts with, in whole pages. -/
+structure Memory where
+  /-- All its RAM. -/
+  ram : List Span
+  /-- The part that no program may ever be given: the firmware's own code and data, the
+  device tree and what it reserves. -/
+  own : List Span
+
 /-- The memory services as a machine. -/
 structure Machine where
   /-- Everything it remembers. -/
   State : Type
-  /-- How it may start, given the guest's RAM as whole pages. -/
-  start : List Span → State → Prop
+  /-- How it may start, given the guest's memory. -/
+  start : Memory → State → Prop
   /-- One call. -/
   step : State → Call → State × Reply
   /-- What `GetMemoryMap` would show. -/
@@ -314,80 +327,86 @@ def Machine.HandsOver (m : Machine) (s s' : m.State) : Call → Reply → Prop
 /-- What the memory services promise, for any RAM and after any calls. -/
 structure Promise (m : Machine) : Prop where
   /-- At the start boot services have not ended, nothing is handed out and the pool has
-  no pages. -/
-  starts_empty : ∀ ram s, m.start ram s →
-    m.ended s = false ∧ m.blocks s = [] ∧ ∀ p, ¬ m.paged s p ∧ ¬ m.pool s p
+  no pages. The map shows all RAM as free but the part that is never given out. -/
+  starts_empty : ∀ mem s, m.start mem s →
+    m.ended s = false ∧ m.blocks s = [] ∧ (∀ p, ¬ m.paged s p ∧ ¬ m.pool s p) ∧
+      ∀ p, (∃ r ∈ mem.own, r.Holds p) ↔ (∃ r ∈ mem.ram, r.Holds p) ∧ ¬ Free (m.map s) p
+  /-- That part never becomes free, never goes to the pool, and is always shown as the
+  same kind. -/
+  own_kept : ∀ mem s p, Reachable (m.start mem) m.step s → (∃ r ∈ mem.own, r.Holds p) →
+    ¬ Free (m.map s) p ∧ ¬ m.pool s p ∧ ∀ call kind, Shows (m.map s) kind p →
+      Shows (m.map (m.step s call).1) kind p
   /-- The map never outgrows the room it has. -/
-  fits : ∀ ram s, Reachable (m.start ram) m.step s → (m.map s).length ≤ m.capacity
+  fits : ∀ mem s, Reachable (m.start mem) m.step s → (m.map s).length ≤ m.capacity
   /-- No entry is empty, and no two entries overlap. -/
-  entries_apart : ∀ ram s, Reachable (m.start ram) m.step s →
+  entries_apart : ∀ mem s, Reachable (m.start mem) m.step s →
     (m.map s).Pairwise (fun a b => a.pages.Apart b.pages) ∧ ∀ e ∈ m.map s, 0 < e.pages.length
   /-- The entries cover exactly the guest's RAM: every page of it and nothing
   else. -/
-  covers_ram : ∀ ram s, Reachable (m.start ram) m.step s →
-    ∀ p, (∃ e ∈ m.map s, e.pages.Holds p) ↔ ∃ r ∈ ram, r.Holds p
+  covers_ram : ∀ mem s, Reachable (m.start mem) m.step s →
+    ∀ p, (∃ e ∈ m.map s, e.pages.Holds p) ↔ ∃ r ∈ mem.ram, r.Holds p
   /-- Memory is never handed out twice. A block handed out is as large as was
   asked and shares no byte with memory that is handed out. It lies in pages the map
   showed as free, or in the pool's own, so it is never the firmware's code or data.
   Address 0 is never handed out, since it reads as "none". -/
-  handed_out_once : ∀ ram s call a, Reachable (m.start ram) m.step s →
+  handed_out_once : ∀ mem s call a, Reachable (m.start mem) m.step s →
     (m.step s call).2 = .block a →
       a ≠ 0 ∧ 0 < call.wants ∧
       (∀ x, Span.Holds ⟨a, call.wants⟩ x →
         ¬ m.Live s x ∧ (Free (m.map s) (x / 4096) ∨ m.pool s (x / 4096)))
   /-- What is handed out changes only as `HandsOver` says. So freeing one block never
   frees another, and freeing what was never handed out is refused. -/
-  hands_over : ∀ ram s call, Reachable (m.start ram) m.step s →
+  hands_over : ∀ mem s call, Reachable (m.start mem) m.step s →
     m.HandsOver s (m.step s call).1 call (m.step s call).2
   /-- The pool grows only by free pages. -/
-  pool_from_free : ∀ ram s call p, Reachable (m.start ram) m.step s →
+  pool_from_free : ∀ mem s call p, Reachable (m.start mem) m.step s →
     m.pool (m.step s call).1 p → m.pool s p ∨ Free (m.map s) p
   /-- The map shows a block's pages as the kind that was asked for, and goes on doing so
   while they are handed out. An operating system reuses memory by its kind. -/
-  kind_right : ∀ ram s call, Reachable (m.start ram) m.step s →
+  kind_right : ∀ mem s call, Reachable (m.start mem) m.step s →
     (∀ a kind, (m.step s call).2 = .block a → call.kind = some kind →
       ∀ x, Span.Holds ⟨a, call.wants⟩ x → Shows (m.map (m.step s call).1) kind (x / 4096)) ∧
     ∀ x kind, m.Live s x → m.Live (m.step s call).1 x → Shows (m.map s) kind (x / 4096) →
       Shows (m.map (m.step s call).1) kind (x / 4096)
   /-- Pages are where the program wanted them. -/
-  placed : ∀ ram s kind count a limit, Reachable (m.start ram) m.step s →
+  placed : ∀ mem s kind count a limit, Reachable (m.start mem) m.step s →
     ((m.step s (.allocatePages kind (.exactly limit) count)).2 = .block a → a = limit) ∧
     ((m.step s (.allocatePages kind (.below limit) count)).2 = .block a →
       a + 4096 * count ≤ limit + 1)
   /-- A live byte is never in memory the map shows as free. -/
-  live_not_free : ∀ ram s, Reachable (m.start ram) m.step s →
+  live_not_free : ∀ mem s, Reachable (m.start mem) m.step s →
     ∀ x, m.Live s x → ¬ Free (m.map s) (x / 4096)
   /-- A block starts on a page if pages were asked for, and on a multiple of 8
   bytes otherwise. -/
-  aligned : ∀ ram s call a, Reachable (m.start ram) m.step s → (m.step s call).2 = .block a →
+  aligned : ∀ mem s call a, Reachable (m.start mem) m.step s → (m.step s call).2 = .block a →
     a % 8 = 0 ∧ ∀ kind place count, call = .allocatePages kind place count → a % 4096 = 0
   /-- `ExitBootServices`, called with any key but the current one is refused, and nothing
   changes. (UEFI lets a program's own notification functions run during the call.
   What they do is theirs; this is about the call itself.) -/
-  stale_key : ∀ ram s key, Reachable (m.start ram) m.step s → m.ended s = false →
+  stale_key : ∀ mem s key, Reachable (m.start mem) m.step s → m.ended s = false →
     key ≠ m.key s → m.step s (.exit key) = (s, .refused .invalidParameter)
   /-- Boot services end when `ExitBootServices` succeeds, and at no other time. -/
-  ends_at_exit : ∀ ram s call, Reachable (m.start ram) m.step s →
+  ends_at_exit : ∀ mem s call, Reachable (m.start mem) m.step s →
     (m.ended (m.step s call).1 = true ↔
       m.ended s = true ∨ (m.step s call).2 = .done ∧ ∃ key, call = .exit key)
   /-- From then on every call is refused for that reason, and before then none is. -/
-  ended_refuses : ∀ ram s call, Reachable (m.start ram) m.step s →
+  ended_refuses : ∀ mem s call, Reachable (m.start mem) m.step s →
     (m.ended s = true → m.step s call = (s, .refused .ended)) ∧
     (m.ended s = false → (m.step s call).2 ≠ .refused .ended)
   /-- A key goes stale as soon as the map changes, and never becomes current again:
   keys only grow, and grow whenever the map differs. -/
-  keys_grow : ∀ ram s call, Reachable (m.start ram) m.step s →
+  keys_grow : ∀ mem s call, Reachable (m.start mem) m.step s →
     m.key s ≤ m.key (m.step s call).1 ∧
       (m.map (m.step s call).1 ≠ m.map s → m.key s < m.key (m.step s call).1)
   /-- A refused call changes nothing at all. -/
-  refused_unchanged : ∀ ram s call why, Reachable (m.start ram) m.step s →
+  refused_unchanged : ∀ mem s call why, Reachable (m.start mem) m.step s →
     (m.step s call).2 = .refused why → (m.step s call).1 = s
   /-- UEFI's 64 KiB rule holds, in the stronger form of `FrameRule`. -/
-  frame_rule : ∀ ram s, Reachable (m.start ram) m.step s → FrameRule (m.map s)
+  frame_rule : ∀ mem s, Reachable (m.start mem) m.step s → FrameRule (m.map s)
   /-- Loader memory is not refused while it could be given. Before boot services end, if
   enough free pages lie together, off page 0, and the map has room for the two
   entries a split can add, the call succeeds. -/
-  gives_what_it_has : ∀ ram s kind first count, Reachable (m.start ram) m.step s →
+  gives_what_it_has : ∀ mem s kind first count, Reachable (m.start mem) m.step s →
     m.ended s = false → kind = .loaderCode ∨ kind = .loaderData → 0 < count → 0 < first →
     (∀ p, Span.Holds ⟨first, count⟩ p → Free (m.map s) p) →
     (m.map s).length + 2 ≤ m.capacity → m.key s + 1 < 2 ^ 64 →
@@ -572,10 +591,31 @@ structure GptCopy.Valid (disk : Disk) (c : GptCopy) (lba : Nat) : Prop where
   headerChecksum : (crc32 c.checksummed).toNat = c.header.little 16 4
   /-- It is where it says it is. -/
   position : c.header.little 24 8 = lba
+  /-- An entry is at least as large as UEFI says, so it holds every field that is read. -/
+  entrySize : 128 ≤ c.header.little 84 4
   /-- All the entries were read. -/
   entriesSize : c.entries.size = c.header.little 80 4 * c.header.little 84 4
   /-- The checksum of the entries. -/
   entriesChecksum : (crc32 (c.entries.slice 0 c.entries.size)).toNat = c.header.little 88 4
+
+/-- The partitions a GPT lists, in its order. An entry is in use if its type, 16 bytes,
+is not zero. It names its first block and its last, so one that ends before it starts has
+length 0. -/
+def GptCopy.partitions (c : GptCopy) : List Span :=
+  (List.range (c.header.little 80 4)).filterMap fun i =>
+    let entry := i * c.header.little 84 4
+    let first := c.entries.little (entry + 32) 8
+    if c.entries.little entry 16 = 0 then none
+    else some ⟨first, c.entries.little (entry + 40) 8 + 1 - first⟩
+
+/-- The partitions an MBR lists, in its order. An entry is in use if neither its type nor
+its length is zero. -/
+def mbrPartitions (mbr : Bytes) : List Span :=
+  (List.range 4).filterMap fun i =>
+    let entry := 446 + 16 * i
+    let length := mbr.little (entry + 12) 4
+    if mbr.byte (entry + 4) = 0 ∨ length = 0 then none
+    else some ⟨mbr.little (entry + 8) 4, length⟩
 
 /-- Which table the partitions came from. -/
 inductive Source where
@@ -604,8 +644,18 @@ structure Reads where
   /-- What was read as the backup GPT. -/
   backup : GptCopy
 
+/-- What the table of a given source lists. -/
+def Reads.listed (r : Reads) : Source → List Span
+  | .primary => r.primary.partitions
+  | .backup => r.backup.partitions
+  | .mbr => mbrPartitions r.mbr
+
 /-- What the partition reader promises, for any disk. -/
 structure Promise (read : Disk → Reads → Option Table) : Prop where
+  /-- An accepted table is what the disk lists, with nothing left out or added. So where
+  one partition breaks a promise below, the whole table is refused. -/
+  listed_right : ∀ disk reads table, read disk reads = some table →
+    table.partitions = reads.listed table.source
   /-- Every accepted partition has a block and lies inside the disk. -/
   inside_disk : ∀ disk reads table, read disk reads = some table →
     ∀ p ∈ table.partitions, 0 < p.length ∧ p.Inside disk.blocks
