@@ -21,11 +21,13 @@ IMAGE = [sys.executable, "scripts/check_image.py"]
 CARGO = ["cargo", "--config", "term.quiet=true"]
 FACE = [*CARGO, "build", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-tree"]
 REPLAY = [*CARGO, "run", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-test"]
+FIRMWARE = [sys.executable, "scripts/test_firmware.py"]
 TABLES = [*CARGO, "test", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot"]
 PROMISES = "lean/LeanBoot/Promises.lean"
 KEPT = "lean/LeanBootAudit/Kept.lean"
 SPEC = "lean/LeanBoot/Spec/Planted.lean"
 CORE = "lean/LeanBoot/Core/DeviceTree.lean"
+MAP = "lean/LeanBoot/Core/MemoryMap.lean"
 FACE_CALLS = "rust/lean-boot-tree/build.rs"
 START = "rust/lean-boot/src/start.rs"
 HEADER = "-- SPDX-License-Identifier: MIT\n"
@@ -125,6 +127,9 @@ CASES = [
             "  have : x.toNat ≠ 0 := fun e => h (UInt64.toNat_inj.mp e)\n"
             "  simp only [UInt64.toNat_div, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]\n  omega\n"),
      COMPILED, "recurses, but not by the shared loop"),
+    ("a core that does not do what its specification says",
+     replace(MAP, "owner tag == 3 && first * 4096 == address", "owner tag == 2 && first * 4096 == address"),
+     LEAN, "Refinement/MemoryMap/Calls.lean"),
     ("a core that allocates",
      plant_core(EXPORT + "def planted (x : UInt64) : List UInt64 := [x]\n", "lean_object *(uint64_t)"),
      FACE, "does not stand alone"),
@@ -136,6 +141,15 @@ CASES = [
      replace(FACE_CALLS, '"uint64_t(uint64_t)"', '"uint64_t(uint32_t)"'), FACE, "lean_boot_tree_size is not"),
     ("an answer that is not the specification's",
      replace("rust/lean-boot-test/TreeVectors.lean", ".timer => 7", ".timer => 8"), REPLAY, "one differs"),
+    ("another answer about memory",
+     replace("rust/lean-boot-test/MemoryVectors.lean", ".refused .notFound => [3", ".refused .notFound => [2"),
+     REPLAY, "memory map, compiled from Lean: after"),
+    ("a map of another size than the proved one",
+     replace("rust/lean-boot-memory/src/lib.rs", "ENTRIES: usize = 1024", "ENTRIES: usize = 1000"),
+     REPLAY, "memory map, compiled from Lean: the vectors"),
+    ("a device tree that programs may overwrite",
+     replace("rust/lean-boot/src/memory.rs", "        (tree, Kind::BOOT_DATA),\n", ""),
+     FIRMWARE, "as free, not boot data"),
     ("a crate from outside", plant_crate("lean-boot", "../planted", "planted"),
      DEPENDENCIES, "crate planted comes from outside"),
     ("the test program's reader in the firmware", plant_crate("lean-boot", "lean-boot-test", "lean-boot-test"),

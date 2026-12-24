@@ -65,6 +65,9 @@ structure State where
   ended : Bool
   deriving DecidableEq, Repr
 
+/-- How many runs the firmware keeps room for. -/
+def entries : Nat := 1024
+
 /-- Pages of 4 KiB in the 64-bit address space. -/
 def pageLimit : Nat := 2 ^ 52
 

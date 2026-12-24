@@ -36,6 +36,8 @@ pub enum Problem {
     DeviceInRam,
     /// A range cannot be mapped.
     Map(Refusal),
+    /// The memory map is refused.
+    Memory(lean_boot_memory::Refusal),
 }
 
 impl fmt::Display for Problem {
@@ -49,6 +51,10 @@ impl fmt::Display for Problem {
             Self::DeviceInRam => "the registers of a device are inside RAM",
             Self::Map(Refusal::Range) => "an address needs more than 39 bits",
             Self::Map(Refusal::Full) => "the memory is in too many pieces to map",
+            Self::Memory(lean_boot_memory::Refusal::OutOfResources) => {
+                "the memory is in too many pieces to keep"
+            }
+            Self::Memory(_) => "ranges of RAM overlap",
         })
     }
 }

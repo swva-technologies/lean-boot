@@ -52,7 +52,7 @@ the format, or a node it would use with a property that makes no sense, stops th
 
 | Node | Used for | Needed |
 |---|---|---|
-| `/memory` | all RAM. Several nodes or ranges are allowed. Partial pages are dropped | yes |
+| `/memory` | all RAM. Several nodes or ranges are allowed, but if two overlap, the start stops. Partial pages are dropped | yes |
 | `/reserved-memory`, and the tree's reservation block | ranges never handed out | if present |
 | `restricted-dma-pool` in `/reserved-memory`, named by a device's `memory-region` | where that device's queues and buffers go. Without it, ordinary RAM is used | Odo by default |
 | `/psci`, `method` | `hvc` or `smc` | yes, 1.0 or later |
@@ -113,7 +113,7 @@ Disks are raw, with 512-byte or 4,096-byte blocks.
 ## 6. Smallest RAM
 
 The final number comes from step 8. It is `image_size`, the device tree's copy, the pool
-and what the boot loader takes. The first part is measured: version 0.2.0 takes 388 KiB and a
+and what the boot loader takes. The first part is measured: version 0.3.0 takes 424 KiB and a
 device tree at most 2 MiB, so startup alone fits in 4 MiB. The guest
 also needs what its operating system needs, which is much more.
 

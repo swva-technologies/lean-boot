@@ -14,6 +14,7 @@ publish.workspace = true
 planted-faults = []
 
 [dependencies]
+lean-boot-memory = { path = "../lean-boot-memory" }
 lean-boot-tree = { path = "../lean-boot-tree" }
 
 [lints]

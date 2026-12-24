@@ -16,6 +16,8 @@ from rust_tools import RUST, TARGET, run
 
 ALLOWED = {
     # The faces of the cores, with the declarations their build scripts write.
+    "lean-boot-memory/src/lib.rs",
+    "lean-boot-memory: calls.rs",
     "lean-boot-tree/src/lib.rs",
     "lean-boot-tree: calls.rs",
     # The firmware: startup, page tables, device registers.

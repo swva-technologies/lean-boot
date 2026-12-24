@@ -788,7 +788,7 @@ theorem services_kept (c : Sizes) : LeanBoot.MemoryMap.Promise (services c) := b
     gives_what_it_has := fun mem s kind first count h => by
       rw [eq h]; exact k.gives_what_it_has mem s kind first count (services_reach c h) }
 
-/-- The size that the firmware uses: room for 1024 entries. -/
-def Sizes.firmware : Sizes := ⟨4128, by decide⟩
+/-- The size that the firmware uses. -/
+def Sizes.firmware : Sizes := ⟨UInt64.ofNat (32 + 4 * entries), by decide⟩
 
 end LeanBoot.Core.MemoryMap

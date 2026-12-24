@@ -24,6 +24,10 @@ them by saying so. Numbers are never reused.
 | D15 | `llvm-nm` and `llvm-objcopy`, from the pinned Rust toolchain, are allowed tools | Default |
 | D16 | Page tables use the largest entries that fit, with a 4 KiB granule | Default |
 | D17 | A fault of the firmware is reported on the debug console and powers the guest off | Default |
+| D18 | The memory map is one sorted table of 1,024 runs of pages, which is also what `GetMemoryMap` shows | Default |
+| D19 | Each block of the pool has whole pages of its own | Default |
+| D20 | Memory is given out from the highest address down. The kinds that the 64 KiB rule names come in whole frames of 64 KiB, and are freed only as they were asked for | Default |
+| D21 | A device tree whose ranges of RAM overlap is refused | Default |
 
 ## D2 — How a core is linked
 
@@ -80,6 +84,22 @@ entries of 1 GiB and 2 MiB where they fit, 64 tables inside the image are enough
 number does not grow with RAM. Changing the permissions of a program's pages in step 4 means
 dividing a larger entry that is in use, which needs the architecture's break-before-make
 sequence.
+
+## D18 to D20 — How memory is kept
+
+One table answers every question: a run says where its pages are, what they are for, whose they
+are, and what was asked for. Runs that touch and are alike are joined, so free memory is never
+in more pieces than it must be. There is no second record that could disagree with the map, and
+nothing about memory is kept in the memory itself, where a program could overwrite it.
+
+A block of the pool therefore takes at least one page and one entry of the map, as in U-Boot's
+pool. That costs memory for small blocks, and a program that holds about a thousand of them
+fills the map. It buys the simplest proof and no header to corrupt. Step 8 counts what the
+distributions' boot loaders hold. The two types in `rust/lean-boot-memory` are all that the
+firmware sees, so Cada's allocator can replace the core behind them.
+
+A 64 KiB frame that holds memory of a kind the rule names holds nothing else. To free part of
+such a frame would break that, so a program frees all it asked for, or nothing.
 
 ## Open points that need no answer now
 
