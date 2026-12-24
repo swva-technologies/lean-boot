@@ -35,7 +35,7 @@ def replace(name, old, new):
 
 def plant_spec(text, imported=True):
     def change(tree):
-        (tree / SPEC).parent.mkdir(parents=True)
+        (tree / SPEC).parent.mkdir(parents=True, exist_ok=True)
         (tree / SPEC).write_text(HEADER + text)
         if imported:
             append("lean/LeanBoot.lean", "import LeanBoot.Spec.Planted\n")(tree)
