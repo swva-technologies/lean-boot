@@ -24,8 +24,9 @@ HIDDEN = 0x5400_0000
 MEBIBYTE = 1 << 20
 
 
-def tree(hidden):
-    """A device tree of the board's RAM, console and PSCI, with one `no-map` range."""
+def tree(hidden, console=4096):
+    """A device tree of the board's RAM, console and PSCI, with one `no-map` range. The console
+    has this many bytes of registers."""
     names, structure = b"", b""
 
     def token(*parts):
@@ -48,7 +49,7 @@ def tree(hidden):
     def children():
         node("memory", {"device_type": b"memory\0", "reg": struct.pack(">QQ", RAM, END - RAM)})
         node("psci", {"compatible": b"arm,psci-1.0\0", "method": b"hvc\0"})
-        node("uart", {"compatible": b"arm,pl011\0", "reg": struct.pack(">QQ", 0x900_0000, 4096)})
+        node("uart", {"compatible": b"arm,pl011\0", "reg": struct.pack(">QQ", 0x900_0000, console)})
         node("reserved-memory", cells, lambda: node(
             "hidden", {"no-map": b"", "reg": struct.pack(">QQ", *hidden)}))
 
@@ -124,6 +125,11 @@ def cases(image, planted):
                               ("device tree", OWN_TREE, "the device tree is not all in usable RAM")]:
         yield (f"a hidden {name}", lambda start=start: boot(
             planted, at, at=OWN_TREE, own=tree((start, 4096))), [f"cannot start: {said}"])
+
+    # Registers the tree does not give the console are not touched, so nothing is printed.
+    for size, said in [(0x33, "silent"), (0x34, "nothing to boot")]:
+        yield (f"a console of {size} bytes", lambda size=size: boot(
+            image, at, at=OWN_TREE, own=tree((HIDDEN, 4096), size)) or "silent", [said])
 
     def cores():
         program = build("cores", "-p", "lean-boot-test") / "lean-boot-test"

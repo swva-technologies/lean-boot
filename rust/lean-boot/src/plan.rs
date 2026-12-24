@@ -83,8 +83,11 @@ pub fn overlap(a: &Range<u64>, b: &Range<u64>) -> bool {
     a.start < b.end && b.start < a.end
 }
 
-/// The registers of the first PL011, if it touches no RAM the tree describes and not the
-/// firmware. It can be used before anything is mapped.
+/// The bytes of a PL011's registers up to the end of the last one the firmware uses.
+pub const CONSOLE_EXTENT: u64 = 0x34;
+
+/// The registers of the first PL011, if the tree gives it all that the firmware uses, and
+/// they touch no RAM the tree describes and not the firmware. It can be used before anything is mapped.
 #[must_use]
 pub fn console(findings: &Findings<'_>, image: &Image) -> Option<Range<u64>> {
     let registers = range(&findings.of(Kind::Uart).next()?);
@@ -93,8 +96,8 @@ pub fn console(findings: &Findings<'_>, image: &Image) -> Option<Range<u64>> {
         && !findings
             .of(Kind::Memory)
             .any(|memory| overlap(&pages, &range(&memory)));
-    (clear && registers.start.is_multiple_of(4) && pages.end.wrapping_sub(pages.start) >= PAGE)
-        .then_some(registers)
+    let holds = registers.end.saturating_sub(registers.start) >= CONSOLE_EXTENT;
+    (clear && holds && registers.start.is_multiple_of(4)).then_some(registers)
 }
 
 /// Maps RAM and the firmware. RAM is data, but for ranges that nobody may map; a page that

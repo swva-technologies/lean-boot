@@ -21,6 +21,8 @@ static CONSOLE: AtomicUsize = AtomicUsize::new(0);
 const DATA: usize = 0x00;
 /// `UARTCR`: which parts are on.
 const CONTROL: usize = 0x30;
+// `plan::console` checks that a console has every register used here.
+const _: () = assert!(CONTROL as u64 + 4 == plan::CONSOLE_EXTENT && DATA < CONTROL);
 /// The device, its sender and its receiver.
 const ON: u32 = 0x301;
 
