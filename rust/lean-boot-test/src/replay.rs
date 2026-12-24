@@ -51,11 +51,21 @@ impl fmt::Display for Failure {
 
 /// The numbers that are left.
 #[derive(Clone)]
-struct Numbers(SplitAsciiWhitespace<'static>);
+pub(crate) struct Numbers(SplitAsciiWhitespace<'static>);
 
 impl Numbers {
+    /// Those of a text.
+    pub(crate) fn of(text: &'static str) -> Self {
+        Self(text.split_ascii_whitespace())
+    }
+
+    /// Whether any is left.
+    pub(crate) fn any_left(&mut self) -> bool {
+        self.0.next().is_some()
+    }
+
     /// The next number.
-    fn next<N: TryFrom<u64>>(&mut self) -> Result<N, Failure> {
+    pub(crate) fn next<N: TryFrom<u64>>(&mut self) -> Result<N, Failure> {
         let number: Option<u64> = self.0.next().and_then(|text| text.parse().ok());
         number
             .and_then(|number| N::try_from(number).ok())
@@ -138,7 +148,7 @@ impl Tree {
 /// Loads the first tree, and gives its size.
 #[cfg(target_os = "none")]
 pub(crate) fn first(memory: &mut [u8; BYTES]) -> Result<usize, Failure> {
-    let mut vectors = Numbers(VECTORS.split_ascii_whitespace());
+    let mut vectors = Numbers::of(VECTORS);
     let _: u64 = vectors.next()?;
     let size = vectors.next()?;
     Tree {
@@ -151,7 +161,7 @@ pub(crate) fn first(memory: &mut [u8; BYTES]) -> Result<usize, Failure> {
 
 /// Compares a reader's answers with the specification's. Returns how many agreed.
 pub(crate) fn replay(read: Read) -> Result<usize, Failure> {
-    let mut vectors = Numbers(VECTORS.split_ascii_whitespace());
+    let mut vectors = Numbers::of(VECTORS);
     let mut memory = [0; BYTES];
     let mut agreed: usize = 0;
     // What the words held before must not matter.
@@ -219,7 +229,7 @@ pub(crate) fn replay(read: Read) -> Result<usize, Failure> {
         }
         agreed = agreed.saturating_add(1);
     }
-    if agreed < FEWEST || vectors.0.next().is_some() {
+    if agreed < FEWEST || vectors.any_left() {
         return Err(Failure::Malformed);
     }
     Ok(agreed)

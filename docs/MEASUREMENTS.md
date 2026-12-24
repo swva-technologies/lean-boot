@@ -36,14 +36,52 @@ parser is the walk over nodes, about 1,000 lines here.
 use the same loop, memory and text parts. The proof effort is the cost to watch: FAT and the
 program loader are larger than this reader.
 
-## The firmware (version 0.2.0)
+## The memory map (version 0.3.0)
+
+Instructions for one call. The large map has 1,002 entries, nearly all it can hold, and the
+free memory is below all the others. So a call looks at every entry, and moves nearly all of
+them if their number changes.
+
+| | Small map (4 entries): from Lean | in Rust | Large map (1,002 entries): from Lean | in Rust |
+|---|---|---|---|---|
+| Allocate a page | 391 | 367 | 52,287 | 23,321 |
+| Free it | 273 | 288 | 42,189 | 28,232 |
+| Allocate a block | 392 | 356 | 52,288 | 23,310 |
+| Free it | 238 | 262 | 37,164 | 25,212 |
+| Refuse an old map key | 35 | 19 | 35 | 19 |
+| Read every entry | 172 | 47 | 39,094 | 5,536 |
+
+On a large map the core takes 1.3 to 2.2 times as many instructions to allocate and free. After
+a change it tries to join every later entry, where the Rust version tries only the two beside it.
+Reading the map costs 39 instructions an entry, because each entry is a call that stores its
+answer in words.
+
+| | |
+|---|---|
+| Machine code of the core | 3,428 bytes, linked alone |
+| Rounds of all loops in one call of a program, on any input | at most 3,072, proved |
+| The same to take a range for the firmware at startup | at most 3,149,825, proved. It needs that many only if the range is in as many pieces as there are entries |
+
+Both versions give the specification's answer to 22,406 calls in 240 lives of a map, made from a
+fixed seed. After each call the whole map is compared, by a checksum.
+
+**Proof effort.** 299 lines of specification, 329 of running core, and 4,541 of proofs in 182
+theorems: about 14 lines of proof for each line of core, against 8 for the reader without the
+parts that cores share. About a quarter, `Start` and `Safe`, prove the promises of the
+specification. The rest is about lists of runs, and that the core does what the specification
+says. Checking the whole Lean side from nothing takes 60 seconds on
+four processors.
+
+## The firmware (version 0.3.0)
 
 | | Bytes |
 |---|---|
-| Image file | 30,968 |
-| Memory it takes, `image_size` | 397,312 |
+| Image file | 35,704 |
+| Memory it takes, `image_size` | 434,176 |
 | of that, page tables | 262,144 |
 | of that, stacks and their guard page | 77,824 |
+| of that, the memory map | 33,024 |
 | of that, the device tree reader's words | 16,640 |
 
-On QEMU's `virt` board with 1 GiB of RAM, 5 of the 64 page tables are used.
+On QEMU's `virt` board with 1 GiB of RAM, 5 of the 64 page tables are used, and the memory map
+has 6 of its 1,024 entries.

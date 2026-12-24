@@ -11,7 +11,7 @@ of the core that runs. A list appears here whole or not at all. The audit in
 
 namespace LeanBootAudit
 
-open LeanBoot LeanBoot.Core.DeviceTree
+open LeanBoot LeanBoot.Core.DeviceTree LeanBoot.Core.MemoryMap
 
 /-- The linked call that reads a device tree. Its input is the bytes of the tree and
 whatever the words for its answer held before. -/
@@ -23,5 +23,17 @@ theorem tree_size_core : sized.Promise := sized_kept
 /-- What the reader's answers may be used for. `values_inside` holds because the reader
 hands out no range of a property's value: it decodes each one itself. -/
 theorem tree_reader_safe : DeviceTree.Promise find := find_kept
+
+/-- The linked calls that set up the memory map, after any such calls before them. -/
+theorem memory_setup_core : preparer.Promise := preparer_kept
+
+/-- The five linked calls that programs reach, after any calls before them. -/
+theorem memory_calls_core : caller.Promise := caller_kept
+
+/-- The linked call that shows an entry of the map, after any calls. -/
+theorem memory_entry_core : shower.Promise := shower_kept
+
+/-- The memory services, as the linked calls make them in the words the firmware has. -/
+theorem memory_services_safe : MemoryMap.Promise (services Sizes.firmware) := services_kept _
 
 end LeanBootAudit

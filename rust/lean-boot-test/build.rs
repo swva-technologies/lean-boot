@@ -12,15 +12,21 @@ fn main() -> Result<(), Box<dyn Error>> {
     let here = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     let root = here.join("../..").canonicalize()?;
     let out = PathBuf::from(env::var("OUT_DIR")?);
-    let generator = here.join("TreeVectors.lean");
     let script = here.join("image.ld");
-    for input in [&root.join("lean/LeanBoot/Spec"), &generator, &script] {
+    for input in [&root.join("lean/LeanBoot/Spec"), &script] {
         println!("cargo::rerun-if-changed={}", input.display());
     }
-    lake(&root, &["build", "LeanBoot.Spec.DeviceTree"])?;
-    let generator = generator.to_str().ok_or("the path is not UTF-8")?;
-    let vectors = lake(&root, &["env", "lean", "--run", generator])?;
-    fs::write(out.join("tree.vectors"), vectors)?;
+    for (module, generator, vectors) in [
+        ("DeviceTree", "TreeVectors.lean", "tree.vectors"),
+        ("MemoryMap", "MemoryVectors.lean", "memory.vectors"),
+    ] {
+        let generator = here.join(generator);
+        println!("cargo::rerun-if-changed={}", generator.display());
+        lake(&root, &["build", &format!("LeanBoot.Spec.{module}")])?;
+        let generator = generator.to_str().ok_or("the path is not UTF-8")?;
+        let made = lake(&root, &["env", "lean", "--run", generator])?;
+        fs::write(out.join(vectors), made)?;
+    }
     if env::var("CARGO_CFG_TARGET_OS")? == "none" {
         println!("cargo::rustc-link-arg-bins=-T{}", script.display());
     }

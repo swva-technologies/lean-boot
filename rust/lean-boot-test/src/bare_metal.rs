@@ -11,8 +11,12 @@ use core::fmt::{self, Write};
 use core::hint::black_box;
 use core::panic::PanicInfo;
 
+use lean_boot_memory::{ENTRIES, Kind, Place, words};
+
+use crate::memory::{Calls, Linked, Maps, Prepare, Space};
 use crate::replay::{self, BLANK};
-use crate::{READERS, ROOM, written};
+use crate::written_memory::Written;
+use crate::{MAPS, READERS, ROOM, written};
 
 global_asm!(
     ".section .text.entry, \"ax\"",
@@ -38,7 +42,89 @@ extern "C" fn run() -> ! {
         }
         .is_ok();
     }
-    stop(u64::from(!(good && measure().is_some())))
+    let mut space = Space::new();
+    for (name, live) in MAPS {
+        good &= match live(&mut space) {
+            Ok(calls) => writeln!(
+                Console,
+                "memory map, {name}: {calls} answers agree with the specification"
+            ),
+            Err(e) => writeln!(Console, "memory map, {name}: {e}").and(Err(fmt::Error)),
+        }
+        .is_ok();
+    }
+    let measured = measure().and_then(|()| measure_map(&mut space));
+    stop(u64::from(!(good && measured.is_some())))
+}
+
+/// Counts the instructions of calls on a small map and on one that is nearly full.
+fn measure_map(space: &mut Space) -> Option<()> {
+    for more in [2, 1000] {
+        let (entries, linked) = calls::<Linked>(space, more)?;
+        let (same, direct) = calls::<Written>(space, more)?;
+        if entries != same {
+            return None;
+        }
+        writeln!(Console, "memory map of {entries} entries, instructions:").ok()?;
+        let names = [
+            "to allocate a page",
+            "to free it",
+            "to allocate a block",
+            "to free it",
+            "to refuse an old key",
+            "to read the map",
+        ];
+        for ((name, lean), rust) in names.iter().zip(linked).zip(direct) {
+            // A count of 0 means that nothing was counted.
+            if lean == 0 || rust == 0 {
+                return None;
+            }
+            writeln!(
+                Console,
+                "  {name}: {lean} instructions compiled from Lean, {rust} written in Rust"
+            )
+            .ok()?;
+        }
+    }
+    Some(())
+}
+
+/// The entries of a map in which so many pages were given out one at a time, of two kinds in
+/// turn, and the instructions of one call of each sort. The free memory is below all of them,
+/// so a call has to look at every entry, and to move each if their number changes.
+fn calls<M: Maps>(space: &mut Space, pages: u32) -> Option<(u64, [u64; 6])> {
+    const RAM: u64 = 0x4000_0000;
+    let start = M::start::<{ words(ENTRIES) }, ENTRIES>(space)?;
+    let start = start.add(RAM, 1 << 30).ok()?;
+    let start = start.take(RAM, 1 << 20, Kind::BOOT_CODE).ok()?;
+    let mut map = start.done();
+    let kinds = [Kind::LOADER_CODE, Kind::LOADER_DATA].into_iter().cycle();
+    for (kind, _) in kinds.zip(0..pages) {
+        map.allocate_pages(kind, Place::ANY, 1).ok()?;
+    }
+    let old = map.key().checked_sub(1)?;
+    let entries = map.count();
+    let mut counts = [0; 6];
+    let [page, free_page, block, free_block, refuse, read] = &mut counts;
+    let kind = black_box(Kind::BOOT_DATA);
+    let at = count(page, || map.allocate_pages(kind, Place::ANY, 1)).ok()?;
+    count(free_page, || map.free_pages(black_box(at), 1)).ok()?;
+    let at = count(block, || map.allocate_pool(kind, black_box(100))).ok()?;
+    count(free_block, || map.free_pool(black_box(at))).ok()?;
+    let refused = count(refuse, || map.exit(black_box(old)));
+    let sum = count(read, || {
+        (0..map.count()).try_fold(0_u64, |sum, i| Some(sum ^ map.entry(i)?.pages))
+    });
+    black_box(sum?);
+    (refused.is_err() && map.count() == entries).then_some((entries, counts))
+}
+
+/// Does something and counts its instructions.
+fn count<T>(instructions: &mut u64, work: impl FnOnce() -> T) -> T {
+    let start = retired();
+    let done = black_box(work());
+    *instructions = retired().wrapping_sub(start);
+    done
 }
 
 /// Counts the instructions of reading one tree, like that of QEMU's `virt` board.

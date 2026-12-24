@@ -6,5 +6,6 @@
 #![forbid(unsafe_code)]
 
 pub mod fault;
+pub mod memory;
 pub mod plan;
 pub mod tables;

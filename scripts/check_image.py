@@ -14,8 +14,9 @@ ALLOCATES = ("__rust_alloc", "__rust_dealloc", "__rust_realloc", "__rg_", "__rdl
 
 def problems(elf, image):
     names = run([llvm("llvm-nm"), "--format=just-symbols", elf]).split()
-    if not any("lean_boot_tree_read" in name for name in names):
-        yield "the firmware's symbols are missing: nothing was checked"
+    for core in ["lean_boot_tree_read", "lean_boot_memory_take"]:
+        if not any(core in name for name in names):
+            yield f"the firmware has no {core}: its symbols are missing, or a core is"
     for name in names:
         if any(part in name for part in ALLOCATES):
             yield f"the firmware allocates: {name}"

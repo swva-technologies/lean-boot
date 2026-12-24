@@ -4,18 +4,24 @@ version = 4
 
 [[package]]
 name = "lean-boot"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
+ "lean-boot-memory",
  "lean-boot-tree",
 ]
 
 [[package]]
+name = "lean-boot-memory"
+version = "0.3.0"
+
+[[package]]
 name = "lean-boot-test"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
+ "lean-boot-memory",
  "lean-boot-tree",
 ]
 
 [[package]]
 name = "lean-boot-tree"
-version = "0.2.0"
+version = "0.3.0"

@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "lean-boot-memory"
+description = "Rust face of the proved memory map"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# Makes Cargo run this build script before those of the crates that use it.
+links = "lean_boot_MemoryMap"
+
+[lints]
+workspace = true

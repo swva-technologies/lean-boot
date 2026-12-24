@@ -5,7 +5,8 @@ Every UEFI service, and every protocol EBBR names or a boot loader is likely to 
 The first release follows UEFI 2.11, reduced to EBBR 2.4.0 (11 March 2026, the latest
 release when this was written on 24 December 2026).
 
-- **Yes**: implemented. The number is the plan's step. No service is built yet.
+- **Yes**: implemented. The number is the plan's step. The memory services
+  of step 3 are built, but no program can call them before step 4 starts one.
 - **Unsupported**: the function exists and returns `EFI_UNSUPPORTED`, or the other error
   named.
 - **Absent**: the protocol is not installed, so a search for it finds nothing.
@@ -17,9 +18,9 @@ UEFI requires every function pointer to be valid, so none is absent.
 | Service | State | Notes |
 |---|---|---|
 | `RaiseTPL`, `RestoreTPL` | Yes, 4 | |
-| `AllocatePages`, `FreePages` | Yes, 3 | runtime, reserved and NVS types are rounded to 64 KiB; page 0 is never given out |
-| `GetMemoryMap` | Yes, 3 | |
-| `AllocatePool`, `FreePool` | Yes, 3 | |
+| `AllocatePages`, `FreePages` | Yes, 3 | runtime, reserved and NVS types are rounded to 64 KiB and freed only as a whole; page 0 is never given out. Types 7, 8 and 11 to `0x6fffffff` are refused |
+| `GetMemoryMap` | Yes, 3 | descriptors of 40 bytes, version 1. A buffer that is too small is left alone |
+| `AllocatePool`, `FreePool` | Yes, 3 | each block has pages of its own (D19) |
 | `CreateEvent`, `CreateEventEx`, `CloseEvent` | Yes, 4 | a fixed number of events |
 | `SetTimer`, `SignalEvent`, `CheckEvent` | Yes, 4 | |
 | `WaitForEvent` | Yes, 4 | sleeps with `WFI` |
@@ -41,6 +42,11 @@ current key, the `BEFORE_EXIT_BOOT_SERVICES` group is notified, and the key is c
 because those functions may still allocate. If it went stale, the call fails there; what
 the notification functions did stays done. Then the timer stops, `EXIT_BOOT_SERVICES` is
 notified, the devices are reset and boot services end.
+
+**When memory runs out.** The map has room for 1,024 entries. A call that would need one more
+returns `EFI_OUT_OF_RESOURCES` and changes nothing. That can be `FreePages`. Pages of one type
+that touch are one entry, even if several calls gave them out, so freeing what one of those calls
+gave out can split the entry. `FreePool` never needs room.
 
 ## Runtime services
 

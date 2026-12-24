@@ -9,8 +9,10 @@
 
 #[cfg(target_os = "none")]
 mod bare_metal;
+mod memory;
 mod replay;
 mod written;
+mod written_memory;
 
 use lean_boot_tree::{Finding, Refusal};
 
@@ -34,11 +36,25 @@ const READERS: [(&str, Read); 2] = [
     }),
 ];
 
+/// A memory map to replay, with where it may live.
+type Live = fn(&mut memory::Space) -> Result<usize, replay::Failure>;
+
+/// The memory maps: the linked one and the one written in Rust.
+const MAPS: [(&str, Live); 2] = [
+    ("compiled from Lean", memory::replay::<memory::Linked>),
+    ("written in Rust", memory::replay::<written_memory::Written>),
+];
+
 #[cfg(not(target_os = "none"))]
 fn main() -> Result<(), String> {
     for (name, read) in READERS {
         let calls = replay::replay(read).map_err(|e| format!("device tree, {name}: {e}"))?;
         println!("device tree, {name}: {calls} answers agree with the specification");
+    }
+    let mut space = memory::Space::new();
+    for (name, live) in MAPS {
+        let calls = live(&mut space).map_err(|e| format!("memory map, {name}: {e}"))?;
+        println!("memory map, {name}: {calls} answers agree with the specification");
     }
     Ok(())
 }

@@ -10,6 +10,7 @@ use core::panic::PanicInfo;
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use lean_boot::fault::Frame;
+use lean_boot::memory::{self, Services};
 use lean_boot::plan::{self, Image, Problem};
 use lean_boot::tables::{Table, Tables};
 use lean_boot_tree::{Findings, Kind};
@@ -176,6 +177,8 @@ static FAULTED: AtomicBool = AtomicBool::new(false);
 struct Memory {
     /// For the device tree reader's answer.
     words: [u64; lean_boot_tree::words(FINDINGS)],
+    /// For the memory map.
+    map: [u64; memory::WORDS],
     /// For the page tables.
     tables: [Table; TABLES],
 }
@@ -205,6 +208,7 @@ fn address<T>(pointer: *const T) -> u64 {
 extern "C" fn begin(tree: *const u8, asked: u64) -> ! {
     static mut MEMORY: Memory = Memory {
         words: [0; _],
+        map: [0; _],
         tables: [const { Table::EMPTY }; TABLES],
     };
     let memory = &raw mut MEMORY;
@@ -241,7 +245,8 @@ unsafe fn find_tree(tree: *const u8) -> Option<&'static [u8]> {
     Some(unsafe { core::slice::from_raw_parts(tree, size) })
 }
 
-/// Reads the device tree, finds the console, and turns the page tables on.
+/// Reads the device tree, finds the console, turns the page tables on, and sets up the
+/// memory map.
 fn boot(tree: &'static [u8], memory: &'static mut Memory, asked: u64) -> Result<(), Problem> {
     let image = image();
     let findings = lean_boot_tree::read(tree, &mut memory.words).map_err(Problem::Tree)?;
@@ -268,10 +273,16 @@ fn boot(tree: &'static [u8], memory: &'static mut Memory, asked: u64) -> Result<
         "page tables on, {} of {TABLES} used",
         tables.used()
     );
+    let mut map = memory::set_up(&mut memory.map, &findings, &place, &image)?;
+    let _ = memory::describe(&mut map, &mut Console);
+    let mut services = Services::new(map);
     #[cfg(feature = "planted-faults")]
-    planted::cause(asked, &tables, &image);
+    {
+        planted::exit(&mut services);
+        planted::cause(asked, &tables, &image);
+    }
     #[cfg(not(feature = "planted-faults"))]
-    let _ = asked;
+    let _ = (asked, &mut services);
     Ok(())
 }
 
@@ -335,6 +346,38 @@ fn panic(info: &PanicInfo<'_>) -> ! {
 #[cfg(feature = "planted-faults")]
 mod planted {
     use super::*;
+    use lean_boot::memory::Status;
+    use lean_boot_memory::{Kind, Place};
+
+    /// Tries to end boot services with an old map key, and then with the right one.
+    pub(super) fn exit(services: &mut Services<'_, { memory::WORDS }>) {
+        let said = match rehearse(services) {
+            Ok(()) => "an old map key changes nothing, and the right one ends boot services",
+            Err(_) => "boot services do not end as they should",
+        };
+        let _ = writeln!(Console, "{said}");
+    }
+
+    /// Does so, or gives the status that was not expected.
+    fn rehearse(services: &mut Services<'_, { memory::WORDS }>) -> Result<(), Status> {
+        let map = |services: &mut Services<'_, { memory::WORDS }>| {
+            let mut buffer = [0; 4096];
+            let (status, info) = services.get_memory_map(&mut buffer);
+            (status, info, buffer)
+        };
+        let (_, old, _) = map(services);
+        let at = services.allocate_pages(Place::ANY, Kind::LOADER_DATA, 2)?;
+        // SAFETY: the page is free RAM that was just given to this function.
+        unsafe { store(at) };
+        let before = map(services);
+        let refused = services.exit_boot_services(old.key);
+        if refused != Err(Status::INVALID_PARAMETER) || map(services) != before {
+            return Err(before.0);
+        }
+        services.free_pages(at, 2)?;
+        let (_, now, _) = map(services);
+        services.exit_boot_services(now.key)
+    }
 
     /// Checks the page tables, then causes the fault of this number. 0 causes none, and
     /// the address of a page is one to store to, which may or may not fault.

@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Plan
 
-**Status (24 December 2026, version 0.2.0):** step 1 is merged. Step 2 is complete and in
-review: the firmware starts on QEMU, and the device tree reader's promises are kept.
+**Status (24 December 2026, version 0.3.0):** steps 1 and 2 are merged. Step 3 is complete
+and in review: the firmware sets up the memory map, and all the promises about memory are kept.
 
 Steps run in this order. Each is one or more pull requests and starts when the one above
 is merged. A row uses only rows above it. A core goes into the firmware together with its
@@ -50,6 +50,9 @@ through its own EFI stub. Each image is pinned by URL and SHA-256.
 | 3.1 | The memory map core, with a fixed number of entries, behind a small interface that Cada's allocator can later fill | `MemoryMap.Promise` is kept |
 | 3.2 | `AllocatePages`, `FreePages`, `GetMemoryMap`, `AllocatePool`, `FreePool` | random call sequences agree with the specification |
 | 3.3 | The memory side of `ExitBootServices` | a stale key changes nothing, in the test too |
+
+The services of 3.2 and 3.3 are safe Rust functions. The functions that a program can call,
+which take pointers, come with the boot services table in row 4.4.
 
 ## Step 4. Handles, events and programs
 
@@ -138,8 +141,10 @@ places where the exact statement says something the brief did not spell out.
 11. **The Rust loop that feeds a core** disk blocks or device answers is not proved. Where a
     promise speaks of a whole read, the Lean model covers the sequence of calls, and review
     and tests hold the Rust loop to it.
-
-12. **No property's value leaves the device tree reader** (D14), so the promise about those
+12. **All the promises about memory can hold together.** They were tightened in step 1 without
+    a model that kept them. Now the specification is proved to keep every one, so none is false
+    or too strong.
+13. **No property's value leaves the device tree reader** (D14), so the promise about those
     ranges holds without saying anything. What the reader decodes from them is held to the
     specification by `Core.Promise.equal`.
 
@@ -147,9 +152,10 @@ places where the exact statement says something the brief did not spell out.
 
 | Risk | Answer |
 |---|---|
-| Proof effort for six parsers | the pilot took about 2,900 lines of proof for 365 of core ([`MEASUREMENTS.md`](../docs/MEASUREMENTS.md)). FAT and the program loader are larger; the parts for loops, memory and text are shared |
+| Proof effort for six parsers | the pilot took about 2,900 lines of proof for 365 of core, and the memory map 4,500 for 329 ([`MEASUREMENTS.md`](../docs/MEASUREMENTS.md)). FAT and the program loader are larger; the parts for loops, memory and text are shared |
 | A distribution's boot loader breaks a rule on memory permissions | D8. Ubuntu's files were read and fit; Debian's and Fedora's are read in step 4 |
 | The image hosts for Debian and Fedora are closed to the build environment | ask the maintainer to allow them before step 4 |
 | QEMU does not model caches, so the maintenance at startup is untested | review now; run on Odo or on a Raspberry Pi 5 under another hypervisor as soon as one can |
 | Odo's board differs from QEMU | the contract's sections 8 and 9; run on Odo as soon as it can start a guest |
+| A boot loader keeps so many pool blocks that the map is full, since each block is an entry (D19) | step 8 counts them. Cada's allocator can take the map's place, or its size can grow |
 | A distribution's boot loader needs a service EBBR leaves out | step 8 finds it, and the service table records it |

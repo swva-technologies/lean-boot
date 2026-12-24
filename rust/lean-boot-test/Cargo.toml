@@ -9,6 +9,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+lean-boot-memory = { path = "../lean-boot-memory" }
 lean-boot-tree = { path = "../lean-boot-tree" }
 
 [lints]
