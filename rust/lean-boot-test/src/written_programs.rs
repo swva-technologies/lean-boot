@@ -194,7 +194,7 @@ impl Reads for Read<'_> {
                     return Next::Finished;
                 }
                 let size = word(self.file, plus(self.at, 4));
-                if size < 8 || size % 2 != 0 || plus(self.at, size) > self.last {
+                if size < 8 || !size.is_multiple_of(2) || plus(self.at, size) > self.last {
                     return Next::Malformed;
                 }
                 self.page = word(self.file, self.at);
@@ -222,10 +222,7 @@ pub(crate) struct Written;
 
 impl Opens for Written {
     type Program<'f, 'w, const W: usize> = Read<'f>;
-    fn open<'f, 'w, const W: usize>(
-        file: &'f [u8],
-        _: &'w mut [u64; W],
-    ) -> Result<Read<'f>, Refusal> {
+    fn open<'f, const W: usize>(file: &'f [u8], _: &mut [u64; W]) -> Result<Read<'f>, Refusal> {
         const OWN: usize = lean_boot_loader::words(0);
         open(file, W.saturating_sub(OWN) >> 2)
     }

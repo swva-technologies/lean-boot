@@ -9,8 +9,10 @@ use core::ops::Range;
 
 use lean_boot_memory::{ENTRIES, Entry, Kind, Map, Place, Refusal, Start};
 use lean_boot_tree::{Findings, Kind as Found};
+use lean_boot_uefi::Status;
 
 use crate::plan::{Image, Problem};
+use crate::tables::PAGE;
 
 /// The words the firmware keeps for the map.
 pub const WORDS: usize = lean_boot_memory::words(ENTRIES);
@@ -66,39 +68,14 @@ pub fn describe<const W: usize>(map: &mut Map<'_, W>, out: &mut impl Write) -> f
     Ok(())
 }
 
-/// An `EFI_STATUS`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Status(pub u64);
-
-impl Status {
-    /// `EFI_SUCCESS`.
-    pub const SUCCESS: Self = Self(0);
-    /// `EFI_INVALID_PARAMETER`.
-    pub const INVALID_PARAMETER: Self = Self::error(2);
-    /// `EFI_UNSUPPORTED`.
-    pub const UNSUPPORTED: Self = Self::error(3);
-    /// `EFI_BUFFER_TOO_SMALL`.
-    pub const BUFFER_TOO_SMALL: Self = Self::error(5);
-    /// `EFI_OUT_OF_RESOURCES`.
-    pub const OUT_OF_RESOURCES: Self = Self::error(9);
-    /// `EFI_NOT_FOUND`.
-    pub const NOT_FOUND: Self = Self::error(14);
-
-    /// An error has the highest bit set.
-    const fn error(number: u64) -> Self {
-        Self(1 << 63 | number)
-    }
-}
-
-impl From<Refusal> for Status {
-    fn from(refusal: Refusal) -> Self {
-        match refusal {
-            Refusal::InvalidParameter => Self::INVALID_PARAMETER,
-            Refusal::OutOfResources => Self::OUT_OF_RESOURCES,
-            Refusal::NotFound => Self::NOT_FOUND,
-            // A program may not call a boot service then, and UEFI names no status for it.
-            Refusal::Ended => Self::UNSUPPORTED,
-        }
+/// UEFI's status for a refusal.
+const fn status(refusal: Refusal) -> Status {
+    match refusal {
+        Refusal::InvalidParameter => Status::INVALID_PARAMETER,
+        Refusal::OutOfResources => Status::OUT_OF_RESOURCES,
+        Refusal::NotFound => Status::NOT_FOUND,
+        // A program may not call a boot service then, and UEFI names no status for it.
+        Refusal::Ended => Status::UNSUPPORTED,
     }
 }
 
@@ -135,7 +112,7 @@ impl<'w, const W: usize> Services<'w, W> {
     ///
     /// UEFI's status.
     pub fn allocate_pages(&mut self, place: Place, kind: Kind, count: u64) -> Result<u64, Status> {
-        Ok(self.0.allocate_pages(kind, place, count)?)
+        self.0.allocate_pages(kind, place, count).map_err(status)
     }
 
     /// `FreePages`.
@@ -144,7 +121,7 @@ impl<'w, const W: usize> Services<'w, W> {
     ///
     /// UEFI's status.
     pub fn free_pages(&mut self, address: u64, count: u64) -> Result<(), Status> {
-        Ok(self.0.free_pages(address, count)?)
+        self.0.free_pages(address, count).map_err(status)
     }
 
     /// `AllocatePool`. Answers with an address.
@@ -153,7 +130,7 @@ impl<'w, const W: usize> Services<'w, W> {
     ///
     /// UEFI's status.
     pub fn allocate_pool(&mut self, kind: Kind, bytes: u64) -> Result<u64, Status> {
-        Ok(self.0.allocate_pool(kind, bytes)?)
+        self.0.allocate_pool(kind, bytes).map_err(status)
     }
 
     /// `FreePool`.
@@ -162,7 +139,7 @@ impl<'w, const W: usize> Services<'w, W> {
     ///
     /// UEFI's status.
     pub fn free_pool(&mut self, address: u64) -> Result<(), Status> {
-        Ok(self.0.free_pool(address)?)
+        self.0.free_pool(address).map_err(status)
     }
 
     /// `GetMemoryMap`. Writes the map if the buffer holds it all, and otherwise nothing.
@@ -195,13 +172,27 @@ impl<'w, const W: usize> Services<'w, W> {
         (Status::SUCCESS, info)
     }
 
+    /// The map key.
+    #[must_use]
+    pub const fn key(&self) -> u64 {
+        self.0.key()
+    }
+
+    /// The entry that holds an address.
+    pub fn at(&mut self, address: u64) -> Option<Entry> {
+        self.0.entries().find(|entry| {
+            let size = entry.pages.saturating_mul(PAGE);
+            address.checked_sub(entry.start).is_some_and(|at| at < size)
+        })
+    }
+
     /// The memory side of `ExitBootServices`: ends boot services if the key is the map's.
     ///
     /// # Errors
     ///
     /// UEFI's status. The key is an old one, and nothing has changed.
     pub fn exit_boot_services(&mut self, key: u64) -> Result<(), Status> {
-        Ok(self.0.exit(key)?)
+        self.0.exit(key).map_err(status)
     }
 }
 

@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "lean-boot-uefi"
+description = "The interface of UEFI that the firmware and its test program share"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
