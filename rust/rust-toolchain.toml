@@ -3,4 +3,4 @@
 channel = "1.94.1"
 profile = "minimal"
 components = ["clippy", "rustfmt", "llvm-tools"]
-targets = ["aarch64-unknown-none-softfloat"]
+targets = ["aarch64-unknown-none-softfloat", "aarch64-unknown-uefi"]

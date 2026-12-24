@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: MIT
+//! Programs that a program loads, starts and unloads. All of them are this one again.
+
+use lean_boot_uefi::protocols::{LOADED_IMAGE, LoadedImage};
+use lean_boot_uefi::{Address, Handle, Status};
+
+use crate::child;
+use crate::guest::{ABORTED, NOWHERE, Options, at, call, conclude, handle, read, same, write};
+use crate::memory::{kind_of, pool};
+
+const DONE: Status = Status::SUCCESS;
+const BAD: Status = Status::INVALID_PARAMETER;
+
+fn load(file: Address, length: u64) -> (Status, Handle) {
+    let mut image = 0;
+    let status = call!(load_image(0, handle(), 0, file, length, at(&raw mut image)));
+    (status, image)
+}
+
+/// The place of an image's `EFI_LOADED_IMAGE_PROTOCOL`.
+fn about(image: Handle) -> Address {
+    let mut own = 0;
+    same!(
+        call!(handle_protocol(image, at(&LOADED_IMAGE), at(&raw mut own))),
+        DONE
+    );
+    own
+}
+
+/// Starts an image as a part. Gives its status and what it gave `Exit`.
+fn start(image: Handle, options: &Options) -> (Status, u64, Address) {
+    let own = about(image);
+    write(
+        own,
+        LoadedImage {
+            options_size: 32,
+            options: at(options),
+            ..read(own)
+        },
+    );
+    let (mut size, mut data) = (0, 0);
+    let status = call!(start_image(image, at(&raw mut size), at(&raw mut data)));
+    (status, size, data)
+}
+
+pub(crate) fn test(options: &Options) -> Status {
+    let part = |part| Options { part, ..*options };
+    let run = |which| {
+        let (status, image) = load(options.file, options.length);
+        same!(status, DONE);
+        (image, start(image, &part(which)))
+    };
+    let is_there = |image| {
+        let mut own = 0_u64;
+        call!(handle_protocol(image, at(&LOADED_IMAGE), at(&raw mut own))) == DONE
+    };
+    // A program that returns goes.
+    let (image, ended) = run(child::RETURNS);
+    same!((ended, is_there(image)), ((DONE, 0, 0), false));
+    // One that calls `Exit` from deep below, with its level raised, a timer that runs and an
+    // event that is never closed.
+    let (image, (status, size, data)) = run(child::EXITS);
+    same!((status, size, is_there(image)), (ABORTED, 10, false));
+    same!(read::<u16>(data), u16::from(b'b'));
+    same!(call!(free_pool(data)), DONE);
+    same!(call!(raise_tpl(4)), 4);
+    same!(call!(stall(5000)), DONE);
+    // One that starts another one, which ends.
+    same!(run(child::NESTS).1.0, DONE);
+
+    // An image that is not started can be unloaded, or leave.
+    let (_, image) = load(options.file, options.length);
+    let base = read::<LoadedImage>(about(image)).base;
+    same!(kind_of(base).0, Some(1));
+    same!(call!(unload_image(image)), DONE);
+    same!((kind_of(base).0, is_there(image)), (Some(7), false));
+    same!(call!(unload_image(image)), BAD);
+    let (_, image) = load(options.file, options.length);
+    same!(call!(exit(image, DONE, 0, 0)), DONE);
+    same!(is_there(image), false);
+    same!(call!(exit(77, DONE, 0, 0)), BAD);
+    // This program itself runs, and says of no function that can stop it.
+    same!(call!(unload_image(handle())), Status::UNSUPPORTED);
+    same!(call!(start_image(handle(), 0, 0)), BAD);
+    same!(call!(start_image(77, 0, 0)), BAD);
+    drivers(options);
+    files(options);
+    conclude("programs")
+}
+
+/// A copy of the file, with some bytes of it changed.
+struct Copy {
+    file: Address,
+    length: u64,
+    /// Where its headers are.
+    headers: Address,
+}
+
+impl Copy {
+    fn new(options: &Options) -> Self {
+        // It need not be aligned.
+        let (_, block) = pool(2, options.length.saturating_add(1));
+        let file = block.saturating_add(1);
+        call!(copy_mem(file, options.file, options.length));
+        let headers = file.saturating_add(u64::from(byte4(file.saturating_add(0x3c))));
+        Self {
+            file,
+            length: options.length,
+            headers,
+        }
+    }
+
+    /// The status of loading the file as it is now, after changing bytes at an offset from its
+    /// headers, which are then put back.
+    fn with(&self, offset: u64, value: [u8; 2]) -> Status {
+        let place = self.headers.saturating_add(offset);
+        let old: [u8; 2] = read(place);
+        write(place, value);
+        let (status, image) = load(self.file, self.length);
+        if status == DONE {
+            same!(call!(unload_image(image)), DONE);
+        }
+        write(place, old);
+        status
+    }
+
+    fn free(self) {
+        same!(call!(free_pool(self.file.saturating_sub(1))), DONE);
+    }
+}
+
+fn byte4(at: Address) -> u32 {
+    u32::from_le_bytes(read(at))
+}
+
+/// Offsets from the headers: the machine, and the subsystem.
+const MACHINE: u64 = 4;
+const SUBSYSTEM: u64 = 0x5c;
+
+/// Drivers stay when they return.
+fn drivers(options: &Options) {
+    let copy = Copy::new(options);
+    write::<[u8; 2]>(copy.headers.saturating_add(SUBSYSTEM), [11, 0]);
+    let part = |part| Options { part, ..*options };
+    for (which, unloads) in [(child::RETURNS, false), (child::UNLOADS, true)] {
+        let (status, image) = load(copy.file, copy.length);
+        same!(status, DONE);
+        let base = read::<LoadedImage>(about(image)).base;
+        same!(kind_of(base).0, Some(3));
+        same!(start(image, &part(which)).0, DONE);
+        same!(call!(start_image(image, 0, 0)), BAD);
+        let gone = if unloads { DONE } else { Status::UNSUPPORTED };
+        same!(call!(unload_image(image)), gone);
+        same!(kind_of(base).0, Some(if unloads { 7 } else { 3 }));
+    }
+    copy.free();
+}
+
+/// Files that are not programs, or not good ones.
+fn files(options: &Options) {
+    let (file, length) = (options.file, options.length);
+    same!(load(0, 100).0, BAD);
+    same!(load(NOWHERE, 100).0, BAD);
+    same!(load(file, u64::MAX).0, BAD);
+    same!(load(file, 0).0.is_error(), true);
+    same!(load(at(&[0_u64; 16]), 128).0, Status::UNSUPPORTED);
+    let mut image = 0_u64;
+    let place = at(&raw mut image);
+    for (parent, place) in [(0, place), (77, place), (handle(), 0), (handle(), NOWHERE)] {
+        same!(call!(load_image(0, parent, 0, file, length, place)), BAD);
+    }
+    // No device holds files yet.
+    let path = [0x7f, 0xff, 4, 0_u8];
+    same!(
+        call!(load_image(0, handle(), at(&path), 0, 0, place)),
+        Status::NOT_FOUND
+    );
+    // With both, the bytes count, and the path is kept.
+    same!(
+        call!(load_image(0, handle(), at(&path), file, length, place)),
+        DONE
+    );
+    let own: LoadedImage = read(about(image));
+    same!(read::<[u8; 4]>(own.file_path), path);
+    same!(call!(unload_image(image)), DONE);
+    same!(
+        call!(load_image(0, handle(), NOWHERE, file, length, place)),
+        BAD
+    );
+
+    let copy = Copy::new(options);
+    same!(copy.with(MACHINE, [0x64, 0x86]), Status::UNSUPPORTED);
+    same!(copy.with(SUBSYSTEM, [3, 0]).is_error(), true);
+    // The first section is the code, whose flags come last of its 40 bytes. The top byte says
+    // read, write and execute.
+    let sections = u64::from(u16::from_le_bytes(read(copy.headers.saturating_add(20))));
+    let flags = sections.saturating_add(24 + 38);
+    let old: [u8; 2] = read(copy.headers.saturating_add(flags));
+    same!(
+        copy.with(flags, [old[0], old[1] | 0x80]),
+        Status::LOAD_ERROR
+    );
+    same!(copy.with(flags, old), DONE);
+    // Every length that is too short is refused, and none leaves anything behind.
+    let before = free();
+    for part in 0..64 {
+        let length = length.saturating_mul(part) / 64;
+        same!(load(copy.file, length).0.is_error(), true);
+    }
+    same!(free(), before);
+    // As many as fit, and then no more.
+    let mut images = [0; 32];
+    let mut count = 0_usize;
+    for image in &mut images {
+        let (status, loaded) = load(file, length);
+        if status != DONE {
+            same!(status, Status::OUT_OF_RESOURCES);
+            break;
+        }
+        *image = loaded;
+        count += 1;
+    }
+    same!((8..32).contains(&count), true);
+    for &image in images.iter().take(count) {
+        same!(call!(unload_image(image)), DONE);
+    }
+    same!(free(), before);
+    copy.free();
+}
+
+/// How many pages are free.
+fn free() -> u64 {
+    let mut map = [0_u64; 1024];
+    let (mut size, mut step) = (8192_u64, 0_u64);
+    let (s, d) = (at(&raw mut size), at(&raw mut step));
+    same!(
+        call!(get_memory_map(s, at(map.as_mut_ptr()), 0, d, 0)),
+        DONE
+    );
+    let used = map.get(..(size / 8) as usize).unwrap_or_default();
+    used.chunks_exact(5)
+        .filter(|d| d[0] == 7)
+        .map(|d| d[3])
+        .sum()
+}

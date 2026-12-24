@@ -483,12 +483,14 @@ mod planted {
     /// Runs the program that the tests have put into memory, or causes the fault they ask for.
     ///
     /// The address of a program is asked for with its lowest bit set. Its first page begins
-    /// with the size of the file, which starts at the second.
+    /// with the size of the file, which starts at the second page, and the part to begin with.
+    /// After a part that ends well comes the next.
     pub(super) fn run(asked: u64, image: &Image, console: Option<Range<u64>>) {
         agree(image);
         if asked & 1 == 1 && asked > PAGE {
             let console = console.map_or(0, |registers| registers.start);
-            for part in 0..=u64::MAX {
+            let first = state::with(|s| s.reach.load::<u64>((asked & !1).saturating_add(8)));
+            for part in first.unwrap_or(0).. {
                 match program(asked & !1, console, part) {
                     Ok(true) => {}
                     Ok(false) => break,
@@ -507,7 +509,6 @@ mod planted {
     /// Runs one part of the program. It is told the part and the address of the console's
     /// registers in its load options. Says whether there is another part.
     fn program(at: u64, console: u64, part: u64) -> Result<bool, Status> {
-        let options = [console, part];
         let place = |value: *const u64| value.expose_provenance() as Address;
         let (file, length) = state::with(|s| {
             let length: u64 = s.reach.load(at)?;
@@ -521,6 +522,7 @@ mod planted {
             }
             Ok::<_, Status>((at.saturating_add(PAGE), length))
         })?;
+        let options = [console, part, file, length];
         let firmware = state::with(|s| s.images.firmware());
         let mut handle = 0;
         images::load_image(0, firmware, 0, file, length, place(&raw mut handle)).done()?;
@@ -530,7 +532,7 @@ mod planted {
             let own = s.handles.find(handle, id).map_err(|_| Status::NOT_FOUND)?;
             let image: LoadedImage = s.reach.load(own)?;
             let image = LoadedImage {
-                options_size: 16,
+                options_size: 32,
                 options: place(options.as_ptr()),
                 ..image
             };

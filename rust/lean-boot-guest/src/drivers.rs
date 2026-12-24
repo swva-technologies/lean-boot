@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: MIT
+//! `ConnectController` and `DisconnectController`, with a driver of the test's own.
+
+use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
+use lean_boot_uefi::protocols::{DRIVER_BINDING, DriverBinding, Offer, Stop};
+use lean_boot_uefi::{Address, Handle, Status};
+
+use crate::guest::{NOWHERE, at, call, handle, read, same};
+use crate::handles::{A, B, install, uninstall};
+
+const BY_DRIVER: u32 = 0x10;
+const BY_CHILD: u32 = 8;
+
+static STARTS: AtomicU64 = AtomicU64::new(0);
+static STOPS: AtomicU64 = AtomicU64::new(0);
+/// The child that the driver has made of its controller.
+static CHILD: AtomicU64 = AtomicU64::new(0);
+
+/// The handle that a binding protocol says is its driver's.
+fn driver(binding: Address) -> Handle {
+    read::<DriverBinding>(binding).driver
+}
+
+fn open(controller: Handle, agent: Handle, to: Handle, attributes: u32) -> Status {
+    let mut interface = 0_u64;
+    call!(open_protocol(
+        controller,
+        at(&A),
+        at(&raw mut interface),
+        agent,
+        to,
+        attributes
+    ))
+}
+
+fn close(controller: Handle, agent: Handle, from: Handle) -> Status {
+    call!(close_protocol(controller, at(&A), agent, from))
+}
+
+/// The driver takes any controller with the protocol `A`.
+unsafe extern "efiapi" fn supported(binding: Address, controller: Handle, _: Address) -> Status {
+    let agent = driver(binding);
+    let status = open(controller, agent, controller, BY_DRIVER);
+    if status == Status::SUCCESS {
+        let _ = close(controller, agent, controller);
+    }
+    status
+}
+
+unsafe extern "efiapi" fn start(binding: Address, controller: Handle, _: Address) -> Status {
+    let agent = driver(binding);
+    let status = open(controller, agent, controller, BY_DRIVER);
+    if status == Status::SUCCESS {
+        STARTS.fetch_add(1, Relaxed);
+        let (_, child) = install(0, &B, 7);
+        CHILD.store(child, Relaxed);
+        let _ = open(controller, agent, child, BY_CHILD);
+    }
+    status
+}
+
+unsafe extern "efiapi" fn stop(
+    binding: Address,
+    controller: Handle,
+    count: u64,
+    children: Address,
+) -> Status {
+    let agent = driver(binding);
+    STOPS.fetch_add(1, Relaxed);
+    if count == 0 {
+        return close(controller, agent, controller);
+    }
+    let child = read(children);
+    let _ = close(controller, agent, child);
+    uninstall(child, &B, 7)
+}
+
+pub(crate) fn test() {
+    let (bad, done) = (Status::INVALID_PARAMETER, Status::SUCCESS);
+    let connect = |controller, list, path| call!(connect_controller(controller, list, path, 1));
+    let disconnect =
+        |controller, driver, child| call!(disconnect_controller(controller, driver, child));
+    let (_, controller) = install(0, &A, 1);
+    same!(connect(controller, 0, 0), Status::NOT_FOUND);
+    same!(connect(77, 0, 0), bad);
+    same!(connect(controller, NOWHERE, 0), bad);
+    same!(connect(controller, 0, NOWHERE), bad);
+    same!(disconnect(77, 0, 0), bad);
+    same!(disconnect(controller, 77, 0), bad);
+    same!(disconnect(controller, 0, 77), bad);
+    same!(disconnect(controller, 0, 0), done);
+
+    let mut binding = DriverBinding {
+        supported: at(supported as Offer as *const ()),
+        start: at(start as Offer as *const ()),
+        stop: 0,
+        version: 0x10,
+        padding: 0,
+        image: handle(),
+        driver: 0,
+    };
+    let (_, agent) = install(0, &DRIVER_BINDING, at(&raw const binding));
+    let place = at(&raw mut binding);
+    crate::guest::write(
+        place,
+        DriverBinding {
+            driver: agent,
+            ..binding
+        },
+    );
+    // A driver without all its functions is not called.
+    same!(connect(controller, 0, 0), Status::NOT_FOUND);
+    let stop = at(stop as Stop as *const ());
+    crate::guest::write(
+        place,
+        DriverBinding {
+            driver: agent,
+            stop,
+            ..binding
+        },
+    );
+    same!(connect(controller, 0, 0), done);
+    same!(STARTS.load(Relaxed), 1);
+    // It has the controller now, so it does not start again.
+    same!(connect(controller, at(&[agent, 0]), 0), Status::NOT_FOUND);
+    same!(disconnect(controller, agent, CHILD.load(Relaxed)), done);
+    same!(STOPS.load(Relaxed), 2);
+    // The protocol goes only after the driver has let go of it.
+    same!(connect(controller, at(&[agent, 0]), 0), done);
+    same!(uninstall(controller, &A, 1), done);
+    same!((STARTS.load(Relaxed), STOPS.load(Relaxed)), (2, 4));
+    same!(uninstall(agent, &DRIVER_BINDING, place), done);
+}

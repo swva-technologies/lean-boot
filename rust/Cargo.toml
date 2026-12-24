@@ -6,6 +6,7 @@
 resolver = "3"
 members = [
     "lean-boot",
+    "lean-boot-guest",
     "lean-boot-handles",
     "lean-boot-loader",
     "lean-boot-memory",

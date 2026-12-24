@@ -14,6 +14,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "lean-boot-guest"
+version = "0.3.0"
+dependencies = [
+ "lean-boot-uefi",
+]
+
+[[package]]
 name = "lean-boot-handles"
 version = "0.3.0"
 
