@@ -119,6 +119,13 @@ pub(crate) fn test() {
     same!(connect(77, 0, 0), bad);
     same!(connect(controller, NOWHERE, 0), bad);
     same!(connect(controller, 0, NOWHERE), bad);
+    // The longest list, and one that is too long.
+    let mut list = [handle(); 34];
+    list[32] = 0;
+    same!(connect(controller, at(&list), 0), Status::NOT_FOUND);
+    list[32] = handle();
+    list[33] = 0;
+    same!(connect(controller, at(&list), 0), Status::OUT_OF_RESOURCES);
     same!(disconnect(77, 0, 0), bad);
     same!(disconnect(controller, 77, 0), bad);
     same!(disconnect(controller, 0, 77), bad);

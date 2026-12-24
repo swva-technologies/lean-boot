@@ -171,10 +171,14 @@ pub(crate) extern "efiapi" fn connect_controller(
         if list == 0 {
             return Ok(());
         }
-        for i in 0..MOST as u64 {
+        // After as many as there is room for, the end still has to come.
+        for i in 0..=MOST as u64 {
             let handle = s.reach.load(list.saturating_add(i.saturating_mul(8)))?;
             if handle == 0 {
                 return Ok(());
+            }
+            if i == MOST as u64 {
+                break;
             }
             first.add(handle);
         }

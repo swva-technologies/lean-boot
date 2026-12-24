@@ -26,7 +26,7 @@ HIDDEN = 0x5400_0000
 KEPT = 0x5800_0000
 MEBIBYTE = 1 << 20
 # How many checks each part of the UEFI program makes.
-CHECKS = [127, 76, 453, 178, 277, 21]
+CHECKS = [127, 76, 453, 180, 277, 21]
 
 
 def tree(hidden, console=4096, ram=((RAM, END - RAM),), interface=0x1_0000, timer=True):
