@@ -61,8 +61,8 @@ pub enum Conflict {
     AlreadyStarted,
     /// Somebody has it for themselves.
     Denied,
-    /// A driver has it for a controller, and may give it back if it is asked to.
-    Driver(u64, u64),
+    /// This driver has it, and may give it back if it is asked to.
+    Driver(u64),
 }
 
 /// All uses.
@@ -137,14 +137,12 @@ impl Uses {
                 return Err(Conflict::Denied);
             }
             if u.attributes & BY_DRIVER != 0 {
-                driver = Some((u.agent, u.controller));
+                driver = Some(u.agent);
             }
         }
         match driver {
             None => Ok(()),
-            Some((agent, controller)) if attributes & EXCLUSIVE != 0 => {
-                Err(Conflict::Driver(agent, controller))
-            }
+            Some(agent) if attributes & EXCLUSIVE != 0 => Err(Conflict::Driver(agent)),
             Some(_) => Err(Conflict::Denied),
         }
     }
@@ -425,7 +423,7 @@ mod tests {
         let asks = |uses: &Uses, agent, attributes| uses.conflict(TARGET, agent, attributes);
         assert_eq!(asks(&uses, 10, BY_DRIVER), Err(Conflict::AlreadyStarted));
         assert_eq!(asks(&uses, 11, BY_DRIVER), Err(Conflict::Denied));
-        assert_eq!(asks(&uses, 11, EXCLUSIVE), Err(Conflict::Driver(10, 1)));
+        assert_eq!(asks(&uses, 11, EXCLUSIVE), Err(Conflict::Driver(10)));
         assert_eq!(asks(&uses, 11, GET), Ok(()));
         let other = Target {
             handle: 2,

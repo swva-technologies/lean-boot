@@ -72,6 +72,11 @@ pub(crate) fn test() -> Status {
         (Status::SUCCESS, Status::SUCCESS)
     );
 
+    same!(
+        crate::faults::hear_of_reset(tpl::CALLBACK, 0),
+        Status::SUCCESS
+    );
+
     let (_, key) = kind_of(0);
     let bad = Status::INVALID_PARAMETER;
     // An old key, or no program: nothing happens, and nobody is told.
@@ -111,6 +116,7 @@ pub(crate) fn test() -> Status {
     );
     let sum = checksum(system_at(), 120);
     same!(sum, read::<u32>(system_at().saturating_add(16)));
+    // Nobody hears of a reset any more.
     let _ = conclude("the end of boot services");
     // SAFETY: turns the machine off.
     unsafe { (runtime().reset_system)(2, Status::SUCCESS, 0, 0) };

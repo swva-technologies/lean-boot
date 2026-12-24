@@ -26,7 +26,7 @@ HIDDEN = 0x5400_0000
 KEPT = 0x5800_0000
 MEBIBYTE = 1 << 20
 # How many checks each part of the UEFI program makes.
-CHECKS = [127, 76, 453, 180, 277, 21]
+CHECKS = [127, 76, 453, 190, 277, 22]
 
 
 def tree(hidden, console=4096, ram=((RAM, END - RAM),), interface=0x1_0000, timer=True):
@@ -140,7 +140,9 @@ def programs(planted, file):
 
     def all_parts():
         said = start(0)()
-        return said + ("a check failed\n" if "FAILED" in said else "no check failed\n")
+        # The last part turns the machine off after boot services, so nobody is told.
+        wrong = "FAILED" in said or "told of the reset" in said
+        return said + ("a check failed\n" if wrong else "no check failed\n")
 
     names = ["tables", "memory", "events", "handles", "programs", "the end of boot services"]
     yield "a program that calls every service", all_parts, [
@@ -153,7 +155,8 @@ def programs(planted, file):
             (13, "a program that runs its data", "jump to memory that is not code"),
             (14, "code in memory that was given back", "jump to memory that is not code"),
             (15, "a program that never ends", "the watchdog timer has run out"),
-            (16, "a program that comes back too late", "stopped: a program came back after")]:
+            (16, "a program that comes back too late", "stopped: a program came back after"),
+            (17, "a program that hears of the reset", "told of the reset, call 3")]:
         yield name, start(part), [said]
 
 

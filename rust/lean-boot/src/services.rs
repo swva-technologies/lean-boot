@@ -8,7 +8,7 @@ use core::fmt::Write;
 
 use lean_boot::tables::{Access, PAGE};
 use lean_boot_memory::{Kind, Place};
-use lean_boot_uefi::{Address, Event, Guid, Handle, Status};
+use lean_boot_uefi::{Address, Event, Guid, Handle, Status, groups};
 
 use crate::images;
 use crate::registers::Console;
@@ -296,10 +296,20 @@ pub(crate) extern "efiapi" fn set_mem(at: Address, length: u64, value: u8) {
     }
 }
 
-/// `ResetSystem`. All but a shutdown restart the machine from the beginning.
+/// `ResetSystem`. All but a shutdown restart the machine from the beginning. While there are
+/// boot services, whoever asked for it is told first. If a function that is told calls this
+/// too, only functions of a higher level can still be called, so it comes to an end.
 pub(crate) extern "efiapi" fn reset_system(kind: u32, _status: Status, _size: u64, _data: Address) {
     /// `EfiResetShutdown`.
     const SHUTDOWN: u32 = 2;
+    if with(|s| {
+        if !s.ended {
+            s.events.signal_group(groups::RESET_SYSTEM);
+        }
+        !s.ended
+    }) {
+        time::settle();
+    }
     power(if kind == SHUTDOWN {
         Power::Off
     } else {

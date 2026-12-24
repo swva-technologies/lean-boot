@@ -137,17 +137,15 @@ fn release(handle: Handle, id: Protocol, interface: Address) -> Result<(), Statu
             check(s, handle, id, interface)?;
             let mut uses = s.uses.of(target);
             let driver = uses.find(|u| u.attributes & opens::BY_DRIVER != 0);
-            Ok::<_, Status>(driver.map(|u| (u.agent, u.controller)))
+            Ok::<_, Status>(driver.map(|u| u.agent))
         })?;
-        let Some((agent, controller)) = driver else {
+        let Some(agent) = driver else {
             return Ok(());
         };
-        let _ = controllers::disconnect(controller, Some(agent), None);
+        let _ = controllers::disconnect(handle, Some(agent), None);
         let still = with(|s| {
-            s.uses.of(target).any(|u| {
-                u.attributes & opens::BY_DRIVER != 0
-                    && (u.agent, u.controller) == (agent, controller)
-            })
+            let mut uses = s.uses.of(target);
+            uses.any(|u| u.attributes & opens::BY_DRIVER != 0 && u.agent == agent)
         });
         if still {
             return Err(Status::ACCESS_DENIED);
@@ -409,8 +407,8 @@ pub(crate) extern "efiapi" fn open_protocol(
                     return Err(Status::ALREADY_STARTED);
                 }
                 Err(Conflict::Denied) => return Err(Status::ACCESS_DENIED),
-                Err(Conflict::Driver(agent, controller)) => {
-                    driver = Some((agent, controller));
+                Err(Conflict::Driver(agent)) => {
+                    driver = Some(agent);
                     return Err(Status::ACCESS_DENIED);
                 }
             }
@@ -419,13 +417,13 @@ pub(crate) extern "efiapi" fn open_protocol(
             }
             Ok(())
         });
-        let Some((agent, controller)) = driver.filter(|_| driver != asked) else {
+        let Some(agent) = driver.filter(|_| driver != asked) else {
             // Also if a driver says that it has stopped, and has not.
             return status;
         };
         asked = driver;
         // Whoever wants it alone makes the driver that has it stop.
-        if controllers::disconnect(controller, Some(agent), None).is_err() {
+        if controllers::disconnect(handle, Some(agent), None).is_err() {
             return Status::ACCESS_DENIED;
         }
     }

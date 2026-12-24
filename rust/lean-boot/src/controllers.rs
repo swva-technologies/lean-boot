@@ -209,16 +209,16 @@ pub(crate) fn disconnect(
         if driver.is_some_and(|d| s.handles.find(d, protocol(DRIVER_BINDING)).is_err()) {
             return Err(Status::INVALID_PARAMETER);
         }
-        let uses = s.uses.iter();
-        let mine =
-            uses.filter(|u| u.attributes & opens::BY_DRIVER != 0 && u.controller == controller);
+        // Whoever has a protocol of the handle as a driver, for whatever controller it says.
+        let mine = s.uses.iter().filter(|u| {
+            u.attributes & opens::BY_DRIVER != 0
+                && u.target.handle == controller
+                && driver.is_none_or(|d| d == u.agent)
+        });
         Ok(Handles::of(mine.map(|u| u.agent)))
     })?;
     let (mut any, mut failed) = (false, false);
     for &agent in drivers.list() {
-        if driver.is_some_and(|d| d != agent) {
-            continue;
-        }
         let Some((at, b)) = with(|s| binding(s, agent)) else {
             failed = true;
             continue;

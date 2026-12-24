@@ -18,6 +18,8 @@ static STARTS: AtomicU64 = AtomicU64::new(0);
 static STOPS: AtomicU64 = AtomicU64::new(0);
 /// Not 0 if the driver only says that it stops.
 static LIES: AtomicU64 = AtomicU64::new(0);
+/// The controller that the driver has a protocol for, if that is not the protocol's handle.
+static FOR: AtomicU64 = AtomicU64::new(0);
 /// The child that the driver has made of its controller.
 static CHILD: AtomicU64 = AtomicU64::new(0);
 
@@ -78,7 +80,12 @@ unsafe extern "efiapi" fn stop(
     let agent = driver(binding);
     STOPS.fetch_add(1, Relaxed);
     if count == 0 {
-        return close(controller, agent, controller);
+        let other = FOR.load(Relaxed);
+        return close(
+            controller,
+            agent,
+            if other == 0 { controller } else { other },
+        );
     }
     let child = read(children);
     let _ = close(controller, agent, child);
@@ -172,5 +179,22 @@ pub(crate) fn test() {
         same!(uninstall(other, &A, 1), done);
         same!(uninstall(controller, &A, 1), done);
         same!(counts(), (3, 6));
+
+        // A driver may have a protocol of one handle for another. The one with the protocol
+        // is the one to disconnect.
+        let (_, target) = install(0, &A, 1);
+        let (_, other) = install(0, &B, 1);
+        FOR.store(other, Relaxed);
+        same!(open(target, agent, other, BY_DRIVER), done);
+        same!((disconnect(other, agent, 0), counts()), (done, (3, 6)));
+        same!((disconnect(target, 0, 0), counts()), (done, (3, 7)));
+        same!(open(target, agent, other, BY_DRIVER), done);
+        same!(open(target, handle(), 0, EXCLUSIVE), done);
+        same!(counts(), (3, 8));
+        same!(close(target, handle(), 0), done);
+        same!(open(target, agent, other, BY_DRIVER), done);
+        same!((uninstall(target, &A, 1), counts()), (done, (3, 9)));
+        same!(uninstall(other, &B, 1), done);
+        FOR.store(0, Relaxed);
     });
 }

@@ -28,7 +28,7 @@ UEFI requires every function pointer to be valid, so none is absent.
 | `InstallMultipleProtocolInterfaces`, `UninstallMultipleProtocolInterfaces` | Yes, 4 | variadic in C, so entered through a few lines of assembly. At most 32 protocols in one call. The second takes all of them or none, and nothing goes before it is sure that all can |
 | `HandleProtocol`, `OpenProtocol`, `CloseProtocol`, `OpenProtocolInformation` | Yes, 4 | at most 256 uses are kept. Those that are in nobody's way are kept only while there is room |
 | `ProtocolsPerHandle`, `LocateHandle`, `LocateHandleBuffer`, `LocateProtocol`, `LocateDevicePath`, `RegisterProtocolNotify` | Yes, 4 | at most 32 registrations. Handles that have the protocol already are the first news, as in EDK II. At most 256 handles can wait as news; past that, installing a protocol that somebody waits for gives `EFI_OUT_OF_RESOURCES`. A device path is at most 4,096 bytes |
-| `ConnectController`, `DisconnectController` | Yes, 4 | works for drivers a program installed; EBBR drops the override protocols, so the order is the caller's list and then the drivers' versions. At most 32 drivers, and children 8 levels deep |
+| `ConnectController`, `DisconnectController` | Yes, 4 | works for drivers a program installed; EBBR drops the override protocols, so the order is the caller's list and then the drivers' versions. The list names the handles with the drivers' binding protocols, as UEFI says, not their programs. At most 32 drivers, and children 8 levels deep |
 | `InstallConfigurationTable` | Yes, 4 | at most 32 tables |
 | `LoadImage`, `StartImage`, `Exit`, `UnloadImage` | Yes, 4 | at most 16 programs at a time. `StartImage` connects drivers to the handles that the program made or changed. From memory; without bytes, `EFI_NOT_FOUND` until 6, then from a device path, through the file system or `EFI_LOAD_FILE_PROTOCOL` |
 | `ExitBootServices` | Yes, 4 | see below |
@@ -66,7 +66,7 @@ before the operating system sets its own addresses.
 | `SetVirtualAddressMap`, `ConvertPointer` | Unsupported | Yes, 7 | defined only for run time |
 | `GetVariable`, `GetNextVariableName`, `QueryVariableInfo` | Yes, 7 | Yes, 7 | afterwards only variables marked for run time |
 | `SetVariable` | Yes, 7 | Unsupported | lost at power-off and at restart; see gap G9 of the [contract](PLATFORM_CONTRACT.md) |
-| `ResetSystem` | Yes, 4 | Yes, 7 | PSCI; every reset is a cold one |
+| `ResetSystem` | Yes, 4 | Yes, 7 | PSCI; every reset is a cold one. Before `ExitBootServices` the group `RESET_SYSTEM` is notified first, but not when the watchdog resets |
 | `GetNextHighMonotonicCount` | Unsupported | Unsupported | goes with the counter above |
 | `UpdateCapsule`, `QueryCapsuleCapabilities` | Unsupported | Unsupported | Odo replaces the firmware's image file, which EBBR calls an out-of-band update |
 
