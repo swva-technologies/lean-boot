@@ -1,0 +1,116 @@
+-- SPDX-License-Identifier: MIT
+import Lean
+import LeanBoot
+import LeanBootAudit.Kept
+
+/-!
+# Audit
+
+Elaborating this file fails unless all of this holds, read from Lean's own
+environment and never from source text:
+
+* **Axioms.** Every declaration in a `LeanBoot` module and in `Kept` rests on
+  `propext`, `Classical.choice` and `Quot.sound` at most. That rules out `sorry`, a
+  stray `axiom` and `native_decide`.
+* **Imports.** Everything a `LeanBoot` module reaches is `Init`, `Std` or `LeanBoot`.
+* **Layers.** The promises import nothing of this project. A specification
+  imports no core and no proof. A module in no known layer is refused.
+* **Coverage.** Every file under `lean/LeanBoot/` is a module this audit loaded.
+
+It also reports how many lists of promises are kept, and names the open ones.
+`scripts/check.sh` elaborates it every time, since a cached build would not notice a
+new file that nothing imports.
+-/
+
+namespace LeanBootAudit
+
+open Lean Elab Command
+
+/-- The axioms a proof may rest on. -/
+def allowedAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
+
+/-- The layer of a `LeanBoot` module, or `none` in no known layer. -/
+def moduleLayer? : Name → Option Nat
+  | `LeanBoot => some 4
+  | `LeanBoot.Promises => some 0
+  | n => match n.components with
+    | `LeanBoot :: `Spec :: _ => some 1
+    | `LeanBoot :: `Core :: _ => some 2
+    | `LeanBoot :: `Refinement :: _ => some 3
+    | _ => none
+
+/-- The module a source path under `root` names. -/
+def moduleOfPath (root path : System.FilePath) : Name :=
+  ((path.withExtension "").components.drop root.components.length).foldl
+    (fun n c => .str n c) .anonymous
+
+/-- What a statement is about, past everything it is stated for. -/
+partial def subject : Expr → Name
+  | .forallE _ _ b _ => subject b
+  | .mdata _ e => subject e
+  | e => e.getAppFn.constName?.getD .anonymous
+
+/-- Whether a name ends as the name of a list of promises does. -/
+def isPromiseName : Name → Bool
+  | .str _ s => s.endsWith "Promise"
+  | _ => false
+
+run_cmd do
+  let env ← getEnv
+  let names := env.header.moduleNames
+  let mut violations : Array String := #[]
+  -- Modules come after everything they import, so walking backwards meets every
+  -- importer before what it imports.
+  let mut reached : NameSet := {}
+  let mut decls : Array Name := #[]
+  let mut promised : Array Name := #[]
+  let mut kept : NameSet := {}
+  for i in (List.range names.size).reverse do
+    let name := names[i]!
+    let data := env.header.moduleData[i]!
+    if name == `LeanBootAudit.Kept then
+      decls := decls ++ data.constNames
+      for decl in data.constNames do
+        if let some (.thmInfo t) := env.find? decl then
+          kept := kept.insert (subject t.type)
+    let mine := name.getRoot == `LeanBoot
+    unless mine || reached.contains name do continue
+    for imp in data.imports do
+      reached := reached.insert imp.module
+    unless [`Init, `Std, `LeanBoot].contains name.getRoot do
+      violations := violations.push s!"{name} is reachable from LeanBoot"
+    unless mine do continue
+    decls := decls ++ data.constNames
+    if name == `LeanBoot.Promises then
+      promised := data.constNames.filter fun n => isPromiseName n && isStructure env n
+    let some layer := moduleLayer? name
+      | violations := violations.push s!"{name} is in no known layer"
+        continue
+    for imp in data.imports do
+      if let some l := moduleLayer? imp.module then
+        if l > layer || (layer == 0) then
+          violations := violations.push s!"{name} imports {imp.module} from a layer it may not"
+  -- One traversal shared by all declarations; only if it meets a forbidden axiom
+  -- is each declaration asked on its own, to name the culprits.
+  let (_, found) := ((decls.forM CollectAxioms.collect).run env).run {}
+  let clean := found.axioms.all allowedAxioms.contains
+  for decl in decls do
+    if let some (.axiomInfo _) := env.find? decl then
+      violations := violations.push s!"{decl} is an axiom declaration"
+    unless clean do
+      for ax in ← collectAxioms decl do
+        unless allowedAxioms.contains ax do
+          violations := violations.push s!"{decl} depends on {ax}"
+  if promised.isEmpty then
+    violations := violations.push "no promises found: the audit read nothing"
+  let src : System.FilePath := "lean"
+  for file in (← System.FilePath.walkDir (src / "LeanBoot")).filter (·.extension == some "lean") do
+    unless names.contains (moduleOfPath src file) do
+      violations := violations.push s!"{file} is not imported from LeanBoot.lean"
+  unless violations.isEmpty do
+    throwError m!"LeanBoot audit failed:\n{"\n".intercalate violations.toList}"
+  let isOpen := promised.filter fun p => !kept.contains p
+  logInfo m!"LeanBoot audit: {decls.size} declarations, standard axioms and imports only; \
+    {promised.size - isOpen.size} of {promised.size} lists of promises kept, open: {isOpen.toList}"
+
+end LeanBootAudit

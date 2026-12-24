@@ -1,0 +1,872 @@
+-- SPDX-License-Identifier: MIT
+
+/-!
+# What lean-boot promises
+
+Every theorem this project exists to prove, as a statement a reader can check
+without reading a proof. **Nothing here is proved yet.** Each `structure … : Prop`
+is one core's list of promises, and each of its fields is one promise. The step of
+`planning/PLAN.md` that builds a core also proves its list, in
+`lean/LeanBootAudit/Kept.lean`, where the audit counts it as kept.
+
+**How to read it.** Each section first says, as plain data, what the core is given
+and what it answers. The core itself does not exist yet, so its functions are
+parameters. Everything else is defined here in full: what a GPT checksum covers,
+what the 64 KiB rule says, which bytes a chain of clusters names.
+
+**Rules for changing it.** A statement changes only in a pull request that says so.
+One that turns out false or too strong is reported to the maintainer, never
+weakened quietly. `docs/THREAT_MODEL.md` says what these promises are worth
+and where they stop.
+
+Numbers here are unbounded, so nothing wraps. A core works on 64-bit words, and
+proving that its words mean these numbers is part of `Core.Promise.equal`.
+-/
+
+namespace LeanBoot
+
+/-! ## Vocabulary -/
+
+/-- Bytes that someone else may have written: how many there are, and each one. -/
+structure Bytes where
+  /-- How many bytes there are. -/
+  size : Nat
+  /-- The byte at each offset. Offsets from `size` on mean nothing. -/
+  byte : Nat → UInt8
+
+/-- The bytes at `start`, `start + 1`, …, `length` of them, as a list. -/
+def Bytes.slice (b : Bytes) (start length : Nat) : List UInt8 :=
+  (List.range length).map fun i => b.byte (start + i)
+
+/-- A little-endian number of `count` bytes at `start`. -/
+def Bytes.little (b : Bytes) (start : Nat) : (count : Nat) → Nat
+  | 0 => 0
+  | count + 1 => (b.byte start).toNat + 256 * b.little (start + 1) count
+
+/-- A big-endian number of `count` bytes at `start`. -/
+def Bytes.big (b : Bytes) (start : Nat) : (count : Nat) → Nat
+  | 0 => 0
+  | count + 1 => 256 * b.big start count + (b.byte (start + count)).toNat
+
+/-- A range: where it starts and how long it is. -/
+structure Span where
+  /-- Its first position. -/
+  start : Nat
+  /-- How many positions it has. -/
+  length : Nat
+  deriving DecidableEq, Repr
+
+/-- The range holds this position. -/
+def Span.Holds (s : Span) (p : Nat) : Prop := s.start ≤ p ∧ p < s.start + s.length
+
+/-- The range lies inside the first `size` positions. -/
+def Span.Inside (s : Span) (size : Nat) : Prop := s.start + s.length ≤ size
+
+/-- Two ranges share no position. -/
+def Span.Apart (a b : Span) : Prop :=
+  a.start + a.length ≤ b.start ∨ b.start + b.length ≤ a.start
+
+/-- The states some calls can lead to, from any allowed start, whatever the calls
+are and in whatever order they come. -/
+inductive Reachable {State Call Reply : Type} (start : State → Prop)
+    (step : State → Call → State × Reply) : State → Prop where
+  /-- A start is reachable. -/
+  | start {s : State} : start s → Reachable start step s
+  /-- One more call leads to a reachable state. -/
+  | step {s : State} (c : Call) : Reachable start step s → Reachable start step (step s c).1
+
+/-! ## 1. Every core
+
+These hold for each core below, on every input, however it was made.
+
+Two more facts are not fields, because no core that compiles can break them. A
+core reaches memory only through a load and a store that take a proof that the
+address is inside the memory it was given. And Lean accepts only functions that
+stop.
+-/
+
+/-- A core beside its specification. -/
+structure Core (Config Input Answer : Type) where
+  /-- What the core should answer. -/
+  specification : Config → Input → Answer
+  /-- What the code that is linked answers. -/
+  running : Config → Input → Answer
+  /-- How many times its loops go round. Every loop of a core is one shared
+  function that counts its own rounds, so this is not a separate estimate. -/
+  rounds : Config → Input → Nat
+  /-- The most rounds allowed. It is given the firmware's fixed limits and the sizes
+  of the buffers it handed over. It is not given what is in them, so nothing a disk
+  or a device says can raise it. -/
+  budget : Config → Nat
+
+/-- What every core promises. -/
+structure Core.Promise {Config Input Answer : Type} (core : Core Config Input Answer) : Prop where
+  /-- The code that runs answers exactly what the specification says. -/
+  equal : ∀ config input, core.running config input = core.specification config input
+  /-- One call does a limited amount of work, whatever the input holds. -/
+  bounded : ∀ config input, core.rounds config input ≤ core.budget config
+
+/-! ## 2. Device tree reader -/
+
+namespace DeviceTree
+
+/-- The size a flattened tree states for itself: a big-endian number at offset 4. -/
+def statedSize (tree : Bytes) : Nat := tree.big 4 4
+
+/-- What the reader hands to the rest of the firmware in one answer. -/
+structure Found where
+  /-- Names and other text, each without its closing zero. -/
+  strings : List Span
+  /-- The values of properties. -/
+  values : List Span
+  /-- Memory and register ranges the tree describes, as addresses. -/
+  addresses : List Span
+
+/-- What the device tree reader promises. `find` answers one question about a
+tree, or refuses. -/
+structure Promise {Question : Type} (find : Question → Bytes → Option Found) : Prop where
+  /-- Every string lies inside the tree, by the size it states and by the size the
+  reader was given. Its closing zero does too, and there is none before it. -/
+  strings_inside : ∀ question tree found, find question tree = some found →
+    ∀ s ∈ found.strings,
+      s.start + s.length < statedSize tree ∧ statedSize tree ≤ tree.size ∧
+        tree.byte (s.start + s.length) = 0 ∧ ∀ p, s.Holds p → tree.byte p ≠ 0
+  /-- Every property's value lies inside the tree. -/
+  values_inside : ∀ question tree found, find question tree = some found →
+    ∀ v ∈ found.values, v.Inside (statedSize tree) ∧ statedSize tree ≤ tree.size
+  /-- An address range the tree describes does not run past the end of the
+  64-bit address space. -/
+  addresses_do_not_wrap : ∀ question tree found, find question tree = some found →
+    ∀ a ∈ found.addresses, a.Inside (2 ^ 64)
+  /-- A tree larger than the 2 MiB that Linux's boot protocol allows is refused. -/
+  large_refused : ∀ question tree, 2 ^ 21 < statedSize tree → find question tree = none
+
+end DeviceTree
+
+/-! ## 3. Memory map -/
+
+namespace MemoryMap
+
+/-- UEFI's memory types that this firmware uses or lets a program ask for. -/
+inductive Kind where
+  /-- `EfiReservedMemoryType`. -/
+  | reserved
+  /-- `EfiLoaderCode`. -/
+  | loaderCode
+  /-- `EfiLoaderData`. -/
+  | loaderData
+  /-- `EfiBootServicesCode`. -/
+  | bootCode
+  /-- `EfiBootServicesData`. -/
+  | bootData
+  /-- `EfiRuntimeServicesCode`. -/
+  | runtimeCode
+  /-- `EfiRuntimeServicesData`. -/
+  | runtimeData
+  /-- `EfiConventionalMemory`: free. -/
+  | free
+  /-- `EfiACPIReclaimMemory`: where the device tree goes. -/
+  | acpiReclaim
+  /-- `EfiACPIMemoryNVS`. -/
+  | acpiNvs
+  /-- A number a boot loader or a vendor defined, `0x70000000` and up. -/
+  | custom (number : Nat)
+  deriving DecidableEq, Repr
+
+/-- The kinds UEFI's 64 KiB rule names (UEFI 2.11, section 2.3.6). -/
+def Kind.namedByRule : Kind → Bool
+  | .reserved | .runtimeCode | .runtimeData | .acpiNvs => true
+  | _ => false
+
+/-- The kinds that stay the firmware's after the operating system starts. -/
+def Kind.isRuntime : Kind → Bool
+  | .runtimeCode | .runtimeData => true
+  | _ => false
+
+/-- One entry of the map. Pages are 4 KiB. -/
+structure Entry where
+  /-- What the pages are for. -/
+  kind : Kind
+  /-- The pages, by number. -/
+  pages : Span
+  /-- Its attributes. -/
+  attributes : Nat
+  deriving DecidableEq, Repr
+
+/-- The map shows this page as free. -/
+def Free (map : List Entry) (page : Nat) : Prop :=
+  ∃ e ∈ map, e.kind = .free ∧ e.pages.Holds page
+
+/-- UEFI's 64 KiB rule, so that an operating system with 64 KiB pages can map
+runtime memory. Where a 64 KiB frame holds a page of a named kind, all the
+frame's RAM has the same attributes. We ask more of runtime memory: the whole
+frame is of that one kind, so code and data can get different permissions. -/
+def FrameRule (map : List Entry) : Prop :=
+  ∀ e ∈ map, ∀ e' ∈ map, ∀ p p', e.pages.Holds p → e'.pages.Holds p' → p / 16 = p' / 16 →
+    (e.kind.namedByRule = true → e.attributes = e'.attributes) ∧
+    (e.kind.isRuntime = true → e.kind = e'.kind)
+
+/-- Where a program wants its pages. -/
+inductive Place where
+  /-- Anywhere. -/
+  | any
+  /-- With no byte above this address. -/
+  | below (address : Nat)
+  /-- At exactly this address. -/
+  | exactly (address : Nat)
+
+/-- A call that may change the map. -/
+inductive Call where
+  /-- `AllocatePages`. -/
+  | allocatePages (kind : Kind) (place : Place) (count : Nat)
+  /-- `FreePages`. -/
+  | freePages (address count : Nat)
+  /-- `AllocatePool`. -/
+  | allocatePool (kind : Kind) (bytes : Nat)
+  /-- `FreePool`. -/
+  | freePool (address : Nat)
+  /-- `ExitBootServices`, with the caller's map key. -/
+  | exit (key : Nat)
+
+/-- The bytes a call asks for, if it asks for any. Asking the pool for none counts as
+asking for one, because programs do that and expect an address. -/
+def Call.wants : Call → Nat
+  | .allocatePages _ _ count => 4096 * count
+  | .allocatePool _ bytes => max bytes 1
+  | _ => 0
+
+/-- Why a call is refused. -/
+inductive Refusal where
+  /-- `EFI_INVALID_PARAMETER`. -/
+  | invalidParameter
+  /-- `EFI_OUT_OF_RESOURCES`. -/
+  | outOfResources
+  /-- `EFI_NOT_FOUND`. -/
+  | notFound
+  /-- Boot services have ended. -/
+  | ended
+  deriving DecidableEq, Repr
+
+/-- What a call answers. -/
+inductive Reply where
+  /-- It was done. -/
+  | done
+  /-- Memory at this address was handed out. -/
+  | block (address : Nat)
+  /-- It was refused. -/
+  | refused (why : Refusal)
+  deriving DecidableEq, Repr
+
+/-- The memory services as a machine. -/
+structure Machine where
+  /-- Everything it remembers. -/
+  State : Type
+  /-- How it may start, given the guest's RAM as whole pages. -/
+  start : List Span → State → Prop
+  /-- One call. -/
+  step : State → Call → State × Reply
+  /-- What `GetMemoryMap` would show. -/
+  map : State → List Entry
+  /-- The map key it would give. -/
+  key : State → Nat
+  /-- Whether the byte at an address is handed out and not yet freed. -/
+  live : State → Nat → Prop
+  /-- Whether a page is one that `AllocatePool` cuts its blocks from. -/
+  pool : State → Nat → Prop
+  /-- The most entries the map can hold, a size the firmware chose. -/
+  capacity : Nat
+
+/-- What the memory services promise, for any RAM and after any calls. -/
+structure Promise (m : Machine) : Prop where
+  /-- No entry is empty, and no two entries overlap. -/
+  entries_apart : ∀ ram s, Reachable (m.start ram) m.step s →
+    (m.map s).Pairwise (fun a b => a.pages.Apart b.pages) ∧ ∀ e ∈ m.map s, 0 < e.pages.length
+  /-- The entries cover exactly the guest's RAM: every page of it and nothing
+  else. -/
+  covers_ram : ∀ ram s, Reachable (m.start ram) m.step s →
+    ∀ p, (∃ e ∈ m.map s, e.pages.Holds p) ↔ ∃ r ∈ ram, r.Holds p
+  /-- Memory is never handed out twice. A block handed out is as large as was
+  asked, shares no byte with a live block, and becomes live; no other byte changes
+  hands. It lies in pages the map showed as free, or in the pool's own, so it is
+  never the firmware's code or data. Address 0 is never handed out, since it reads
+  as "none". -/
+  handed_out_once : ∀ ram s call a, Reachable (m.start ram) m.step s →
+    (m.step s call).2 = .block a →
+      a ≠ 0 ∧ 0 < call.wants ∧
+      (∀ x, Span.Holds ⟨a, call.wants⟩ x →
+        ¬ m.live s x ∧ (Free (m.map s) (x / 4096) ∨ m.pool s (x / 4096))) ∧
+      ∀ x, m.live (m.step s call).1 x ↔ m.live s x ∨ Span.Holds ⟨a, call.wants⟩ x
+  /-- The pool starts with no pages, and grows only by free ones. -/
+  pool_from_free : ∀ ram s, (m.start ram s → ∀ p, ¬ m.pool s p) ∧
+    ∀ call p, Reachable (m.start ram) m.step s → m.pool (m.step s call).1 p →
+      m.pool s p ∨ Free (m.map s) p
+  /-- A live byte is never in memory the map shows as free. -/
+  live_not_free : ∀ ram s, Reachable (m.start ram) m.step s →
+    ∀ x, m.live s x → ¬ Free (m.map s) (x / 4096)
+  /-- A block starts on a page if pages were asked for, and on a multiple of 8
+  bytes otherwise. -/
+  aligned : ∀ ram s call a, Reachable (m.start ram) m.step s → (m.step s call).2 = .block a →
+    a % 8 = 0 ∧ ∀ kind place count, call = .allocatePages kind place count → a % 4096 = 0
+  /-- `ExitBootServices`, called with any key but the current one is refused, and nothing
+  changes. (UEFI lets a program's own notification functions run during the call.
+  What they do is theirs; this is about the call itself.) -/
+  stale_key : ∀ ram s key, Reachable (m.start ram) m.step s → key ≠ m.key s →
+    m.step s (.exit key) = (s, .refused .invalidParameter) ∨
+      m.step s (.exit key) = (s, .refused .ended)
+  /-- A key goes stale as soon as the map changes, and never becomes current again:
+  keys only grow, and grow whenever the map differs. -/
+  keys_grow : ∀ ram s call, Reachable (m.start ram) m.step s →
+    m.key s ≤ m.key (m.step s call).1 ∧
+      (m.map (m.step s call).1 ≠ m.map s → m.key s < m.key (m.step s call).1)
+  /-- A refused call changes nothing at all. -/
+  refused_unchanged : ∀ ram s call why, Reachable (m.start ram) m.step s →
+    (m.step s call).2 = .refused why → (m.step s call).1 = s
+  /-- UEFI's 64 KiB rule holds, in the stronger form of `FrameRule`. -/
+  frame_rule : ∀ ram s, Reachable (m.start ram) m.step s → FrameRule (m.map s)
+  /-- Loader memory is not refused while it could be given. If enough free pages lie
+  together, off page 0, and the map has room for the two entries a split can add,
+  the call succeeds. -/
+  gives_what_it_has : ∀ ram s kind first count, Reachable (m.start ram) m.step s →
+    kind = .loaderCode ∨ kind = .loaderData → 0 < count → 0 < first →
+    (∀ p, Span.Holds ⟨first, count⟩ p → Free (m.map s) p) →
+    (m.map s).length + 2 ≤ m.capacity → m.key s + 1 < 2 ^ 64 →
+    (m.step s (.allocatePages kind .any count)).2 = .refused .ended ∨
+      ∃ a, (m.step s (.allocatePages kind .any count)).2 = .block a
+
+end MemoryMap
+
+/-! ## 4. Program loader -/
+
+namespace Loader
+
+/-- One copy from the program's file into its allocation. -/
+structure Copy where
+  /-- Where the bytes are in the file. -/
+  source : Span
+  /-- Where they start in the allocation. -/
+  target : Nat
+
+/-- What the firmware does to load one program. It carries out exactly this. -/
+structure Plan where
+  /-- The size of the allocation in 4 KiB pages. -/
+  pages : Nat
+  /-- The headers and sections to copy. -/
+  copies : List Copy
+  /-- The 8-byte words to relocate, by offset. -/
+  relocations : List Nat
+  /-- Where to start the program, by offset. -/
+  entry : Nat
+  /-- Whether each page can be written while the program runs. -/
+  writable : Nat → Bool
+  /-- Whether each page can be executed. -/
+  executable : Nat → Bool
+
+/-- What the loader promises of any file it accepts. A plan says what every byte of
+the allocation holds: what a copy put there, or zero. -/
+structure Promise (plan : Bytes → Option Plan) : Prop where
+  /-- Every copy reads inside the file and writes inside the allocation. -/
+  copies_inside : ∀ file p, plan file = some p → ∀ c ∈ p.copies,
+    c.source.Inside file.size ∧ c.target + c.source.length ≤ 4096 * p.pages
+  /-- Two copies never write the same byte. -/
+  copies_apart : ∀ file p, plan file = some p →
+    p.copies.Pairwise fun a b => Span.Apart ⟨a.target, a.source.length⟩ ⟨b.target, b.source.length⟩
+  /-- Every relocation changes a whole word inside the allocation. -/
+  relocations_inside : ∀ file p, plan file = some p →
+    ∀ r ∈ p.relocations, r + 8 ≤ 4096 * p.pages
+  /-- No page is ever both writable and executable. Permissions are per page, so a
+  file with code and writable data in one page is refused. -/
+  never_both : ∀ file p, plan file = some p → ∀ page,
+    ¬ (p.writable page = true ∧ p.executable page = true)
+  /-- The program starts at an instruction inside an executable page of its own. -/
+  entry_executable : ∀ file p, plan file = some p →
+    p.entry % 4 = 0 ∧ p.entry < 4096 * p.pages ∧ p.executable (p.entry / 4096) = true
+
+end Loader
+
+/-! ## 5. Virtio queue, driver side -/
+
+namespace Virtqueue
+
+/-- A request the firmware made and has not seen completed. -/
+structure Request where
+  /-- A number no other request of this queue ever has. -/
+  ticket : Nat
+  /-- Its buffers, as addresses. -/
+  buffers : List Span
+  /-- How many bytes of them the device may write. -/
+  writable : Nat
+  deriving DecidableEq
+
+/-- The numbers a backend put in the queue, each read once into the firmware's own
+memory. They can be anything, and can differ from one look to the next. -/
+structure Claim where
+  /-- The used ring's index. -/
+  index : UInt16
+  /-- The used entry's descriptor number. -/
+  descriptor : UInt32
+  /-- How many bytes the device says it wrote. -/
+  length : UInt32
+
+/-- The driver's side of one queue, as a machine. -/
+structure Machine where
+  /-- Everything it remembers, in memory no backend can reach. -/
+  State : Type
+  /-- How it may start, given the pool the backend can see. -/
+  start : Span → State → Prop
+  /-- Makes a request; `none` if there is no room or a buffer is not allowed. -/
+  submit : State → (buffers : List Span) → (writable : Nat) → State × Option Request
+  /-- Looks at what the backend wrote, and accepts at most one completion: the
+  request's ticket and the length to use. -/
+  receive : State → Claim → State × Option (Nat × Nat)
+  /-- The requests made and not completed. -/
+  pending : State → List Request
+  /-- A number above every ticket given so far. -/
+  next : State → Nat
+
+/-- One use of the queue: a request, or a look at anything a backend wrote. -/
+def Machine.step (m : Machine) (s : m.State) :
+    (List Span × Nat) ⊕ Claim → m.State × (Option Request ⊕ Option (Nat × Nat))
+  | .inl (buffers, writable) =>
+    ((m.submit s buffers writable).1, .inl (m.submit s buffers writable).2)
+  | .inr claim => ((m.receive s claim).1, .inr (m.receive s claim).2)
+
+/-- What the queue promises, whatever a backend writes and whenever. -/
+structure Promise (m : Machine) : Prop where
+  /-- An accepted completion is for a request the firmware made and has not seen
+  completed, with a length no larger than the device was allowed to write. The
+  request is then no longer pending, so it is accepted once. -/
+  accepts_own_once : ∀ pool s claim ticket length, Reachable (m.start pool) m.step s →
+    (m.receive s claim).2 = some (ticket, length) →
+      ∃ r ∈ m.pending s, r.ticket = ticket ∧ length ≤ r.writable ∧
+        m.pending (m.receive s claim).1 = (m.pending s).erase r
+  /-- A claim that is not accepted leaves every request pending. -/
+  refused_unchanged : ∀ pool s claim, Reachable (m.start pool) m.step s →
+    (m.receive s claim).2 = none → m.pending (m.receive s claim).1 = m.pending s
+  /-- A new request is recorded as it was made, with a ticket never given before. -/
+  submits : ∀ pool s buffers writable r, Reachable (m.start pool) m.step s →
+    (m.submit s buffers writable).2 = some r →
+      r.buffers = buffers ∧ r.writable = writable ∧ m.next s ≤ r.ticket ∧
+        r.ticket < m.next (m.submit s buffers writable).1 ∧
+        (m.pending (m.submit s buffers writable).1).Perm (r :: m.pending s)
+  /-- No two pending requests share a ticket, and the number above every ticket never
+  goes down. -/
+  tickets_differ : ∀ pool s, Reachable (m.start pool) m.step s →
+    ((m.pending s).map (·.ticket)).Nodup ∧ (∀ r ∈ m.pending s, r.ticket < m.next s) ∧
+      ∀ use, m.next s ≤ m.next (m.step s use).1
+  /-- Every buffer a device is given lies in the pool, so the firmware never points
+  a device at the rest of the guest's memory. -/
+  buffers_in_pool : ∀ pool s, Reachable (m.start pool) m.step s →
+    ∀ r ∈ m.pending s, ∀ b ∈ r.buffers,
+      pool.start ≤ b.start ∧ b.start + b.length ≤ pool.start + pool.length
+
+end Virtqueue
+
+/-! ## 6. Partition tables -/
+
+namespace Partition
+
+/-- One step of CRC-32, for one bit. -/
+def crcBit (c : UInt32) : UInt32 :=
+  if c &&& 1 = 1 then (c >>> 1) ^^^ 0xedb88320 else c >>> 1
+
+/-- CRC-32 as GPT and gzip use it. -/
+def crc32 (bytes : List UInt8) : UInt32 :=
+  ~~~ bytes.foldl (init := 0xffffffff) fun c b =>
+    crcBit (crcBit (crcBit (crcBit (crcBit (crcBit (crcBit (crcBit (c ^^^ b.toUInt32))))))))
+
+/-- The size of the disk, which its device states. -/
+structure Disk where
+  /-- How many blocks it has. -/
+  blocks : Nat
+  /-- The size of a block in bytes. -/
+  blockSize : Nat
+
+/-- One copy of a GPT as it was read: its header block and its entries. -/
+structure GptCopy where
+  /-- The header's block. -/
+  header : Bytes
+  /-- The partition entries. -/
+  entries : Bytes
+
+/-- The header's bytes, with its own checksum field read as zero. -/
+def GptCopy.checksummed (c : GptCopy) : List UInt8 :=
+  c.header.slice 0 16 ++ [0, 0, 0, 0] ++ c.header.slice 20 (c.header.little 12 4 - 20)
+
+/-- UEFI 2.11's four checks of a GPT found at block `lba` (section 5.3.2): the
+signature `EFI PART`, the header's checksum, the block it says it is in, and the
+checksum of the entries. The sizes make the checksums meaningful. -/
+structure GptCopy.Valid (disk : Disk) (c : GptCopy) (lba : Nat) : Prop where
+  /-- The signature. -/
+  signature : c.header.little 0 8 = 0x5452415020494645
+  /-- The header fits its block and holds every field that is read. -/
+  headerSize : 92 ≤ c.header.little 12 4 ∧ c.header.little 12 4 ≤ disk.blockSize ∧
+    c.header.size = disk.blockSize
+  /-- The header's checksum. -/
+  headerChecksum : (crc32 c.checksummed).toNat = c.header.little 16 4
+  /-- It is where it says it is. -/
+  position : c.header.little 24 8 = lba
+  /-- All the entries were read. -/
+  entriesSize : c.entries.size = c.header.little 80 4 * c.header.little 84 4
+  /-- The checksum of the entries. -/
+  entriesChecksum : (crc32 (c.entries.slice 0 c.entries.size)).toNat = c.header.little 88 4
+
+/-- Which table the partitions came from. -/
+inductive Source where
+  /-- The GPT in block 1. -/
+  | primary
+  /-- The GPT in the disk's last block. -/
+  | backup
+  /-- A classic MBR. -/
+  | mbr
+  deriving DecidableEq, Repr
+
+/-- An accepted table. -/
+structure Table where
+  /-- Where it came from. -/
+  source : Source
+  /-- Its partitions, in blocks. -/
+  partitions : List Span
+
+/-- What was read from the disk: block 0 and both copies of the GPT. The backup's
+place is the last block, whatever the primary says. -/
+structure Reads where
+  /-- Block 0. -/
+  mbr : Bytes
+  /-- What was read as the primary GPT. -/
+  primary : GptCopy
+  /-- What was read as the backup GPT. -/
+  backup : GptCopy
+
+/-- What the partition reader promises, for any disk. -/
+structure Promise (read : Disk → Reads → Option Table) : Prop where
+  /-- Every accepted partition has a block and lies inside the disk. -/
+  inside_disk : ∀ disk reads table, read disk reads = some table →
+    ∀ p ∈ table.partitions, 0 < p.length ∧ p.Inside disk.blocks
+  /-- No two accepted partitions overlap. A table in which two do is refused
+  whole. -/
+  partitions_apart : ∀ disk reads table, read disk reads = some table →
+    table.partitions.Pairwise Span.Apart
+  /-- A partition from a GPT lies in the blocks that table calls usable. -/
+  inside_usable : ∀ disk reads table, read disk reads = some table →
+    ∀ copy, (table.source = .primary ∧ copy = reads.primary) ∨
+        (table.source = .backup ∧ copy = reads.backup) →
+      ∀ p ∈ table.partitions,
+        copy.header.little 40 8 ≤ p.start ∧ p.start + p.length ≤ copy.header.little 48 8 + 1
+  /-- The primary GPT is used only if all its checks pass, both checksums
+  included. -/
+  primary_checked : ∀ disk reads table, read disk reads = some table → table.source = .primary →
+    reads.primary.Valid disk 1
+  /-- The backup is used only if it passes the same checks in the disk's last block,
+  and the primary fails them. A primary that passes is never passed over, not even if
+  its partitions are refused. -/
+  backup_checked : ∀ disk reads table, read disk reads = some table → table.source = .backup →
+    reads.backup.Valid disk (disk.blocks - 1) ∧ ¬ reads.primary.Valid disk 1
+  /-- A classic MBR is used only if it has its signature and no entry that marks the
+  disk as GPT, so a damaged GPT is never read as an MBR. -/
+  mbr_checked : ∀ disk reads table, read disk reads = some table → table.source = .mbr →
+    reads.mbr.little 510 2 = 0xaa55 ∧ ∀ i < 4, reads.mbr.byte (450 + 16 * i) ≠ 0xee
+
+end Partition
+
+/-! ## 7. FAT -/
+
+namespace Fat
+
+/-- A FAT volume whose header was accepted. -/
+structure Volume where
+  /-- The partition's size in sectors. -/
+  sectors : Nat
+  /-- How many data clusters it has; they are numbered from 2. -/
+  clusters : Nat
+  /-- Bytes in a cluster. -/
+  clusterSize : Nat
+  /-- What the allocation table holds for each cluster, corrupt or not. -/
+  table : Nat → Nat
+  /-- Whether a table value marks the end of a chain. -/
+  isEnd : Nat → Bool
+  /-- Each byte of each cluster. -/
+  byte : (cluster offset : Nat) → UInt8
+
+/-- A cluster number that names a data cluster. -/
+def Volume.IsData (v : Volume) (c : Nat) : Prop := 2 ≤ c ∧ c < v.clusters + 2
+
+/-- The chain from a cluster: each one names the next in the table, and all are data
+clusters. -/
+inductive Volume.Chain (v : Volume) : Nat → List Nat → Prop where
+  /-- A chain of one. -/
+  | one {c : Nat} : v.IsData c → v.Chain c [c]
+  /-- A cluster, then the chain from the one its table entry names. -/
+  | next {c : Nat} {rest : List Nat} :
+      v.IsData c → v.Chain (v.table c) rest → v.Chain c (c :: rest)
+
+/-- A file as its directory entry describes it. -/
+structure File where
+  /-- Its first cluster. -/
+  first : Nat
+  /-- Its size in bytes, a 32-bit number. -/
+  size : Nat
+
+/-- A finished read. -/
+structure Read where
+  /-- The bytes it returns. -/
+  bytes : List UInt8
+  /-- Every sector of the partition it asked for, data and table alike. -/
+  sectors : List Nat
+  /-- How many chain links it followed. -/
+  links : Nat
+
+/-- What reading a file promises, for any table a disk may hold. `none` is a
+refusal: the chain ends early or leaves the volume. -/
+structure FilePromise (read : Volume → File → (offset length : Nat) → Option Read) : Prop where
+  /-- Every chain stops. A walk follows no more links than the part of the file it
+  must pass needs, so a chain that runs in a circle stops too. A file is under 4 GiB
+  and a cluster at least 512 bytes, so this is under 2 ^ 23 whatever the disk says. -/
+  chain_stops : ∀ v f offset length r, 0 < v.clusterSize → read v f offset length = some r →
+    r.links ≤ min (offset + length) f.size / v.clusterSize + 1
+  /-- Every sector asked for is inside the partition. -/
+  sectors_inside : ∀ v f offset length r, read v f offset length = some r →
+    ∀ n ∈ r.sectors, n < v.sectors
+  /-- A read returns as many bytes as were asked for, or as many as the file has
+  left. -/
+  length_right : ∀ v f offset length r, read v f offset length = some r →
+    r.bytes.length = min length (f.size - offset)
+  /-- They are the bytes the file's chain names: byte `i` of the file is byte
+  `i % clusterSize` of the chain's cluster number `i / clusterSize`. -/
+  bytes_right : ∀ v f offset length r, 0 < v.clusterSize → read v f offset length = some r →
+    r.bytes ≠ [] → ∃ chain, v.Chain f.first chain ∧ ∀ i < r.bytes.length,
+      ∃ c, chain[(offset + i) / v.clusterSize]? = some c ∧
+        r.bytes[i]? = some (v.byte c ((offset + i) % v.clusterSize))
+
+/-- What reading a directory promises. A directory states no size, so its chain is
+followed to its end. FAT allows it 65,536 entries of 32 bytes, 2 MiB, and a longer one
+is refused. The root directory of FAT12 and FAT16 has no chain, and `root` reads it. -/
+structure DirectoryPromise (directory : Volume → (first : Nat) → Option Read)
+    (root : Volume → Option Read) : Prop where
+  /-- Every chain stops, also one that runs in a circle. -/
+  chain_stops : ∀ v first r, 0 < v.clusterSize → directory v first = some r →
+    r.links ≤ 2 ^ 21 / v.clusterSize + 1
+  /-- Every sector asked for is inside the partition. -/
+  sectors_inside : ∀ v first r, directory v first = some r ∨ root v = some r →
+    ∀ n ∈ r.sectors, n < v.sectors
+  /-- The bytes are those of the clusters the chain names, each of them whole, up to
+  the chain's end mark. -/
+  bytes_right : ∀ v first r, 0 < v.clusterSize → directory v first = some r →
+    ∃ chain, v.Chain first chain ∧ (∃ last, chain.getLast? = some last ∧
+      v.isEnd (v.table last) = true) ∧ r.bytes.length = chain.length * v.clusterSize ∧
+      ∀ i < r.bytes.length, ∃ c, chain[i / v.clusterSize]? = some c ∧
+        r.bytes[i]? = some (v.byte c (i % v.clusterSize))
+
+end Fat
+
+/-! ## 8. Variables and boot order -/
+
+namespace Variables
+
+/-- What a variable holds. -/
+structure Value where
+  /-- Its bytes. -/
+  data : List UInt8
+  /-- Whether the operating system can still read it once boot services end. -/
+  runtime : Bool
+  deriving DecidableEq, Repr
+
+/-- A call to the store. -/
+inductive Call (Name : Type) where
+  /-- Replaces a variable, or removes it if the value has no bytes. -/
+  | write (name : Name) (value : Value)
+  /-- Adds a value's bytes to the end of a variable, which need not exist yet. -/
+  | append (name : Name) (value : Value)
+  /-- Boot services end. -/
+  | exit
+
+/-- The variable store as a machine. -/
+structure Machine (Name : Type) where
+  /-- Everything it remembers. -/
+  State : Type
+  /-- How it may start. -/
+  start : State → Prop
+  /-- One call, and whether it was accepted. -/
+  step : State → Call Name → State × Bool
+  /-- What a read of a variable finds. -/
+  read : State → Name → Option Value
+  /-- Whether boot services have ended. -/
+  ended : State → Bool
+  /-- The bytes in use. -/
+  used : State → Nat
+  /-- The store's size, which the firmware chose. -/
+  capacity : Nat
+
+/-- What the store promises, after any calls. -/
+structure Promise {Name : Type} (m : Machine Name) : Prop where
+  /-- After an accepted write, a read returns what was written. -/
+  reads_last_write : ∀ s name value, Reachable m.start m.step s →
+    (m.step s (.write name value)).2 = true →
+      m.read (m.step s (.write name value)).1 name =
+        if value.data = [] then none else some value
+  /-- After an accepted append of one byte or more, a read returns the old bytes and
+  then the new. -/
+  reads_append : ∀ s name value, Reachable m.start m.step s → value.data ≠ [] →
+    (m.step s (.append name value)).2 = true →
+      m.read (m.step s (.append name value)).1 name =
+        some { value with data := ((m.read s name).map (·.data)).getD [] ++ value.data }
+  /-- A call about one variable leaves every other as it was. -/
+  others_unchanged : ∀ s name other value, Reachable m.start m.step s → other ≠ name →
+    m.read (m.step s (.write name value)).1 other = m.read s other ∧
+      m.read (m.step s (.append name value)).1 other = m.read s other
+  /-- A refused call changes nothing. -/
+  refused_unchanged : ∀ s call, Reachable m.start m.step s →
+    (m.step s call).2 = false → (m.step s call).1 = s
+  /-- The store never holds more than its size. -/
+  within_size : ∀ s, Reachable m.start m.step s → m.used s ≤ m.capacity
+  /-- When boot services end, the variables marked for run time stay readable as they
+  were and the others are gone. -/
+  exit_keeps_runtime : ∀ s name, Reachable m.start m.step s → m.ended s = false →
+    m.ended (m.step s .exit).1 = true ∧
+      m.read (m.step s .exit).1 name = (m.read s name).filter (·.runtime)
+  /-- From then on nothing can be written. -/
+  read_only_after : ∀ s name value, Reachable m.start m.step s → m.ended s = true →
+    (m.step s (.write name value)).2 = false ∧ (m.step s (.append name value)).2 = false
+
+end Variables
+
+namespace BootOrder
+
+/-- What the boot manager works from, read once before it tries anything. -/
+structure Settings where
+  /-- `BootNext`, if it is set. -/
+  next : Option Nat
+  /-- `BootOrder`. -/
+  order : List Nat
+  /-- How many disks could hold the fallback program. -/
+  disks : Nat
+
+/-- One thing to try. -/
+inductive Attempt where
+  /-- The option `Boot####` with this number. -/
+  | option (number : Nat)
+  /-- `\EFI\BOOT\BOOTAA64.EFI` on this disk. -/
+  | fallback (disk : Nat)
+  deriving DecidableEq, Repr
+
+/-- How it ended. -/
+inductive Ending where
+  /-- This attempt started a program that did not return. -/
+  | booted (attempt : Attempt)
+  /-- Every attempt failed or returned; the firmware says so and stops. -/
+  | nothingBoots
+  deriving DecidableEq, Repr
+
+/-- Everything there is to try, in UEFI's order: `BootNext`, then `BootOrder`, then
+the fallback on each disk. An option that is missing, damaged or not active is an
+attempt that fails. -/
+def Settings.attempts (s : Settings) : List Attempt :=
+  s.next.toList.map .option ++ s.order.map .option ++ (List.range s.disks).map .fallback
+
+/-- What the boot manager promises. `boots` is the world: whether each attempt, by its
+position, starts a program that does not return. It can be anything. -/
+structure Promise (choose : Settings → (boots : Nat → Bool) → List Attempt × Ending) : Prop where
+  /-- Choosing always ends. What is tried is the front part of the list above, in
+  order, so the number of attempts is limited before the first one. -/
+  ends : ∀ settings boots, (choose settings boots).1 <+: settings.attempts
+  /-- If it says a program was started, the last attempt started it, and no earlier
+  one did. -/
+  booted_right : ∀ settings boots attempt, (choose settings boots).2 = .booted attempt →
+    (choose settings boots).1.getLast? = some attempt ∧
+      boots ((choose settings boots).1.length - 1) = true ∧
+      ∀ i < (choose settings boots).1.length - 1, boots i = false
+  /-- It says that nothing boots only after everything was tried and failed. -/
+  nothing_right : ∀ settings boots, (choose settings boots).2 = .nothingBoots →
+    (choose settings boots).1 = settings.attempts ∧
+      ∀ i < settings.attempts.length, boots i = false
+
+end BootOrder
+
+/-! ## 9. Handles and protocols -/
+
+namespace Handles
+
+/-- A call on the handle table. `Id` is a protocol's GUID, and an interface is the
+address the installer gave. -/
+inductive Call (Handle Id : Type) where
+  /-- Puts a protocol on a new handle. -/
+  | create (id : Id) (interface : Nat)
+  /-- Puts a protocol on a handle. -/
+  | install (handle : Handle) (id : Id) (interface : Nat)
+  /-- Takes a protocol off a handle; the last one closes it. -/
+  | uninstall (handle : Handle) (id : Id) (interface : Nat)
+  /-- Finds a protocol on a handle. -/
+  | find (handle : Handle) (id : Id)
+
+/-- The handle a call names, if it names one. -/
+def Call.names {Handle Id : Type} : Call Handle Id → Option Handle
+  | .create .. => none
+  | .install h .. | .uninstall h .. | .find h _ => some h
+
+/-- What a call answers. -/
+inductive Reply (Handle : Type) where
+  /-- It was done. -/
+  | done
+  /-- A handle was made. -/
+  | created (handle : Handle)
+  /-- The protocol's interface. -/
+  | found (interface : Nat)
+  /-- `EFI_INVALID_PARAMETER`. -/
+  | invalidParameter
+  /-- The handle is good, and the call was refused for another reason. -/
+  | refused
+
+/-- One row of the table: a protocol on a handle. -/
+structure Row (Handle Id : Type) where
+  /-- The handle. -/
+  handle : Handle
+  /-- The protocol. -/
+  id : Id
+  /-- Its interface. -/
+  interface : Nat
+
+/-- The handle table as a machine. -/
+structure Machine (Handle Id : Type) where
+  /-- Everything it remembers. -/
+  State : Type
+  /-- How it may start. -/
+  start : State → Prop
+  /-- One call. -/
+  step : State → Call Handle Id → State × Reply Handle
+  /-- Every protocol on every handle. -/
+  rows : State → List (Row Handle Id)
+  /-- The handles that were closed. -/
+  closed : State → Handle → Prop
+  /-- The most rows, a size the firmware chose. -/
+  capacity : Nat
+
+/-- A handle is open while a protocol is on it. -/
+def Machine.Open {Handle Id : Type} (m : Machine Handle Id) (s : m.State) (h : Handle) : Prop :=
+  ∃ r ∈ m.rows s, r.handle = h
+
+/-- What the table promises, after any calls with any arguments. -/
+structure Promise {Handle Id : Type} (m : Machine Handle Id) : Prop where
+  /-- A call that names a handle that is not open is refused and changes nothing.
+  That covers a number that was never a handle, and a closed one. -/
+  unknown_refused : ∀ s call h, Reachable m.start m.step s → call.names = some h → ¬ m.Open s h →
+    m.step s call = (s, .invalidParameter)
+  /-- A closed handle is never open again, so a program cannot reach a new object
+  through an old handle. -/
+  closed_for_good : ∀ s call h, Reachable m.start m.step s → m.closed s h →
+    ¬ m.Open s h ∧ m.closed (m.step s call).1 h
+  /-- A handle whose last protocol goes is closed. -/
+  closes : ∀ s call h, Reachable m.start m.step s → m.Open s h → ¬ m.Open (m.step s call).1 h →
+    m.closed (m.step s call).1 h
+  /-- A new handle was never used before. -/
+  created_new : ∀ s call h, Reachable m.start m.step s → (m.step s call).2 = .created h →
+    ¬ m.Open s h ∧ ¬ m.closed s h ∧ m.Open (m.step s call).1 h
+  /-- The table stays well formed: no handle has the same protocol twice, and the
+  rows fit. -/
+  well_formed : ∀ s, Reachable m.start m.step s →
+    ((m.rows s).map fun r => (r.handle, r.id)).Nodup ∧ (m.rows s).length ≤ m.capacity
+  /-- What a search finds is on the handle that was named. -/
+  finds_right : ∀ s h id interface, Reachable m.start m.step s →
+    (m.step s (.find h id)).2 = .found interface → ⟨h, id, interface⟩ ∈ m.rows s
+
+end Handles
+
+end LeanBoot
