@@ -5,7 +5,7 @@ Every UEFI service, and every protocol EBBR names or a boot loader is likely to 
 The first release follows UEFI 2.11, reduced to EBBR 2.4.0 (11 March 2026, the latest
 release when this was written on 24 December 2026).
 
-- **Yes**: implemented. The number is the plan's step. None is built yet.
+- **Yes**: implemented. The number is the plan's step. No service is built yet.
 - **Unsupported**: the function exists and returns `EFI_UNSUPPORTED`, or the other error
   named.
 - **Absent**: the protocol is not installed, so a search for it finds nothing.

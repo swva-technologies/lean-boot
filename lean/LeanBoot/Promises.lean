@@ -4,13 +4,13 @@
 # What lean-boot promises
 
 Every theorem this project exists to prove, as a statement a reader can check
-without reading a proof. **Nothing here is proved yet.** Each `structure … : Prop`
+without reading a proof. `lean/LeanBootAudit/Kept.lean` lists what is proved. Each `structure … : Prop`
 is one core's list of promises, and each of its fields is one promise. The step of
 `planning/PLAN.md` that builds a core also proves its list, in
 `lean/LeanBootAudit/Kept.lean`, where the audit counts it as kept.
 
 **How to read it.** Each section first says, as plain data, what the core is given
-and what it answers. The core itself does not exist yet, so its functions are
+and what it answers. A core may not exist yet, so its functions are
 parameters. Everything else is defined here in full: what a GPT checksum covers,
 what the 64 KiB rule says, which bytes a chain of clusters names.
 

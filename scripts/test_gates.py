@@ -14,9 +14,20 @@ HYGIENE = [sys.executable, "scripts/hygiene.py", "."]
 LEAN = ["lake", "build"]
 # As `check.sh` runs it, since a cached build does not see a file nothing imports.
 AUDIT = ["lake", "env", "lean", "lean/LeanBootAudit/Audit.lean"]
+COMPILED = ["lake", "build", "LeanBootAudit.Compiled"]
+DEPENDENCIES = [sys.executable, "scripts/check_dependencies.py"]
+UNSAFE = [sys.executable, "scripts/check_unsafe.py"]
+IMAGE = [sys.executable, "scripts/check_image.py"]
+CARGO = ["cargo", "--config", "term.quiet=true"]
+FACE = [*CARGO, "build", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-tree"]
+REPLAY = [*CARGO, "run", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-test"]
+TABLES = [*CARGO, "test", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot"]
 PROMISES = "lean/LeanBoot/Promises.lean"
 KEPT = "lean/LeanBootAudit/Kept.lean"
 SPEC = "lean/LeanBoot/Spec/Planted.lean"
+CORE = "lean/LeanBoot/Core/DeviceTree.lean"
+FACE_CALLS = "rust/lean-boot-tree/build.rs"
+START = "rust/lean-boot/src/start.rs"
 HEADER = "-- SPDX-License-Identifier: MIT\n"
 DOC = "/-- Planted. -/\n"
 
@@ -42,6 +53,48 @@ def plant_spec(text, imported=True):
     return change
 
 
+def plant_core(text, signature="uint64_t(uint64_t)"):
+    """Adds an exported function to a core, and to the calls its Rust face links."""
+    def change(tree):
+        append(CORE, "namespace LeanBoot.Core\n" + text + "end LeanBoot.Core\n")(tree)
+        call = f'("lean_boot_planted", "(x: u64) -> u64", "{signature}"),'
+        replace(FACE_CALLS, "calls: &[", "calls: &[" + call)(tree)
+    return change
+
+
+def plant_crate(user, path, name):
+    """Makes one crate use another, and updates the lock file as its author would."""
+    def change(tree):
+        if not (tree / "rust" / path).exists():
+            (tree / "rust" / path / "src").mkdir(parents=True)
+            (tree / "rust" / path / "src/lib.rs").write_text("")
+            (tree / "rust" / path / "Cargo.toml").write_text(f'[package]\nname = "{name}"\n[workspace]\n')
+        replace(f"rust/{user}/Cargo.toml", "[dependencies]\n",
+                f'[dependencies]\n{name} = {{ path = "../{path}" }}\n')(tree)
+        subprocess.run(["cargo", "metadata", "--offline", "--format-version", "1"],
+                       cwd=tree / "rust", check=True, capture_output=True)
+    return change
+
+
+EXPORT = DOC + "@[export lean_boot_planted] "
+ALLOCATOR = """
+extern crate alloc;
+struct Planted;
+// SAFETY: none.
+unsafe impl core::alloc::GlobalAlloc for Planted {
+    unsafe fn alloc(&self, _: core::alloc::Layout) -> *mut u8 {
+        core::ptr::null_mut()
+    }
+    unsafe fn dealloc(&self, _: *mut u8, _: core::alloc::Layout) {}
+}
+#[global_allocator]
+static PLANTED: Planted = Planted;
+#[unsafe(no_mangle)]
+extern "C" fn planted(x: u64) -> *mut u64 {
+    alloc::boxed::Box::into_raw(alloc::boxed::Box::new(x))
+}
+"""
+
 # What is planted, how, the gate, and what the gate must say.
 CASES = [
     ("a session link", append("README.md", "claude.ai/code/" + "session_0123\n"), HYGIENE, "private session"),
@@ -65,6 +118,45 @@ CASES = [
      LEAN, "from a layer it may not"),
     ("no docstring", append(PROMISES, "def LeanBoot.planted : Nat := 0\n"), LEAN, "missing doc"),
     ("a wrong checksum", replace(PROMISES, "0xedb88320", "0xedb88321"), LEAN, "crc32"),
+    ("a core that recurses by itself",
+     append(CORE, "set_option linter.unusedVariables false\n" + EXPORT +
+            "def planted (x : UInt64) : UInt64 :=\n"
+            "  if h : x = 0 then 0 else planted (x / 2) + 1\ntermination_by x.toNat\ndecreasing_by\n"
+            "  have : x.toNat ≠ 0 := fun e => h (UInt64.toNat_inj.mp e)\n"
+            "  simp only [UInt64.toNat_div, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]\n  omega\n"),
+     COMPILED, "recurses, but not by the shared loop"),
+    ("a core that allocates",
+     plant_core(EXPORT + "def planted (x : UInt64) : List UInt64 := [x]\n", "lean_object *(uint64_t)"),
+     FACE, "does not stand alone"),
+    ("a core with a constant",
+     plant_core(DOC + "def table : UInt64 := (List.range 9).foldl (fun a b => a * 3 + b.toUInt64) 1\n" +
+                EXPORT + "def planted (x : UInt64) : UInt64 := x + table\n"),
+     FACE, "writable data"),
+    ("a call of another type",
+     replace(FACE_CALLS, '"uint64_t(uint64_t)"', '"uint64_t(uint32_t)"'), FACE, "lean_boot_tree_size is not"),
+    ("an answer that is not the specification's",
+     replace("rust/lean-boot-test/TreeVectors.lean", ".timer => 7", ".timer => 8"), REPLAY, "one differs"),
+    ("a crate from outside", plant_crate("lean-boot", "../planted", "planted"),
+     DEPENDENCIES, "crate planted comes from outside"),
+    ("the test program's reader in the firmware", plant_crate("lean-boot", "lean-boot-test", "lean-boot-test"),
+     DEPENDENCIES, "crate lean-boot may not use lean-boot-test"),
+    ("a Lean package", replace("lake-manifest.json", '"packages": []', '"packages": [{"name": "planted"}]'),
+     DEPENDENCIES, "Lean package planted"),
+    ("unsafe where it may not be",
+     append("rust/lean-boot/src/tables.rs", "/// Planted.\n/// # Safety\n/// None.\npub unsafe fn planted() {}\n"),
+     UNSAFE, "lean-boot/src/tables.rs: `unsafe` is not allowed here"),
+    ("a listed file with no unsafe",
+     replace("scripts/check_unsafe.py", "ALLOWED = {", 'ALLOWED = {"lean-boot/src/plan.rs",'),
+     UNSAFE, "the compiler sees no `unsafe`"),
+    ("a firmware that allocates",
+     lambda tree: (append(START, ALLOCATOR)(tree),
+                   replace(START, "    let image = image();",
+                           "    let image = image();\n    core::hint::black_box(planted(asked));")(tree)),
+     IMAGE, "the firmware allocates"),
+    ("another image header", replace(START, '".quad 0xa"', '".quad 0x8"'), IMAGE, "image header"),
+    ("constants that can be written",
+     replace("rust/lean-boot/src/tables.rs", "normal | READ_ONLY | NOT_EXECUTED", "normal | NOT_EXECUTED"),
+     TABLES, "nothing_is_written_and_executed --- FAILED"),
 ]
 
 
@@ -73,7 +165,7 @@ def run(case):
     _, change, gate, expected = case
     with tempfile.TemporaryDirectory() as directory:
         tree = pathlib.Path(directory) / "tree"
-        shutil.copytree(ROOT, tree, ignore=shutil.ignore_patterns(".git"))
+        shutil.copytree(ROOT, tree, ignore=shutil.ignore_patterns(".git", "target"))
         subprocess.run(["git", "init", "-q"], cwd=tree, check=True)
         change(tree)
         done = subprocess.run(gate, cwd=tree, capture_output=True, text=True)
@@ -85,7 +177,7 @@ def run(case):
 
 def main():
     failed = 0
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         for case, missed in zip(CASES, pool.map(run, CASES)):
             failed += missed is not None
             print(f"MISSED  {case[0]}: {missed}" if missed else f"ok      {case[0]}")
