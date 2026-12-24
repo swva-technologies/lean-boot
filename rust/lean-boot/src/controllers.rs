@@ -101,14 +101,17 @@ fn connect_below(
         let entries = s.handles.entries();
         let all = entries.filter(|e| e.protocol == protocol(DRIVER_BINDING));
         let mut others = Handles::of(all.map(|e| e.handle));
-        let count = others.count;
-        let others = others.handles.get_mut(..count).unwrap_or_default();
-        others.sort_unstable_by_key(|&d| {
-            let version = binding(s, d).map(|(_, b)| b.version);
-            (core::cmp::Reverse(version), d)
-        });
-        for driver in others {
-            drivers.add(*driver);
+        // The one with the highest version comes next, and of two the one with the lower handle.
+        loop {
+            let left = others.handles.iter_mut().filter(|d| **d != 0);
+            let rank = |d: &&mut Handle| {
+                let version = binding(s, **d).map(|(_, b)| b.version);
+                (version, core::cmp::Reverse(**d))
+            };
+            let Some(next) = left.max_by_key(rank) else {
+                break;
+            };
+            drivers.add(core::mem::take(next));
         }
         Ok(drivers)
     })?;

@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Threat model
 
-Startup, the device tree reader and the memory map are built, and the promises of the last two
+Startup, the device tree reader, the memory map, the handle table, the program loader, events and
+the boot services table are built. The promises of the reader, the map, the handles and the loader
 are proved. The rest
 is not built yet: there, "proved" means that a statement in
 [`Promises.lean`](../lean/LeanBoot/Promises.lean) will cover it once its step is done.
@@ -76,20 +77,30 @@ handled correctly. A program's own use of a device is its own concern.
   Review and real disks are the evidence.
 - **All Rust and assembly in the firmware.** It calls the cores in the right order with
   the right buffers, carries out exactly what they answer, and sets up page tables and
-  exceptions. It decides nothing on outside data. Tests and review cover it, not proofs.
+  exceptions. Tests and review cover it, not proofs. In four places it also decides something on
+  data from outside:
+  - `plan.rs` and `tables.rs` choose what to map, and how, from the ranges that the proved reader
+    found in the device tree. A proved core for this is proposed to the maintainer.
+  - `pointers.rs` decides whether a program's pointer can be used.
+  - `events.rs` and `opens.rs` keep the events, and who uses which protocol.
+  - `protocols.rs` compares device paths, whose nodes it walks with a limit of 4,096 bytes.
 
-`unsafe` is in five files of the firmware, which `scripts/check_unsafe.py` lists: startup,
-page tables, device registers, and the faces of the device tree reader and the memory map. QEMU does not model
-caches, so the cache maintenance at startup is held by review alone.
+`unsafe` is in eleven files of the firmware, which `scripts/check_unsafe.py` lists: startup, page
+tables, device registers, the processor's own registers, calls into programs, pointers from
+programs, the one shared state, and the faces of the four cores. QEMU does not model
+caches, so the cache maintenance at startup and after loading a program is held by review alone.
 
 The hand-back to Odo in step 8 lists each Rust module that handles raw pointers.
 
 ## Pointers from a program
 
 A program passes addresses, and UEFI lets many of them be anything. What the firmware
-checks: required pointers are not null and are aligned; a handle is open; an event or a
+checks: all of the range is mapped as memory, can be written if the call writes, and is not the
+firmware's own data; the address of a function is code; a handle is open; an event or a
 protocol registration is one it gave out; a buffer size is large enough. What it cannot
 check: that an address the program passes is the program's own memory, that an interface it
-installs works, that a notification function returns, or that a device path it builds in
-memory ends. Device paths are read with a length limit. Step 4 lists the remaining cases
-call by call in [`SERVICES.md`](SERVICES.md).
+installs works, or that a function returns. A device path is read with a length limit.
+[`SERVICES.md`](SERVICES.md) lists the checks call by call.
+
+Programs run on the firmware's stack, as UEFI has it, so the stack is the one part of the
+firmware's memory that their pointers may name.

@@ -5,8 +5,8 @@ Every UEFI service, and every protocol EBBR names or a boot loader is likely to 
 The first release follows UEFI 2.11, reduced to EBBR 2.4.0 (11 March 2026, the latest
 release when this was written on 24 December 2026).
 
-- **Yes**: implemented. The number is the plan's step. The memory services
-  of step 3 are built, but no program can call them before step 4 starts one.
+- **Yes**: implemented. The number is the plan's step. Those of steps 1 to 4
+  are built.
 - **Unsupported**: the function exists and returns `EFI_UNSUPPORTED`, or the other error
   named.
 - **Absent**: the protocol is not installed, so a search for it finds nothing.
@@ -17,23 +17,23 @@ UEFI requires every function pointer to be valid, so none is absent.
 
 | Service | State | Notes |
 |---|---|---|
-| `RaiseTPL`, `RestoreTPL` | Yes, 4 | |
+| `RaiseTPL`, `RestoreTPL` | Yes, 4 | raising to a lower level, or restoring to a higher one, changes nothing |
 | `AllocatePages`, `FreePages` | Yes, 3 | runtime, reserved and NVS types are rounded to 64 KiB and freed only as a whole; page 0 is never given out. Types 7, 8 and 11 to `0x6fffffff` are refused |
 | `GetMemoryMap` | Yes, 3 | descriptors of 40 bytes, version 1. A buffer that is too small is left alone |
-| `AllocatePool`, `FreePool` | Yes, 3 | each block has pages of its own (D19) |
-| `CreateEvent`, `CreateEventEx`, `CloseEvent` | Yes, 4 | a fixed number of events |
-| `SetTimer`, `SignalEvent`, `CheckEvent` | Yes, 4 | |
-| `WaitForEvent` | Yes, 4 | sleeps with `WFI` |
-| `InstallProtocolInterface`, `ReinstallProtocolInterface`, `UninstallProtocolInterface` | Yes, 4 | |
-| `InstallMultipleProtocolInterfaces`, `UninstallMultipleProtocolInterfaces` | Yes, 4 | variadic in C, so entered through a few lines of assembly |
-| `HandleProtocol`, `OpenProtocol`, `CloseProtocol`, `OpenProtocolInformation` | Yes, 4 | |
-| `ProtocolsPerHandle`, `LocateHandle`, `LocateHandleBuffer`, `LocateProtocol`, `LocateDevicePath`, `RegisterProtocolNotify` | Yes, 4 | |
-| `ConnectController`, `DisconnectController` | Yes, 4 | works for drivers a program installed; EBBR drops the override protocols |
-| `InstallConfigurationTable` | Yes, 4 | |
-| `LoadImage`, `StartImage`, `Exit`, `UnloadImage` | Yes, 4 | from memory; from a device path in 6, through the file system or `EFI_LOAD_FILE_PROTOCOL` |
-| `ExitBootServices` | Yes, 3 | see below |
+| `AllocatePool`, `FreePool` | Yes, 3 | each block has pages of its own (D19). Of these and of pages, only types 1 and 3, code, can be executed (D8) |
+| `CreateEvent`, `CreateEventEx`, `CloseEvent` | Yes, 4 | at most 128 events. A function runs at `TPL_CALLBACK` or `TPL_NOTIFY`; any other level is refused (D26) |
+| `SetTimer`, `SignalEvent`, `CheckEvent` | Yes, 4 | a period of 0 is 10 ms |
+| `WaitForEvent` | Yes, 4 | sleeps with `WFI`. A function of the type `EVT_NOTIFY_WAIT` is called 100 times a second (D25) |
+| `InstallProtocolInterface`, `ReinstallProtocolInterface`, `UninstallProtocolInterface` | Yes, 4 | at most 512 protocols on all handles together |
+| `InstallMultipleProtocolInterfaces`, `UninstallMultipleProtocolInterfaces` | Yes, 4 | variadic in C, so entered through a few lines of assembly. At most 32 protocols in one call |
+| `HandleProtocol`, `OpenProtocol`, `CloseProtocol`, `OpenProtocolInformation` | Yes, 4 | at most 256 uses are kept |
+| `ProtocolsPerHandle`, `LocateHandle`, `LocateHandleBuffer`, `LocateProtocol`, `LocateDevicePath`, `RegisterProtocolNotify` | Yes, 4 | at most 32 registrations. A device path is at most 4,096 bytes |
+| `ConnectController`, `DisconnectController` | Yes, 4 | works for drivers a program installed; EBBR drops the override protocols, so the order is the caller's list and then the drivers' versions. At most 32 drivers, and children 8 levels deep |
+| `InstallConfigurationTable` | Yes, 4 | at most 32 tables |
+| `LoadImage`, `StartImage`, `Exit`, `UnloadImage` | Yes, 4 | at most 16 programs at a time. From memory; without bytes, `EFI_NOT_FOUND` until 6, then from a device path, through the file system or `EFI_LOAD_FILE_PROTOCOL` |
+| `ExitBootServices` | Yes, 4 | see below |
 | `Stall`, `SetWatchdogTimer` | Yes, 4 | the watchdog resets the guest; the boot manager sets it to 5 minutes |
-| `CalculateCrc32`, `CopyMem`, `SetMem` | Yes, 4 | |
+| `CalculateCrc32`, `CopyMem`, `SetMem` | Yes, 4 | the last two have no status, so with a bad range they do nothing and say so on the debug console |
 | `GetNextMonotonicCount` | Returns `EFI_DEVICE_ERROR` | it needs storage that survives a restart; EBBR names this error and forbids `EFI_UNSUPPORTED` |
 
 **`ExitBootServices`.** The map key is checked first. A stale key returns
@@ -41,7 +41,9 @@ UEFI requires every function pointer to be valid, so none is absent.
 current key, the `BEFORE_EXIT_BOOT_SERVICES` group is notified, and the key is checked again,
 because those functions may still allocate. If it went stale, the call fails there; what
 the notification functions did stays done. Then the timer stops, `EXIT_BOOT_SERVICES` is
-notified, the devices are reset and boot services end.
+notified, the devices are reset and boot services end. After that every service returns
+`EFI_UNSUPPORTED`, and the system table names neither the boot services nor a console. If the
+program returns or calls `Exit` then, the firmware says so and powers the guest off.
 
 **When memory runs out.** The map has room for 1,024 entries. A call that would need one more
 returns `EFI_OUT_OF_RESOURCES` and changes nothing. That can be `FreePages`. Pages of one type
@@ -50,6 +52,9 @@ gave out can split the entry. `FreePool` never needs room.
 
 ## Runtime services
 
+Until step 7 all of these exist and return `EFI_UNSUPPORTED`, but for `ResetSystem`, which works
+before the operating system sets its own addresses.
+
 | Service | Before `ExitBootServices` | After | Notes |
 |---|---|---|---|
 | `GetTime`, `SetTime` | Yes, 7, if there is a clock; else unsupported | Unsupported | afterwards the clock is the operating system's, by EBBR |
@@ -57,7 +62,7 @@ gave out can split the entry. `FreePool` never needs room.
 | `SetVirtualAddressMap`, `ConvertPointer` | Unsupported | Yes, 7 | defined only for run time |
 | `GetVariable`, `GetNextVariableName`, `QueryVariableInfo` | Yes, 7 | Yes, 7 | afterwards only variables marked for run time |
 | `SetVariable` | Yes, 7 | Unsupported | lost at power-off and at restart; see gap G9 of the [contract](PLATFORM_CONTRACT.md) |
-| `ResetSystem` | Yes, 7 | Yes, 7 | PSCI; every reset is a cold one |
+| `ResetSystem` | Yes, 4 | Yes, 7 | PSCI; every reset is a cold one |
 | `GetNextHighMonotonicCount` | Unsupported | Unsupported | goes with the counter above |
 | `UpdateCapsule`, `QueryCapsuleCapabilities` | Unsupported | Unsupported | Odo replaces the firmware's image file, which EBBR calls an out-of-band update |
 
@@ -114,4 +119,56 @@ work as UEFI says; `BootNext` is deleted before its option starts. `OsIndication
 
 What real files look like, read on 24 December 2026: in Ubuntu 24.04's shim 15.8, its GRUB
 2.12 and its 7.0.0-56 kernel for arm64, all sections are 4 KiB-aligned and none is both
-writable and executable. Debian's and Fedora's have not been read yet.
+writable and executable. Debian's and Fedora's have not been read yet. The proved
+loader accepts Ubuntu's shim 15.8, its GRUB 2.12, the four other programs beside them, and
+the 6.8.0-31 kernel.
+
+## What is checked of a program's pointers
+
+Every service checks each pointer it uses, before it changes anything. A pointer that fails
+gives `EFI_INVALID_PARAMETER`, unless the table says otherwise. The checks have names:
+
+- **Read**: the whole range is mapped as memory that can be read, it does not start at 0, and it
+  is not the firmware's own data. A pointer need not be aligned.
+- **Write**: the same, and the memory can be written. So the constants and the code of a program
+  are refused.
+- **Code**: a multiple of 4, in memory that can be executed.
+- **Open**: a handle that the firmware gave out and that still has a protocol.
+- **Known**: an event, or a key for new handles, that the firmware gave out and that is not
+  closed.
+
+What no check here can see: that the memory is the program's own, that a function does what its
+type says, and that an interface is what its GUID says. The firmware keeps interfaces and contexts
+as numbers and never follows them, but for the four protocols the table names.
+
+| Call | Checked |
+|---|---|
+| `RaiseTPL`, `RestoreTPL`, `Stall`, `SetTimer` | no pointers. The event is known |
+| `AllocatePages` | the place of the address: read, for the modes that use it, and write |
+| `FreePages`, `FreePool` | the address is no pointer to follow. The memory map says whether it was given out |
+| `GetMemoryMap` | size: read and write. Descriptor size: write. Key and version: write, if not 0. Buffer: write for the size of the map, and only if it is large enough |
+| `AllocatePool` | the place: write |
+| `CreateEvent`, `CreateEventEx` | the place: write. The group: read. The function: code, for the two types that have one. The context is passed on as it is |
+| `WaitForEvent` | the list: read, one entry at a time. The index: write. Each event is known |
+| `SignalEvent`, `CloseEvent`, `CheckEvent` | the event is known |
+| `InstallProtocolInterface` | GUID: read. The handle's place: read and write. A handle that is not 0: open |
+| `ReinstallProtocolInterface`, `UninstallProtocolInterface` | GUID: read. The handle is open. The interface is compared with the one that is installed, or `EFI_NOT_FOUND` |
+| The two calls that take a list | each entry and each GUID: read, up to the zero. The handle as above. `EFI_DEVICE_PATH_PROTOCOL`: the path is read, to see that no other handle has it |
+| `HandleProtocol`, `OpenProtocol` | GUID: read. The place: write, but for a mere test. The handle, the agent and the controller: open, as each way to open asks |
+| `CloseProtocol`, `OpenProtocolInformation`, `ProtocolsPerHandle` | GUID: read. The handles: open. The places: write |
+| `LocateHandle` | size: read and write. GUID: read. Key: known. Buffer: write, if it is large enough |
+| `LocateHandleBuffer`, `LocateProtocol` | GUID: read. Key: known. The places: write |
+| `RegisterProtocolNotify` | GUID: read. The event is known. The place: write |
+| `LocateDevicePath` | GUID: read. The path's place: read and write. The path: each node read, within 4,096 bytes. The handle's place: write. Paths that are installed are read in the same way, and a bad one is passed over |
+| `ConnectController` | the list of drivers: read, at most 32. The path: as above. The controller: open. `EFI_DRIVER_BINDING_PROTOCOL`: read each time, and its three functions are code, or the driver is passed over |
+| `DisconnectController` | the three handles: open, if not 0. The binding protocol as above |
+| `InstallConfigurationTable` | GUID: read. The table is passed on as it is |
+| `LoadImage` | the image's place: write. The parent has `EFI_LOADED_IMAGE_PROTOCOL`. The file: read, all of it. The path: as above |
+| `StartImage` | the image is loaded and not started. The two places: write, if not 0 |
+| `Exit` | the image is the one that runs, or is not started. The data is handed to who started it, unread |
+| `UnloadImage` | the image is loaded. If it is started, `Unload` in its `EFI_LOADED_IMAGE_PROTOCOL` is read and is code, or `EFI_UNSUPPORTED` |
+| `ExitBootServices` | the image has `EFI_LOADED_IMAGE_PROTOCOL`. The key is the map's |
+| `CalculateCrc32` | data: read. The place: write |
+| `CopyMem`, `SetMem` | source: read. Destination: write. Otherwise nothing is done |
+| `SetWatchdogTimer`, `ResetSystem` | the text is not read |
+| `GetNextMonotonicCount` | the place: write |

@@ -76,6 +76,11 @@ pub(crate) fn handle() -> Handle {
     HANDLE.load(Relaxed)
 }
 
+/// The address of the console's registers, which are no memory.
+pub(crate) fn console() -> Address {
+    CONSOLE.load(Relaxed)
+}
+
 /// The system table.
 pub(crate) fn system() -> SystemTable {
     read(SYSTEM.load(Relaxed))

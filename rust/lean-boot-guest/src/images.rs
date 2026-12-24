@@ -6,7 +6,7 @@ use lean_boot_uefi::{Address, Handle, Status};
 
 use crate::child;
 use crate::guest::{ABORTED, NOWHERE, Options, at, call, conclude, handle, read, same, write};
-use crate::memory::{kind_of, pool};
+use crate::memory::{kind_of, map, pool};
 
 const DONE: Status = Status::SUCCESS;
 const BAD: Status = Status::INVALID_PARAMETER;
@@ -230,16 +230,5 @@ fn files(options: &Options) {
 
 /// How many pages are free.
 fn free() -> u64 {
-    let mut map = [0_u64; 1024];
-    let (mut size, mut step) = (8192_u64, 0_u64);
-    let (s, d) = (at(&raw mut size), at(&raw mut step));
-    same!(
-        call!(get_memory_map(s, at(map.as_mut_ptr()), 0, d, 0)),
-        DONE
-    );
-    let used = map.get(..(size / 8) as usize).unwrap_or_default();
-    used.chunks_exact(5)
-        .filter(|d| d[0] == 7)
-        .map(|d| d[3])
-        .sum()
+    map(|all| all.iter().filter(|d| d[0] == 7).map(|d| d[3]).sum()).0
 }

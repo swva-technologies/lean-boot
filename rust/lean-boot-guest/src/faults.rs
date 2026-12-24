@@ -4,7 +4,7 @@
 
 use lean_boot_uefi::Status;
 
-use crate::guest::{at, call, write};
+use crate::guest::{ABORTED, at, call, write};
 use crate::memory::{pool, run};
 
 pub(crate) fn cause(part: u64) -> Status {
@@ -38,6 +38,6 @@ pub(crate) fn cause(part: u64) -> Status {
         _ => {}
     }
     core::hint::black_box((data, CONSTANT));
-
-    Status::SUCCESS
+    // Nothing has stopped it, so no other part follows.
+    ABORTED
 }

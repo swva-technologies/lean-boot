@@ -3,10 +3,10 @@
 
 use core::arch::asm;
 
-use lean_boot_uefi::protocols::LOADED_IMAGE;
-use lean_boot_uefi::{Address, Status};
+use lean_boot_uefi::protocols::{LOADED_IMAGE, LoadedImage};
+use lean_boot_uefi::{Address, Handle, Status};
 
-use crate::guest::{NOWHERE, at, call, conclude, handle, read, same, write};
+use crate::guest::{NOWHERE, at, call, conclude, console, handle, read, same, write};
 
 const PAGE: u64 = 4096;
 const ANY: u32 = 0;
@@ -32,23 +32,29 @@ pub(crate) fn pool(kind: u32, size: u64) -> (Status, Address) {
     (status, place)
 }
 
-/// The kind of memory an address is, by the memory map, and the map's key.
-pub(crate) fn kind_of(address: Address) -> (Option<u32>, u64) {
-    let mut map = [0_u64; 1024];
-    let (mut size, mut key, mut step, mut version) = (8192_u64, 0_u64, 0_u64, 0_u32);
+/// Reads the memory map. Gives what is asked of its descriptors, and the map's key. Each is a
+/// kind, a start, a virtual address, a number of pages and the attributes.
+pub(crate) fn map<T>(ask: impl FnOnce(&[[u64; 5]]) -> T) -> (T, u64) {
+    let mut map = [[0_u64; 5]; 200];
+    let (mut size, mut key, mut step, mut version) = (8000_u64, 0_u64, 0_u64, 0_u32);
     let status = call!(get_memory_map(
         at(&raw mut size),
         at(map.as_mut_ptr()),
         at(&raw mut key),
         at(&raw mut step),
-        at(&raw mut version)
+        at(&raw mut version),
     ));
     same!((status, step, version), (Status::SUCCESS, 40, 1));
-    let used = map.get(..(size / 8) as usize).unwrap_or_default();
-    let found = used
-        .chunks_exact(5)
-        .find(|d| address.checked_sub(d[1]).is_some_and(|at| at / PAGE < d[3]));
-    (found.map(|d| d[0] as u32), key)
+    let used = map.get(..(size / 40) as usize).unwrap_or_default();
+    (ask(used), key)
+}
+
+/// The kind of memory an address is, and the map's key.
+pub(crate) fn kind_of(address: Address) -> (Option<u32>, u64) {
+    map(|all| {
+        let holds = |d: &&[u64; 5]| address.checked_sub(d[1]).is_some_and(|a| a / PAGE < d[3]);
+        all.iter().find(holds).map(|d| d[0] as u32)
+    })
 }
 
 pub(crate) fn test() -> Status {
@@ -138,7 +144,7 @@ fn wrong() {
     same!(pages(THERE, DATA, 1, 0x8_0000_1000).0, Status::NOT_FOUND);
     // Places that cannot take the answer. Nothing is allocated.
     let key = kind_of(0).1;
-    for place in [0, NOWHERE, at(&LOADED_IMAGE), u64::MAX, 0x900_0000] {
+    for place in [0, NOWHERE, at(&LOADED_IMAGE), u64::MAX, console()] {
         same!(call!(allocate_pages(ANY, DATA, 1, place)), bad);
         same!(call!(allocate_pool(DATA, 1, place)), bad);
     }
@@ -158,7 +164,28 @@ fn wrong() {
         )),
         bad
     );
-    let _ = handle();
+    // The firmware's image is that of this program's parent. Its code, its constants and its
+    // stack can be read. Its own data, page tables among it, can be neither read nor written.
+    let firmware = image(image(handle()).parent);
+    let mut sum = 0_u32;
+    let mut read = |page| call!(calculate_crc32(page, 8, at(&raw mut sum)));
+    same!(read(firmware.base), Status::SUCCESS);
+    let mut refused = 0_u64;
+    for page in (firmware.base..firmware.base + firmware.size).step_by(PAGE as usize) {
+        if read(page) == bad && call!(allocate_pool(DATA, 1, page)) == bad {
+            refused += 1;
+        }
+    }
+    // The page tables alone take 128 pages.
+    same!(refused > 128, true);
+}
+
+/// The `EFI_LOADED_IMAGE_PROTOCOL` of an image.
+fn image(of: Handle) -> LoadedImage {
+    let mut own = 0;
+    let found = call!(handle_protocol(of, at(&LOADED_IMAGE), at(&raw mut own)));
+    same!(found, Status::SUCCESS);
+    read(own)
 }
 
 /// Memory that is asked for as code can be written and then run (decision D8).

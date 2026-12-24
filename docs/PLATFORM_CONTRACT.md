@@ -82,7 +82,7 @@ device tree, as Linux expects.
   access.
 - GICv2: every interrupt in group 0, enabled by `GICD_CTLR` and `GICC_CTLR` bit 0. The
   firmware enables only the interrupts it uses, and disables them again in
-  `ExitBootServices`.
+  `ExitBootServices`. Without a GICv2 and the virtual timer's own interrupt, the start stops.
 - `WFI` wakes on an enabled pending interrupt even while the processor masks it.
 - PSCI calls used: `PSCI_VERSION`, `SYSTEM_OFF`, `SYSTEM_RESET`. A warm reset is a cold one.
 - Identification registers are read once, at start. Cache maintenance is by address, never
@@ -113,8 +113,8 @@ Disks are raw, with 512-byte or 4,096-byte blocks.
 ## 6. Smallest RAM
 
 The final number comes from step 8. It is `image_size`, the device tree's copy, the pool
-and what the boot loader takes. The first part is measured: version 0.3.0 takes 424 KiB and a
-device tree at most 2 MiB, so startup alone fits in 4 MiB. The guest
+and what the boot loader takes. The first part is measured: version 0.4.0 takes 1,036 KiB and a
+device tree at most 2 MiB twice, with its copy, so startup alone fits in 6 MiB. The guest
 also needs what its operating system needs, which is much more.
 
 ## 7. What the firmware promises Odo
