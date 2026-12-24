@@ -26,7 +26,7 @@ SECTIONS
     guard_start = .;
     . += 0x1000;
     guard_end = .;
-    . += 0x10000;
+    . += 0x40000;
     stack_end = .;
   }
   image_end = .;

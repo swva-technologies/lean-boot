@@ -191,10 +191,10 @@ impl Events {
         self.place(event)?.as_mut().ok_or(Status::INVALID_PARAMETER)
     }
 
-    /// Whether this is an event whose function is called when it is signaled.
+    /// Whether this is an event.
     #[must_use]
-    pub fn notifies(&mut self, event: u64) -> bool {
-        self.get(event).is_ok_and(|e| e.is(EVENT_NOTIFY_SIGNAL))
+    pub fn exists(&mut self, event: u64) -> bool {
+        self.get(event).is_ok()
     }
 
     /// `CloseEvent`. Its function is not called any more, even if it was about to be.
@@ -274,6 +274,12 @@ impl Events {
             self.turns = turn.saturating_add(1);
         }
         Ok(Checked::Waiting)
+    }
+
+    /// Whether an event is signaled. It is not after.
+    pub fn collect(&mut self, event: u64) -> bool {
+        self.get(event)
+            .is_ok_and(|e| core::mem::take(&mut e.signaled))
     }
 
     /// Whether an event is signaled only by a function that has to be called again and again.

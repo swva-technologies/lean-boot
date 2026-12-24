@@ -295,19 +295,28 @@ impl Watches {
         Ok(events.into_iter().flatten())
     }
 
-    /// The next handle that is new to a watch and still passes a test. It is not new after.
+    /// The next handle that is new to a watch and still passes a test. It is not new after,
+    /// unless it is only looked at.
     ///
     /// # Errors
     ///
     /// UEFI's status: there is no such watch, or nothing new.
-    pub fn next(&mut self, key: u64, still: impl Fn(Target) -> bool) -> Result<u64, Status> {
+    pub fn next(
+        &mut self,
+        key: u64,
+        look: bool,
+        still: impl Fn(Target) -> bool,
+    ) -> Result<u64, Status> {
         let protocol = self.keyed().find(|w| w.0 == key).map(|w| w.1);
         let protocol = protocol.ok_or(Status::NOT_FOUND)?;
         loop {
             let first = self.news.iter().flatten().find(|n| n.0 == key);
             let news @ (_, handle) = *first.ok_or(Status::NOT_FOUND)?;
-            Self::remove(&mut self.news, |n| *n == news);
-            if still(Target { handle, protocol }) {
+            let good = still(Target { handle, protocol });
+            if !(good && look) {
+                Self::remove(&mut self.news, |n| *n == news);
+            }
+            if good {
                 return Ok(handle);
             }
         }
@@ -385,10 +394,11 @@ mod tests {
             let events: Vec<_> = w.note(Target { handle, ..TARGET }).unwrap().collect();
             assert_eq!(events, [100]);
         }
-        assert_eq!(w.next(key, |_| true), Ok(3));
-        assert_eq!(w.next(key, |t| t.handle != 1), Ok(4));
+        assert_eq!(w.next(key, true, |_| true), Ok(3));
+        assert_eq!(w.next(key, false, |_| true), Ok(3));
+        assert_eq!(w.next(key, false, |t| t.handle != 1), Ok(4));
         for key in [key, other, 0, 99] {
-            assert_eq!(w.next(key, |_| true), Err(Status::NOT_FOUND));
+            assert_eq!(w.next(key, false, |_| true), Err(Status::NOT_FOUND));
         }
         w.end(100);
         assert_eq!(w.note(TARGET).unwrap().count(), 0);

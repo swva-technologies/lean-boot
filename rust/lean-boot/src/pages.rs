@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
-//! Turns the page tables on.
+//! Turns the page tables on, and changes them while they are.
 
 #![allow(unsafe_code)]
 
 use core::arch::asm;
 
 use lean_boot::plan::Image;
-use lean_boot::tables::{MEMORY_TYPES, Tables};
+use lean_boot::tables::{Live, MEMORY_TYPES, Tables};
 
 /// `TCR_EL1`: 39-bit addresses in 4 KiB granules from `TTBR0_EL1`, whose tables are read
 /// through the caches and shared, and nothing from `TTBR1_EL1`.
@@ -24,7 +24,7 @@ const CONTROL: u64 = 0x30d0_0800 | 1 | 1 << 2 | 1 << 3 | 1 << 12;
 /// # Safety
 ///
 /// The MMU is off. The tables map the running code, the stack and everything that is
-/// borrowed to themselves, with the access each needs, and they stay as they are.
+/// borrowed to themselves, with the access each needs. Later changes leave those as they are.
 pub(crate) unsafe fn turn_on(tables: &Tables<'_>, image: &Image) {
     let size: u64;
     // SAFETY: reads a register that says what the processor can do.
@@ -71,6 +71,49 @@ pub(crate) unsafe fn turn_on(tables: &Tables<'_>, image: &Image) {
     }
 }
 
+/// How entries change while the tables are on.
+///
+/// No entry that is replaced may cover the firmware itself together with other memory, or it
+/// would lose its own code for a moment. Startup divides the entries at the ends of the image.
+pub(crate) const LIVE: Live = Live { replace, flush };
+
+/// Puts a new entry in the place of one the processor may hold: the old one goes first, and
+/// the new one is written only when nobody holds the old one any more.
+fn replace(entry: &mut u64, new: u64) {
+    // SAFETY: only the entry is written. Nothing is accessed through it until the new one is
+    // there, because there is one processor and it stays in here with interrupts masked.
+    unsafe {
+        asm!(
+            "dsb ishst",
+            "str xzr, [{entry}]",
+            "dsb ishst",
+            "tlbi vmalle1",
+            "dsb nsh",
+            "isb",
+            "str {new}, [{entry}]",
+            "dsb ishst",
+            "isb",
+            entry = in(reg) core::ptr::from_mut(entry),
+            new = in(reg) new,
+            options(nostack, preserves_flags),
+        );
+    }
+}
+
+/// Makes the processor drop all it holds of the tables.
+fn flush() {
+    // SAFETY: what is dropped is read again from the tables.
+    unsafe {
+        asm!(
+            "dsb ishst",
+            "tlbi vmalle1",
+            "dsb nsh",
+            "isb",
+            options(nostack, preserves_flags)
+        );
+    }
+}
+
 /// What the processor finds for an address in the tables that are on.
 #[cfg(feature = "planted-faults")]
 pub(crate) mod check {
@@ -102,7 +145,8 @@ pub(crate) mod check {
         while page < LIMIT {
             let access = tables.access(page);
             let read = access.is_some().then_some(page);
-            let write = matches!(access, Some(Access::Data | Access::Device)).then_some(page);
+            let write = matches!(access, Some(Access::Data | Access::Device | Access::Open))
+                .then_some(page);
             if ask(page, false) != read || ask(page, true) != write {
                 return None;
             }

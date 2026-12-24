@@ -5,6 +5,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod crc32;
 pub mod events;
 pub mod fault;
 pub mod memory;

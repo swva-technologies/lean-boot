@@ -34,6 +34,8 @@ pub enum Problem {
     TreeOutsideRam,
     /// The registers of a device are inside RAM.
     DeviceInRam,
+    /// There is no GICv2, or no timer that uses it.
+    NoInterrupts,
     /// A range cannot be mapped.
     Map(Refusal),
     /// The memory map is refused.
@@ -49,6 +51,7 @@ impl fmt::Display for Problem {
             Self::ImageOutsideRam => "the firmware is not all in usable RAM",
             Self::TreeOutsideRam => "the device tree is not all in usable RAM",
             Self::DeviceInRam => "the registers of a device are inside RAM",
+            Self::NoInterrupts => "there is no usable GICv2, or no timer",
             Self::Map(Refusal::Range) => "an address needs more than 39 bits",
             Self::Map(Refusal::Full) => "the memory is in too many pieces to map",
             Self::Memory(lean_boot_memory::Refusal::OutOfResources) => {
@@ -104,6 +107,52 @@ pub fn console(findings: &Findings<'_>, image: &Image) -> Option<Range<u64>> {
             .any(|memory| overlap(&pages, &range(&memory)));
     let holds = registers.end.saturating_sub(registers.start) >= CONSOLE_EXTENT;
     (clear && holds && registers.start.is_multiple_of(4)).then_some(registers)
+}
+
+/// The bytes of a GICv2 distributor's registers up to the end of the last one the firmware
+/// uses.
+pub const DISTRIBUTOR_EXTENT: u64 = 0x420;
+/// The same, of its interface to a processor.
+pub const INTERFACE_EXTENT: u64 = 0x14;
+
+/// The interrupt controller, and the number of the timer's interrupt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Interrupts {
+    /// The registers of the distributor.
+    pub distributor: Range<u64>,
+    /// The registers of its interface to a processor.
+    pub interface: Range<u64>,
+    /// The interrupt of the virtual timer.
+    pub timer: u32,
+}
+
+/// The first interrupt controller and timer of the tree. The interrupt is one that each
+/// processor has of its own, as a timer's is.
+///
+/// # Errors
+///
+/// One of them is missing, or has too few registers. [`map_device`] looks at where they are.
+pub fn interrupts(findings: &Findings<'_>) -> Result<Interrupts, Problem> {
+    let registers = |kind, extent| {
+        let registers = range(&findings.of(kind).next()?);
+        let holds = registers.end.saturating_sub(registers.start) >= extent;
+        (holds && registers.start.is_multiple_of(PAGE)).then_some(registers)
+    };
+    let timer = findings.of(Kind::Timer).next();
+    let timer = timer.and_then(|t| u32::try_from(t.interrupt).ok());
+    let found = (
+        registers(Kind::Distributor, DISTRIBUTOR_EXTENT),
+        registers(Kind::CpuInterface, INTERFACE_EXTENT),
+        timer.filter(|timer| (16..32).contains(timer)),
+    );
+    let (Some(distributor), Some(interface), Some(timer)) = found else {
+        return Err(Problem::NoInterrupts);
+    };
+    Ok(Interrupts {
+        distributor,
+        interface,
+        timer,
+    })
 }
 
 /// Maps RAM and the firmware. RAM is data, but for ranges that nobody may map; a page that
