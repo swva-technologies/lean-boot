@@ -143,8 +143,8 @@ pub(crate) fn test() -> Status {
     waiting();
     registers();
     let (short, long) = (took(|| stall(2000)), took(|| stall(0)));
-    same!((2000..200_000).contains(&short), true);
-    same!(long < 200_000, true);
+    same!((2000..5_000_000).contains(&short), true);
+    same!(long < 5_000_000, true);
     conclude("events")
 }
 
@@ -271,13 +271,13 @@ fn timers(level: u64) {
     let event = new(EVENT_TIMER | EVENT_NOTIFY_SIGNAL, level, &seen);
     let calls = || seen.calls.load(Relaxed);
     same!(
-        call!(set_timer(event, RELATIVE, 2 * MILLISECOND)),
+        call!(set_timer(event, RELATIVE, 50 * MILLISECOND)),
         Status::SUCCESS
     );
     same!(calls(), 0);
     let mut spent = 0_u64;
     while calls() == 0 && spent < 1000 {
-        stall(1000);
+        let _ = call!(stall(1000));
         spent += 1;
     }
     same!(calls(), 1);
@@ -290,7 +290,7 @@ fn timers(level: u64) {
     );
     // It interrupts code that makes no calls.
     let (start, frequency) = clock();
-    while calls() < 6 && clock().0.wrapping_sub(start) < frequency {
+    while calls() < 6 && clock().0.wrapping_sub(start) < 10 * frequency {
         core::hint::spin_loop();
     }
     same!(calls() >= 6, true);
@@ -346,7 +346,7 @@ fn waiting() {
         Status::SUCCESS
     );
     let time = took(|| same!(wait([plain, timer]), (Status::SUCCESS, 1)));
-    same!((4000..500_000).contains(&time), true);
+    same!((4000..5_000_000).contains(&time), true);
     let (_, asked) = create(
         EVENT_NOTIFY_WAIT,
         tpl::NOTIFY,

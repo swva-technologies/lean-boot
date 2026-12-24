@@ -12,10 +12,14 @@ import os
 import re
 import sys
 
-from rust_tools import RUST, TARGET, run
+from rust_tools import PROGRAM_TARGET, RUST, TARGET, run
 
 ALLOWED = {
     # The faces of the cores, with the declarations their build scripts write.
+    "lean-boot-handles/src/lib.rs",
+    "lean-boot-handles: calls.rs",
+    "lean-boot-loader/src/lib.rs",
+    "lean-boot-loader: calls.rs",
     "lean-boot-memory/src/lib.rs",
     "lean-boot-memory: calls.rs",
     "lean-boot-tree/src/lib.rs",
@@ -24,15 +28,23 @@ ALLOWED = {
     "lean-boot/src/start.rs",
     "lean-boot/src/pages.rs",
     "lean-boot/src/registers.rs",
-    # The test program, which is never part of the firmware.
+    "lean-boot/src/processor.rs",
+    # Its calls into programs, the pointers they give it, and its one shared state.
+    "lean-boot/src/calls.rs",
+    "lean-boot/src/pointers.rs",
+    "lean-boot/src/state.rs",
+    # The test programs, which are never part of the firmware.
     "lean-boot-test/src/bare_metal.rs",
+    *(f"lean-boot-guest/src/{name}.rs" for name in (
+        "child", "drivers", "events", "faults", "guest", "handles", "images", "leave", "memory",
+        "tables")),
 }
 
 
-def reported(arguments):
+def reported(*arguments):
     """The files in which the compiler sees `unsafe`."""
     flags = {**os.environ, "RUSTFLAGS": "--force-warn unsafe_code"}
-    said = run(["cargo", "check", "--locked", "--workspace", "--message-format", "json",
+    said = run(["cargo", "check", "--locked", "--message-format", "json",
                 "--target-dir", "target/unsafe", *arguments], env=flags)
     for line in said.splitlines():
         message = json.loads(line).get("message")
@@ -52,8 +64,10 @@ def reported(arguments):
 
 
 def main():
-    seen = set(reported(["--all-targets"]))
-    seen |= set(reported(["--target", TARGET, "--features", "lean-boot/planted-faults"]))
+    seen = set(reported("--workspace", "--all-targets"))
+    seen |= set(reported("--workspace", "--exclude", "lean-boot-guest", "--target", TARGET,
+                         "--features", "lean-boot/planted-faults"))
+    seen |= set(reported("-p", "lean-boot-guest", "--target", PROGRAM_TARGET))
     for name in sorted(seen - ALLOWED):
         print(f"{name}: `unsafe` is not allowed here", file=sys.stderr)
     for name in sorted(ALLOWED - seen):
