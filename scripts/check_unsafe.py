@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Holds `unsafe` to a list of files, by what the compiler reports.
+"""Holds `unsafe` to a list of files, and each to a number of uses, by what the compiler
+reports. More uses, or fewer, change the list in the same pull request, so that review sees it.
 
 The compiler's `unsafe_code` lint is made to speak even where a file allows it. It covers
 blocks, functions, implementations, inline assembly at the top level, and attributes that
 name or place a symbol.
 """
 
+import collections
 import json
 import os
 import re
@@ -14,30 +16,31 @@ import sys
 
 from rust_tools import PROGRAM_TARGET, RUST, TARGET, run
 
+# Each file, and how many uses of `unsafe` the compiler sees in it.
 ALLOWED = {
     # The faces of the cores, with the declarations their build scripts write.
-    "lean-boot-handles/src/lib.rs",
-    "lean-boot-handles: calls.rs",
-    "lean-boot-loader/src/lib.rs",
-    "lean-boot-loader: calls.rs",
-    "lean-boot-memory/src/lib.rs",
-    "lean-boot-memory: calls.rs",
-    "lean-boot-tree/src/lib.rs",
-    "lean-boot-tree: calls.rs",
+    "lean-boot-handles/src/lib.rs": 6,
+    "lean-boot-handles: calls.rs": 1,
+    "lean-boot-loader/src/lib.rs": 2,
+    "lean-boot-loader: calls.rs": 1,
+    "lean-boot-memory/src/lib.rs": 9,
+    "lean-boot-memory: calls.rs": 1,
+    "lean-boot-tree/src/lib.rs": 2,
+    "lean-boot-tree: calls.rs": 1,
     # The firmware: startup, page tables, device registers.
-    "lean-boot/src/start.rs",
-    "lean-boot/src/pages.rs",
-    "lean-boot/src/registers.rs",
-    "lean-boot/src/processor.rs",
+    "lean-boot/src/start.rs": 14,
+    "lean-boot/src/pages.rs": 6,
+    "lean-boot/src/registers.rs": 10,
+    "lean-boot/src/processor.rs": 8,
     # Its calls into programs, the pointers they give it, and its one shared state.
-    "lean-boot/src/calls.rs",
-    "lean-boot/src/pointers.rs",
-    "lean-boot/src/state.rs",
+    "lean-boot/src/calls.rs": 13,
+    "lean-boot/src/pointers.rs": 15,
+    "lean-boot/src/state.rs": 1,
     # The test programs, which are never part of the firmware.
-    "lean-boot-test/src/bare_metal.rs",
-    *(f"lean-boot-guest/src/{name}.rs" for name in (
+    "lean-boot-test/src/bare_metal.rs": None,
+    **{f"lean-boot-guest/src/{name}.rs": None for name in (
         "child", "drivers", "events", "faults", "guest", "handles", "images", "leave", "memory",
-        "tables")),
+        "tables")},
 }
 
 
@@ -52,15 +55,18 @@ def reported(*arguments):
         if not code or code["code"] != "unsafe_code":
             continue
         for span in message["spans"]:
+            place = span["byte_start"], span["byte_end"]
             # Code that a macro wrote counts where the macro is used.
             while span["expansion"]:
                 span = span["expansion"]["span"]
+                place = span["byte_start"], span["byte_end"]
             path = (RUST / span["file_name"]).resolve()
             built = re.search(r"/build/([a-z-]+)-[0-9a-f]+/out/(.+)$", str(path))
             if built:
-                yield f"{built[1]}: {built[2]}"
+                yield f"{built[1]}: {built[2]}", place
             else:
-                yield str(path.relative_to(RUST)) if path.is_relative_to(RUST) else str(path)
+                inside = path.is_relative_to(RUST)
+                yield str(path.relative_to(RUST)) if inside else str(path), place
 
 
 def main():
@@ -68,12 +74,18 @@ def main():
     seen |= set(reported("--workspace", "--exclude", "lean-boot-guest", "--target", TARGET,
                          "--features", "lean-boot/planted-faults"))
     seen |= set(reported("-p", "lean-boot-guest", "--target", PROGRAM_TARGET))
-    for name in sorted(seen - ALLOWED):
-        print(f"{name}: `unsafe` is not allowed here", file=sys.stderr)
-    for name in sorted(ALLOWED - seen):
-        print(f"{name}: on the list, but the compiler sees no `unsafe` in it", file=sys.stderr)
-    print(f"unsafe: {len(seen)} files, {len(seen ^ ALLOWED)} problems")
-    return 1 if seen != ALLOWED else 0
+    uses = collections.Counter(name for name, _ in seen)
+    # A test program may use as much as it likes.
+    free = {name for name, most in ALLOWED.items() if most is None and uses[name]}
+    wrong = sorted(name for name in {*uses, *ALLOWED} - free if uses[name] != ALLOWED.get(name))
+    for name in wrong:
+        if name in ALLOWED:
+            print(f"{name}: {uses[name]} uses of `unsafe`, and the list says {ALLOWED[name]}",
+                  file=sys.stderr)
+        else:
+            print(f"{name}: `unsafe` is not allowed here", file=sys.stderr)
+    print(f"unsafe: {len(uses)} files, {len(wrong)} problems")
+    return 1 if wrong else 0
 
 
 if __name__ == "__main__":

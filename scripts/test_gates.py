@@ -188,8 +188,11 @@ CASES = [
      append("rust/lean-boot/src/tables.rs", "/// Planted.\n/// # Safety\n/// None.\npub unsafe fn planted() {}\n"),
      UNSAFE, "lean-boot/src/tables.rs: `unsafe` is not allowed here"),
     ("a listed file with no unsafe",
-     replace("scripts/check_unsafe.py", "ALLOWED = {", 'ALLOWED = {"lean-boot/src/plan.rs",'),
-     UNSAFE, "the compiler sees no `unsafe`"),
+     replace("scripts/check_unsafe.py", "ALLOWED = {", 'ALLOWED = {"lean-boot/src/plan.rs": 1,'),
+     UNSAFE, "lean-boot/src/plan.rs: 0 uses of `unsafe`"),
+    ("more unsafe in a listed file",
+     append("rust/lean-boot/src/pointers.rs", "/// Planted.\n/// # Safety\n/// None.\npub(crate) unsafe fn planted() {}\n"),
+     UNSAFE, "uses of `unsafe`, and the list says"),
     ("a firmware that allocates",
      lambda tree: (append(START, ALLOCATOR)(tree),
                    replace(START, "    let image = image();",
@@ -198,7 +201,7 @@ CASES = [
     ("another image header", replace(START, '".quad 0xa"', '".quad 0x8"'), IMAGE, "image header"),
     ("constants that can be written",
      replace("rust/lean-boot/src/tables.rs", "normal | READ_ONLY | NOT_EXECUTED", "normal | NOT_EXECUTED"),
-     TABLES, "nothing_is_written_and_executed --- FAILED"),
+     TABLES, "only_open_memory_is_written_and_executed --- FAILED"),
 ]
 
 

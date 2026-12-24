@@ -85,7 +85,8 @@ handled correctly. A program's own use of a device is its own concern.
   - `events.rs` and `opens.rs` keep the events, and who uses which protocol.
   - `protocols.rs` compares device paths, whose nodes it walks with a limit of 4,096 bytes.
 
-`unsafe` is in eleven files of the firmware, which `scripts/check_unsafe.py` lists: startup, page
+`unsafe` is in eleven files of the firmware. `scripts/check_unsafe.py` lists them, each with its
+number of uses, and fails if either changes. They hold startup, page
 tables, device registers, the processor's own registers, calls into programs, pointers from
 programs, the one shared state, and the faces of the four cores. QEMU does not model
 caches, so the cache maintenance at startup and after loading a program is held by review alone.
