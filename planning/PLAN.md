@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Plan
 
-**Status (24 December 2026, version 0.4.0):** steps 1 to 3 are merged. Step 4 is complete
-and in review: the project's own test program is loaded, calls every boot service and ends boot
-services. The promises about handles and about the program loader are kept.
+**Status (25 December 2026, version 0.5.0):** steps 1 to 4 are merged. The page mapping core,
+row 4.6, is complete and in review: the promises about the page tables are kept, and the Rust
+that decided what to map is gone. Step 5 starts when it is merged.
 
 Steps run in this order. Each is one or more pull requests and starts when the one above
 is merged. A row uses only rows above it. A core goes into the firmware together with its
@@ -64,6 +64,7 @@ which take pointers, came with the boot services table in row 4.4.
 | 4.3 | The program loader core | `Loader.Promise` is kept |
 | 4.4 | `LoadImage` from memory, `StartImage`, `Exit`, `UnloadImage`; FP and SIMD on; caches cleaned after loading; page permissions by D8 | our own test program starts, calls every service so far with good and bad arguments, and exits |
 | 4.5 | The list of what is checked of each pointer a program passes, call by call, in `SERVICES.md` | review |
+| 4.6 | The page mapping core, which the maintainer asked for before step 5. It replaces the tested Rust of row 2.7 that chose what to map, and with which rights | `Mapping.Promise` is kept |
 
 ## Step 5. Virtio
 
@@ -148,16 +149,21 @@ places where the exact statement says something the brief did not spell out.
 13. **No property's value leaves the device tree reader** (D14), so the promise about those
     ranges holds without saying anything. What the reader decodes from them is held to the
     specification by `Core.Promise.equal`.
+14. **The promises about page tables assume two things of the caller**: that it stores the entry
+    which names a new table after every call, and that it stops if a call that told RAM was
+    refused, as the firmware does. `docs/THREAT_MODEL.md` lists what else is outside them.
+15. **All RAM the tables were told of counts, not only what is mapped.** A device is refused if
+    any byte of its pages is in such a range, in RAM that nobody may map or in a part of a page
+    too.
 
 ## Risks
 
 | Risk | Answer |
 |---|---|
-| Proof effort for six parsers | the pilot took about 2,900 lines of proof for 365 of core, the memory map 4,500 for 329, and the program loader 1,600 for 160 ([`MEASUREMENTS.md`](../docs/MEASUREMENTS.md)). FAT is larger; the parts for loops, memory, text and rows are shared |
+| Proof effort for six parsers | the pilot took about 2,900 lines of proof for 365 of core, the memory map 4,500 for 329, the program loader 1,600 for 160, and the page tables 5,000 for 398 ([`MEASUREMENTS.md`](../docs/MEASUREMENTS.md)). FAT is larger; the parts for loops, memory, text and rows are shared |
 | A distribution's boot loader breaks a rule on memory permissions | D8. The proved loader accepts the shim, GRUB and kernels of Ubuntu and Debian. Fedora's have not been read, because its hosts are closed to the build environment |
 | The image hosts for Fedora are closed to the build environment | the maintainer is asked to allow them before step 8. Debian's are open |
 | QEMU does not model caches, so the maintenance at startup and after loading a program is untested | review now; run on Odo or on a Raspberry Pi 5 under another hypervisor as soon as one can |
 | Odo's board differs from QEMU | the contract's sections 8 and 9; run on Odo as soon as it can start a guest |
 | A boot loader keeps so many pool blocks that the map is full, since each block is an entry (D19) | step 8 counts them. Cada's allocator can take the map's place, or its size can grow |
-| The Rust that maps memory from what the device tree says is tested, not proved | proposed to the maintainer: a core that plans the mappings |
 | A distribution's boot loader needs a service EBBR leaves out | step 8 finds it, and the service table records it |

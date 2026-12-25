@@ -10,11 +10,13 @@
 #[cfg(target_os = "none")]
 mod bare_metal;
 mod handles;
+mod mapping;
 mod memory;
 mod programs;
 mod replay;
 mod written;
 mod written_handles;
+mod written_mapping;
 mod written_memory;
 mod written_programs;
 
@@ -61,6 +63,18 @@ const TABLES: [(&str, Keep); 2] = [
     ),
 ];
 
+/// Page tables to replay, with where they may live.
+type Map = fn(&mut mapping::Space) -> Result<usize, replay::Failure>;
+
+/// The page tables: the linked ones and those written in Rust.
+const MAPPERS: [(&str, Map); 2] = [
+    ("compiled from Lean", mapping::replay::<mapping::Linked>),
+    (
+        "written in Rust",
+        mapping::replay::<written_mapping::Written>,
+    ),
+];
+
 /// A program loader to replay.
 type Open = fn() -> Result<usize, replay::Failure>;
 
@@ -88,6 +102,11 @@ fn main() -> Result<(), String> {
     for (name, keep) in TABLES {
         let calls = keep(&mut space).map_err(|e| format!("handles, {name}: {e}"))?;
         println!("handles, {name}: {calls} answers agree with the specification");
+    }
+    let mut space = mapping::Space::new();
+    for (name, map) in MAPPERS {
+        let calls = map(&mut space).map_err(|e| format!("page tables, {name}: {e}"))?;
+        println!("page tables, {name}: {calls} answers agree with the specification");
     }
     for (name, open) in LOADERS {
         let calls = open().map_err(|e| format!("programs, {name}: {e}"))?;

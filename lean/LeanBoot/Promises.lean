@@ -22,10 +22,11 @@ and where they stop.
 Numbers here are unbounded, so nothing wraps. A core works on 64-bit words, and
 proving that its words mean these numbers is part of `Core.Promise.equal`.
 
-**What two lists leave out.** The device tree reader's and the program loader's lists say
-that an answer is safe to act on, not that it is the one the file means. An empty answer
-would satisfy most of them. Which answer is right is their specification's to say, in
-`lean/LeanBoot/Spec/`, and `Core.Promise.equal` ties the running code to it.
+**What three lists leave out.** The device tree reader's, the program loader's and the page
+tables' lists say that an answer is safe to act on, not that it is the one that was needed. An
+empty answer, or a refusal, would satisfy most of them. Which answer is right is their
+specification's to say, in `lean/LeanBoot/Spec/`, and `Core.Promise.equal` ties the running code
+to it.
 -/
 
 namespace LeanBoot
@@ -1034,5 +1035,287 @@ structure Promise {Handle Id : Type} (m : Machine Handle Id) : Prop where
     (m.step s (.find h id)).2 = .found interface → ⟨h, id, interface⟩ ∈ m.rows s
 
 end Handles
+
+/-! ## 10. Page mapping -/
+
+namespace Mapping
+
+/-! What Arm's processor finds for an address in tables in memory (Arm ARM, D8.2 and D8.3), as
+the firmware sets it up: granules of 4 KiB, addresses of 39 bits, and memory types 0 for normal
+memory and 1 for device registers. -/
+
+/-- `count` bits of a word, from bit `low` on, as a number. -/
+def field (d : UInt64) (low count : Nat) : Nat := d.toNat / 2 ^ low % 2 ^ count
+
+/-- What the processor lets the firmware and its programs do with an address. Everything that
+is mapped can be read. -/
+structure Rights where
+  /-- It can be written. -/
+  written : Bool
+  /-- It can be executed. -/
+  executed : Bool
+  /-- It is the register of a device, and not memory. -/
+  device : Bool
+  deriving DecidableEq, Repr
+
+/-- What the processor finds for an address. -/
+inductive Walk where
+  /-- Any access faults. -/
+  | fault
+  /-- An access goes to this physical address. -/
+  | found (address : Nat) (rights : Rights)
+  /-- The tables hold something that this definition does not describe. -/
+  | unclear
+  deriving DecidableEq, Repr
+
+/-- An entry that maps `size` bytes. Known are those that are shared, used and global, that
+only EL1 can access and EL0 cannot execute, and that have no other bit set. -/
+def leafEntry (d : UInt64) (size address : Nat) : Walk :=
+  if field d 2 3 < 2 ∧ field d 5 2 = 0 ∧ field d 8 4 = 7 ∧ field d 48 5 = 0 ∧ field d 54 10 = 1 ∧
+      field d 12 36 * 4096 % size = 0 then
+    .found (field d 12 36 * 4096 + address % size)
+      ⟨field d 7 1 = 0, field d 53 1 = 0, field d 2 3 = 1⟩
+  else .unclear
+
+/-- The walk from the table at `table`. At level 0 an entry maps a page, and each level above
+multiplies that by 512. (Arm counts these levels 3, 2 and 1.) -/
+def walkFrom (memory : Nat → UInt64) (address : Nat) : (level table : Nat) → Walk
+  | 0, table =>
+    let d := memory (table + 8 * (address / 4096 % 512))
+    if field d 0 2 = 3 then leafEntry d 4096 address else .fault
+  | level + 1, table =>
+    let size := 4096 * 512 ^ (level + 1)
+    let d := memory (table + 8 * (address / size % 512))
+    if field d 0 1 = 0 then .fault
+    else if field d 1 1 = 0 then leafEntry d size address
+    else if field d 2 10 = 0 ∧ field d 48 16 = 0 then
+      walkFrom memory address level (field d 12 36 * 4096)
+    else .unclear
+
+/-- What the processor finds. `memory` says which word is at each address. -/
+def walk (memory : Nat → UInt64) (root address : Nat) : Walk :=
+  if address < 2 ^ 39 then walkFrom memory address 2 root else .fault
+
+/-- Where the entries are that a walk from the table at `table` reads. -/
+def placesFrom (memory : Nat → UInt64) (address : Nat) : (level table : Nat) → List Nat
+  | 0, table => [table + 8 * (address / 4096 % 512)]
+  | level + 1, table =>
+    let place := table + 8 * (address / (4096 * 512 ^ (level + 1)) % 512)
+    if field (memory place) 0 2 = 3 then
+      place :: placesFrom memory address level (field (memory place) 12 36 * 4096)
+    else [place]
+
+/-- A change that Arm allows with a plain store while the processor uses the entry (D8.16): it
+maps nothing before or after, or only its rights change. Any other change needs the old entry
+to be taken out first. -/
+def Gentle (old new : UInt64) : Prop :=
+  old = new ∨ field old 0 1 = 0 ∨ field new 0 1 = 0 ∨
+    field old 0 7 = field new 0 7 ∧ field old 8 45 = field new 8 45 ∧
+      field old 54 10 = field new 54 10
+
+/-- What the pages of a program may be for. -/
+inductive Use where
+  /-- Its code: read and executed. -/
+  | code
+  /-- Its constants: read. -/
+  | constants
+  /-- Its data: read and written. -/
+  | data
+  /-- Memory that it asked for to put code in: read, written and executed (decision D8). -/
+  | open
+  deriving DecidableEq, Repr
+
+/-- What each use allows. -/
+def Use.rights : Use → Rights
+  | .code => ⟨false, true, false⟩
+  | .constants => ⟨false, false, false⟩
+  | .data => ⟨true, false, false⟩
+  | .open => ⟨true, true, false⟩
+
+/-- Where the firmware's own parts are. What is in none of the three is its data. -/
+structure Firmware where
+  /-- All of it. -/
+  whole : Span
+  /-- Its code. -/
+  code : Span
+  /-- Its constants. -/
+  constants : Span
+  /-- The page below its stack. -/
+  guard : Span
+
+/-- A call. All ranges are of bytes. -/
+inductive Call where
+  /-- There is RAM here. -/
+  | ram (range : Span)
+  /-- Nobody may map this memory. -/
+  | hide (range : Span)
+  /-- That was all the memory. Gives the firmware's parts their rights, if the firmware and the
+  device tree, which is here, are in RAM. -/
+  | place (tree : Span)
+  /-- Maps the registers of a device. The firmware uses the first `least` bytes of them, and
+  needs their address to be a multiple of `align`. -/
+  | device (registers : Span) (least align : Nat)
+  /-- Makes sure that the use of this range can be changed later. -/
+  | divide (range : Span)
+  /-- Gives pages of a program a use. -/
+  | permit (range : Span) (use : Use)
+
+/-- What a call answers. -/
+inductive Reply where
+  /-- It was done. -/
+  | done
+  /-- It was refused, because no table is left. -/
+  | full
+  /-- It was refused for another reason. -/
+  | refused
+  deriving DecidableEq, Repr
+
+/-- A question about how a range can be used. -/
+inductive Need where
+  /-- Is it memory? -/
+  | read
+  /-- Is it memory that can be written? -/
+  | write
+  /-- Is it memory that can be executed? -/
+  | execute
+  /-- Is it memory that can be written and not executed? -/
+  | data
+  /-- Is it memory that can be written and executed? -/
+  | open
+  /-- Is it registers of devices? -/
+  | device
+  deriving DecidableEq, Repr
+
+/-- Whether these rights are what is asked for. -/
+def Need.met (r : Rights) : Need → Bool
+  | .read => !r.device
+  | .write => !r.device && r.written
+  | .execute => !r.device && r.executed
+  | .data => !r.device && r.written && !r.executed
+  | .open => !r.device && r.written && r.executed
+  | .device => r.device
+
+/-- The page with this address has a byte of the range. -/
+def Touches (range : Span) (address : Nat) : Prop := ∃ x, range.Holds x ∧ x / 4096 = address / 4096
+
+/-- The page with this address is all in the range. -/
+def Covers (range : Span) (address : Nat) : Prop := ∀ x, x / 4096 = address / 4096 → range.Holds x
+
+/-- The page tables as a machine. -/
+structure Machine where
+  /-- Everything it remembers, the tables included. -/
+  State : Type
+  /-- How it may start, given where the firmware is. -/
+  start : Firmware → State → Prop
+  /-- One call. -/
+  step : State → Call → State × Reply
+  /-- The word at each address. -/
+  memory : State → Nat → UInt64
+  /-- The address of the first table. -/
+  root : State → Nat
+  /-- The word at each address when the core has returned from a call, and Rust has not yet put
+  in place the entries that need the old one to be taken out first. -/
+  between : State → Call → Nat → UInt64
+  /-- Whether all of a range can be used in some way. -/
+  usable : State → Span → Need → Bool
+  /-- Whether a device's registers may be used, by what is known of the RAM so far. Asked with
+  what `Call.device` is given. -/
+  apart : State → Span → Nat → Nat → Bool
+
+/-- What the processor finds for an address in this state. -/
+def Machine.finds (m : Machine) (s : m.State) (address : Nat) : Walk :=
+  walk (m.memory s) (m.root s) address
+
+/-- The states that calls lead to, with every call so far and its answer, the last one first. -/
+inductive Machine.After (m : Machine) (fw : Firmware) : List (Call × Reply) → m.State → Prop where
+  /-- No call yet. -/
+  | start {s : m.State} : m.start fw s → m.After fw [] s
+  /-- One more call. -/
+  | step {h : List (Call × Reply)} {s : m.State} (c : Call) : m.After fw h s →
+      m.After fw ((c, (m.step s c).2) :: h) (m.step s c).1
+
+/-- The use that was last given to an address. -/
+def lastUse (address : Nat) : List (Call × Reply) → Option Use
+  | (.permit range use, .done) :: h =>
+    if range.start ≤ address ∧ address < range.start + range.length then some use
+    else lastUse address h
+  | _ :: h => lastUse address h
+  | [] => none
+
+/-- The pages a call may change have a byte of this range. -/
+def Call.target (fw : Firmware) : Call → Span
+  | .ram r | .hide r | .device r _ _ | .permit r _ => r
+  | .place _ => fw.whole
+  | .divide _ => ⟨0, 0⟩
+
+/-- What the page tables promise, wherever the firmware is, after any calls. It is all about
+what the processor finds in the words that are in memory. -/
+structure Promise (m : Machine) : Prop where
+  /-- An address that is mapped is mapped to itself, and no entry is of a kind that `walk`
+  does not describe. -/
+  same_address : ∀ fw h s, m.After fw h s → ∀ a,
+    m.finds s a = .fault ∨ ∃ r, m.finds s a = .found a r
+  /-- Nothing can be both written and executed, but for memory that a program asked for to put
+  code in, and only until it gets another use. -/
+  never_both : ∀ fw h s, m.After fw h s → ∀ a r, m.finds s a = .found a r →
+    r.written = true → r.executed = true → lastUse a h = some .open
+  /-- What is mapped as memory is in a page that is all RAM. -/
+  memory_is_ram : ∀ fw h s, m.After fw h s → ∀ a r, m.finds s a = .found a r →
+    r.device = false → ∃ range, (.ram range, .done) ∈ h ∧ Covers range a
+  /-- What is mapped as a device's registers was given as such, and its page has no byte of RAM
+  and none of the firmware. -/
+  devices_apart : ∀ fw h s, m.After fw h s → ∀ a r, m.finds s a = .found a r → r.device = true →
+    (∃ range least align, (.device range least align, .done) ∈ h ∧ Touches range a) ∧
+      (∀ range, (.ram range, .done) ∈ h → ¬ Touches range a) ∧ ¬ Touches fw.whole a
+  /-- Memory that nobody may map is not mapped as memory. -/
+  hidden_kept : ∀ fw h s, m.After fw h s → ∀ range, (.hide range, .done) ∈ h →
+    ∀ a, Touches range a → ∀ r, m.finds s a = .found a r → r.device = true
+  /-- Once it is placed, the firmware has the rights its parts need, whatever is called later:
+  no code of it can be written, and no data of it can be executed. -/
+  firmware_kept : ∀ fw h s, m.After fw h s → ∀ tree, (.place tree, .done) ∈ h →
+    ∀ a, fw.whole.Holds a →
+      (fw.guard.Holds a → m.finds s a = .fault) ∧
+      (fw.code.Holds a → m.finds s a = .found a Use.code.rights) ∧
+      (fw.constants.Holds a → m.finds s a = .found a Use.constants.rights) ∧
+      (¬ fw.guard.Holds a → ¬ fw.code.Holds a → ¬ fw.constants.Holds a →
+        m.finds s a = .found a Use.data.rights)
+  /-- When the firmware is placed, all of the device tree can be read, and it is not in the
+  firmware. -/
+  tree_readable : ∀ fw h s tree, m.After fw h s → (m.step s (.place tree)).2 = .done →
+    ∀ a, tree.Holds a → m.finds (m.step s (.place tree)).1 a = .found a Use.data.rights ∧
+      ¬ fw.whole.Holds a
+  /-- A call that is done does what it says. -/
+  does_right : ∀ fw h s c, m.After fw h s → (m.step s c).2 = .done → ∀ a, match c with
+    | .permit range use => range.Holds a → m.finds (m.step s c).1 a = .found a use.rights
+    | .device range least align => least ≤ range.length ∧ range.start % align = 0 ∧
+        (range.Holds a → m.finds (m.step s c).1 a = .found a ⟨true, false, true⟩)
+    | .ram range => Covers range a → m.finds (m.step s c).1 a = .found a Use.data.rights
+    | _ => True
+  /-- A call changes nothing outside the pages it is about. -/
+  others_unchanged : ∀ fw h s c, m.After fw h s → ∀ a, ¬ Touches (c.target fw) a →
+    m.finds (m.step s c).1 a = m.finds s a
+  /-- A refused call changes nothing that the processor finds. -/
+  refused_unchanged : ∀ fw h s c, m.After fw h s → (m.step s c).2 ≠ .done → ∀ a,
+    m.finds (m.step s c).1 a = m.finds s a
+  /-- Once a range was divided, there is always a table left to change its use. -/
+  divided_fits : ∀ fw h s range use, m.After fw h s → (.divide range, .done) ∈ h →
+    (m.step s (.permit range use)).2 ≠ .full
+  /-- A range can be used as asked if that is what the processor finds for every byte of it. -/
+  usable_right : ∀ fw h s range need, m.After fw h s → range.Inside (2 ^ 64) →
+    (m.usable s range need = true ↔
+      ∀ a, range.Holds a → ∃ r, m.finds s a = .found a r ∧ need.met r = true)
+  /-- Registers may be used only if they are apart from the firmware and from all RAM described so
+  far, mapped or not. (A range that does not fit in 64 bits cannot be described.) -/
+  apart_right : ∀ fw h s range least align, m.After fw h s → m.apart s range least align = true →
+    least ≤ range.length ∧ range.start % align = 0 ∧ ∀ a, Touches range a →
+      ¬ Touches fw.whole a ∧ ∀ ram reply, (.ram ram, reply) ∈ h → ram.length < 2 ^ 64 →
+        ram.Inside (2 ^ 64) → ¬ Touches ram a
+  /-- The core itself changes an entry that the processor may hold only where a plain store is
+  enough. It leaves every other change to Rust, which takes the old entry out first. -/
+  stores_gentle : ∀ fw h s c, m.After fw h s → ∀ a < 2 ^ 39,
+    ∀ place ∈ placesFrom (m.memory s) a 2 (m.root s),
+      Gentle (m.memory s place) (m.between s c place)
+
+end Mapping
 
 end LeanBoot

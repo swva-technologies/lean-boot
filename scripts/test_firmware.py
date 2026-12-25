@@ -29,7 +29,8 @@ MEBIBYTE = 1 << 20
 CHECKS = [127, 76, 453, 190, 277, 22]
 
 
-def tree(hidden, console=4096, ram=((RAM, END - RAM),), interface=0x1_0000, timer=True):
+def tree(hidden, console=4096, ram=((RAM, END - RAM),), interface=0x1_0000, timer=True,
+         distributor=0x800_0000):
     """A device tree of the board's RAM, console, interrupt controller, timer and PSCI, with one
     `no-map` range and one that is only reserved. The console and the controller's interface have
     this many bytes of registers."""
@@ -58,7 +59,7 @@ def tree(hidden, console=4096, ram=((RAM, END - RAM),), interface=0x1_0000, time
         node("uart", {"compatible": b"arm,pl011\0", "reg": struct.pack(">QQ", 0x900_0000, console)})
         node("gic", {"compatible": b"arm,cortex-a15-gic\0", "interrupt-controller": b"",
                      "#interrupt-cells": struct.pack(">I", 3), "phandle": struct.pack(">I", 1),
-                     "reg": struct.pack(">4Q", 0x800_0000, 0x1_0000, 0x801_0000, interface)})
+                     "reg": struct.pack(">4Q", distributor, 0x1_0000, 0x801_0000, interface)})
         if timer:
             node("timer", {"compatible": b"arm,armv8-timer\0", "interrupts": b"".join(
                 struct.pack(">3I", 1, number, 0x104) for number in (13, 14, 11, 10))})
@@ -220,6 +221,11 @@ def cases(image, planted):
         yield (name, lambda odd=odd: boot(image, at, at=OWN_TREE, own=odd),
                ["cannot start: there is no usable GICv2, or no timer"])
 
+    # Memory that nobody may map is RAM all the same, so no device is there.
+    odd = tree((HIDDEN, 0x1_0000), distributor=HIDDEN)
+    yield ("a device in hidden memory", lambda odd=odd: boot(image, at, at=OWN_TREE, own=odd),
+           ["cannot start: the registers of a device are inside RAM"])
+
     # Registers the tree does not give the console are not touched, so nothing is printed.
     for size, said in [(0x33, "silent"), (0x34, "nothing to boot")]:
         yield (f"a console of {size} bytes", lambda size=size: boot(
@@ -239,6 +245,8 @@ def cases(image, planted):
                                          "written in Rust: 22406 answers agree",
                                          "compiled from Lean: 17920 answers agree",
                                          "written in Rust: 17920 answers agree",
+                                         "compiled from Lean: 12362 answers agree",
+                                         "written in Rust: 12362 answers agree",
                                          "instructions compiled from Lean", "exit 0"])
 
 

@@ -10,8 +10,8 @@ use core::arch::asm;
 use core::fmt;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use lean_boot::plan::{self, Image};
-use lean_boot_tree::Findings;
+use lean_boot::plan;
+use lean_boot_tree::Finding;
 
 /// The address of the debug console's PL011, or 0. It is changed once, at startup, by a
 /// plain store: exclusive accesses do not work before the MMU is on.
@@ -69,14 +69,17 @@ unsafe fn load(address: usize) -> u32 {
 pub(crate) struct Console;
 
 impl Console {
-    /// Turns the device on, if there is one apart from all memory.
-    pub(crate) fn start(findings: &Findings<'_>, image: &Image) {
-        let registers = plan::console(findings, image);
-        let Some(address) = registers.and_then(|r| usize::try_from(r.start).ok()) else {
+    /// Turns the device on.
+    ///
+    /// # Safety
+    ///
+    /// `found` comes from [`plan::console`].
+    pub(crate) unsafe fn start(found: &Finding) {
+        let Ok(address) = usize::try_from(found.start) else {
             return;
         };
-        // SAFETY: the device tree says that a PL011 is here, and `plan::console` that the
-        // address is not in RAM. The device has no access to memory.
+        // SAFETY: by the caller's promise a PL011 is here, with this register, and no RAM is.
+        // The device has no access to memory.
         unsafe { store(address.wrapping_add(CONTROL), ON) };
         CONSOLE.store(address, Ordering::Relaxed);
     }
@@ -134,12 +137,12 @@ impl Interrupts {
     ///
     /// # Safety
     ///
-    /// `found` comes from [`plan::interrupts`], and its registers are mapped as those of a device.
+    /// `found` comes from [`plan::interrupts`], and the tables it was given are in use.
     pub(crate) unsafe fn new(found: &plan::Interrupts) -> Self {
         let address = |at| usize::try_from(at).unwrap_or(0);
         Self {
-            distributor: address(found.distributor.start),
-            interface: address(found.interface.start),
+            distributor: address(found.distributor),
+            interface: address(found.interface),
             timer: found.timer,
             taken: 0,
         }

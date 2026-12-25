@@ -11,11 +11,12 @@
 
 #![allow(unsafe_code)]
 
+use core::cell::RefCell;
 use core::mem::MaybeUninit;
 use core::ops::Range;
 use core::ptr;
 
-use lean_boot::tables::Tables;
+use lean_boot_mapping::{Need, Tables};
 use lean_boot_uefi::protocols::{DriverBinding, LoadedImage};
 use lean_boot_uefi::tables::{ConfigurationTable, SystemTable};
 use lean_boot_uefi::{Guid, Status};
@@ -45,8 +46,9 @@ unsafe impl Plain for ConfigurationTable {}
 
 /// The memory that programs may name.
 pub(crate) struct Reach {
-    /// The page tables that are on.
-    pub(crate) tables: Tables<'static>,
+    /// The page tables that are on. Even a question changes their words, so they are borrowed
+    /// for each one, and never longer.
+    tables: RefCell<Tables<'static>>,
     /// The firmware's own data, without the stack.
     own: Range<u64>,
 }
@@ -54,14 +56,28 @@ pub(crate) struct Reach {
 impl Reach {
     /// All that the tables map, but for the firmware's own data.
     pub(crate) const fn new(tables: Tables<'static>, own: Range<u64>) -> Self {
-        Self { tables, own }
+        Self {
+            tables: RefCell::new(tables),
+            own,
+        }
+    }
+
+    /// The page tables, to change them.
+    pub(crate) fn tables(&mut self) -> &mut Tables<'static> {
+        self.tables.get_mut()
+    }
+
+    /// Whether all of a range can be used in some way.
+    fn usable(&self, at: u64, length: u64, need: Need) -> bool {
+        let tables = self.tables.try_borrow_mut();
+        tables.is_ok_and(|mut tables| tables.usable(at, length, need))
     }
 
     /// Whether a range can be read, or written.
-    fn may(&self, at: u64, length: u64, written: bool) -> Result<(), Status> {
+    fn may(&self, at: u64, length: u64, need: Need) -> Result<(), Status> {
         let end = at.checked_add(length).ok_or(Status::INVALID_PARAMETER)?;
         let own = at < self.own.end && self.own.start < end;
-        if at != 0 && !own && self.tables.each(at, length, |a| a.is_memory(written)) {
+        if at != 0 && !own && self.usable(at, length, need) {
             Ok(())
         } else {
             Err(Status::INVALID_PARAMETER)
@@ -70,12 +86,12 @@ impl Reach {
 
     /// Whether there is code at an address.
     pub(crate) fn is_code(&self, at: u64) -> bool {
-        at.is_multiple_of(4) && self.tables.each(at, 4, lean_boot::tables::Access::is_code)
+        at.is_multiple_of(4) && self.usable(at, 4, Need::Execute)
     }
 
     /// Reads a value, which need not be aligned.
     pub(crate) fn load<T: Plain>(&self, at: u64) -> Result<T, Status> {
-        self.may(at, size_of::<T>() as u64, false)?;
+        self.may(at, size_of::<T>() as u64, Need::Read)?;
         let mut value = MaybeUninit::<T>::uninit();
         // SAFETY: the range is mapped and is not the firmware's data, any bytes are a `T`, and
         // all of its bytes are written.
@@ -88,7 +104,7 @@ impl Reach {
 
     /// Whether [`Self::store`] would work, for calls that must change nothing if it does not.
     pub(crate) fn can_store<T>(&self, at: u64) -> Result<(), Status> {
-        self.may(at, size_of::<T>() as u64, true)
+        self.may(at, size_of::<T>() as u64, Need::Write)
     }
 
     /// Writes a value, to a place that need not be aligned.
@@ -102,7 +118,7 @@ impl Reach {
 
     /// Some bytes, to read.
     pub(crate) fn bytes(&self, at: u64, length: u64) -> Result<&[u8], Status> {
-        self.may(at, length, false)?;
+        self.may(at, length, Need::Read)?;
         let length = usize::try_from(length).map_err(|_| Status::INVALID_PARAMETER)?;
         // SAFETY: the range is mapped and is not the firmware's data. Whatever writes to it
         // needs `self` to itself, or an interrupt.
@@ -111,7 +127,7 @@ impl Reach {
 
     /// Some bytes, to write.
     pub(crate) fn bytes_mut(&mut self, at: u64, length: u64) -> Result<&mut [u8], Status> {
-        self.may(at, length, true)?;
+        self.may(at, length, Need::Write)?;
         let length = usize::try_from(length).map_err(|_| Status::INVALID_PARAMETER)?;
         // SAFETY: the range can be written and is not the firmware's data. It is borrowed with
         // `self`, so nothing else is.
@@ -120,8 +136,8 @@ impl Reach {
 
     /// Copies bytes between two ranges, which may overlap.
     pub(crate) fn copy(&mut self, from: u64, to: u64, length: u64) -> Result<(), Status> {
-        self.may(from, length, false)?;
-        self.may(to, length, true)?;
+        self.may(from, length, Need::Read)?;
+        self.may(to, length, Need::Write)?;
         let length = usize::try_from(length).map_err(|_| Status::INVALID_PARAMETER)?;
         // SAFETY: both ranges are mapped, the second can be written, neither is the firmware's
         // data, and nothing is borrowed from `self`.
@@ -138,8 +154,8 @@ impl Reach {
     ) -> Result<(&[u8], &mut [u8]), Status> {
         let lengths = [&file, &program].map(|r| r.end.saturating_sub(r.start));
         let [file_length, length] = lengths;
-        self.may(file.start, file_length, false)?;
-        self.may(program.start, length, true)?;
+        self.may(file.start, file_length, Need::Read)?;
+        self.may(program.start, length, Need::Write)?;
         if file.start < program.end && program.start < file.end {
             return Err(Status::INVALID_PARAMETER);
         }

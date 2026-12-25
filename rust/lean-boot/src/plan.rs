@@ -1,25 +1,12 @@
 // SPDX-License-Identifier: MIT
-//! What the firmware maps, from what the device tree describes.
+//! Which devices the firmware uses, and the order in which it maps what the device tree
+//! describes. What may be mapped, and how, is for the core of `lean-boot-mapping` to say.
 
 use core::fmt;
 use core::ops::Range;
 
+use lean_boot_mapping::{PAGE, Refusal, Tables};
 use lean_boot_tree::{Finding, Findings, Kind};
-
-use crate::tables::{Access, PAGE, Refusal, Tables};
-
-/// Where the parts of the firmware are. Every boundary is that of a page.
-#[derive(Clone, Debug)]
-pub struct Image {
-    /// All of it, with what it zeroes and its stacks.
-    pub whole: Range<u64>,
-    /// Its code.
-    pub code: Range<u64>,
-    /// Its constants.
-    pub constants: Range<u64>,
-    /// The page below the stack, which stays out of the map.
-    pub guard: Range<u64>,
-}
 
 /// Why the firmware cannot start on this machine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,7 +19,7 @@ pub enum Problem {
     ImageOutsideRam,
     /// The device tree is not all in RAM that may be used, or is inside the firmware.
     TreeOutsideRam,
-    /// The registers of a device are inside RAM.
+    /// The registers of a device are inside RAM or the firmware.
     DeviceInRam,
     /// There is no GICv2, or no timer that uses it.
     NoInterrupts,
@@ -54,6 +41,7 @@ impl fmt::Display for Problem {
             Self::NoInterrupts => "there is no usable GICv2, or no timer",
             Self::Map(Refusal::Range) => "an address needs more than 39 bits",
             Self::Map(Refusal::Full) => "the memory is in too many pieces to map",
+            Self::Map(_) => "the page tables refuse a call",
             Self::Memory(lean_boot_memory::Refusal::OutOfResources) => {
                 "the memory is in too many pieces to keep"
             }
@@ -64,49 +52,64 @@ impl fmt::Display for Problem {
 
 impl From<Refusal> for Problem {
     fn from(refusal: Refusal) -> Self {
-        Self::Map(refusal)
+        match refusal {
+            Refusal::Firmware => Self::ImageOutsideRam,
+            Refusal::Tree => Self::TreeOutsideRam,
+            Refusal::InRam => Self::DeviceInRam,
+            other => Self::Map(other),
+        }
     }
 }
 
-/// The addresses of a finding, from its first to the one past its last. The reader has
-/// shown that they do not wrap, but one past the last address there is does not fit.
-fn range(finding: &Finding) -> Range<u64> {
-    finding.start..finding.start.saturating_add(finding.length)
+/// Tells the tables of all RAM. After a refusal it goes on, so that all of it is known when the
+/// console is looked for.
+///
+/// # Errors
+///
+/// A range was refused.
+pub fn tell(tables: &mut Tables<'_>, findings: &Findings<'_>) -> Result<(), Problem> {
+    let mut told = Ok(());
+    for memory in findings.of(Kind::Memory) {
+        told = told.and(tables.ram(memory.start, memory.length));
+    }
+    Ok(told?)
 }
 
-/// The whole pages inside a range.
-fn inside(range: Range<u64>) -> Range<u64> {
-    let start = range.start.checked_next_multiple_of(PAGE);
-    start.unwrap_or(u64::MAX)..range.end & !PAGE.wrapping_sub(1)
-}
-
-/// The whole pages a range touches.
-fn around(range: Range<u64>) -> Range<u64> {
-    let end = range.end.checked_next_multiple_of(PAGE);
-    range.start & !PAGE.wrapping_sub(1)..end.unwrap_or(u64::MAX)
-}
-
-/// Whether two ranges share an address.
-#[must_use]
-pub fn overlap(a: &Range<u64>, b: &Range<u64>) -> bool {
-    a.start < b.end && b.start < a.end
+/// Maps the firmware and the device tree in the RAM that was told, without what nobody may map.
+///
+/// # Errors
+///
+/// They are not in RAM, or the memory is in too many pieces.
+pub fn place(
+    tables: &mut Tables<'_>,
+    findings: &Findings<'_>,
+    tree: &Range<u64>,
+) -> Result<(), Problem> {
+    for hidden in findings.of(Kind::Unmapped) {
+        tables.hide(hidden.start, hidden.length)?;
+    }
+    Ok(tables.place(tree.start, tree.end.saturating_sub(tree.start))?)
 }
 
 /// The bytes of a PL011's registers up to the end of the last one the firmware uses.
 pub const CONSOLE_EXTENT: u64 = 0x34;
 
-/// The registers of the first PL011, if the tree gives it all that the firmware uses, and
-/// they touch no RAM the tree describes and not the firmware. It can be used before anything is mapped.
+/// The registers of the first PL011, if they are apart from all RAM and hold all that the
+/// firmware uses. It can be used before anything is mapped.
 #[must_use]
-pub fn console(findings: &Findings<'_>, image: &Image) -> Option<Range<u64>> {
-    let registers = range(&findings.of(Kind::Uart).next()?);
-    let pages = around(registers.clone());
-    let clear = !overlap(&pages, &image.whole)
-        && !findings
-            .of(Kind::Memory)
-            .any(|memory| overlap(&pages, &range(&memory)));
-    let holds = registers.end.saturating_sub(registers.start) >= CONSOLE_EXTENT;
-    (clear && holds && registers.start.is_multiple_of(4)).then_some(registers)
+pub fn console(tables: &mut Tables<'_>, findings: &Findings<'_>) -> Option<Finding> {
+    let found = findings.of(Kind::Uart).next()?;
+    let apart = tables.apart(found.start, found.length, CONSOLE_EXTENT, 4);
+    apart.then_some(found)
+}
+
+/// Maps the registers of the console.
+///
+/// # Errors
+///
+/// They cannot be mapped.
+pub fn map_console(tables: &mut Tables<'_>, found: &Finding) -> Result<(), Problem> {
+    Ok(tables.device(found.start, found.length, CONSOLE_EXTENT, 4)?)
 }
 
 /// The bytes of a GICv2 distributor's registers up to the end of the last one the firmware
@@ -118,94 +121,36 @@ pub const INTERFACE_EXTENT: u64 = 0x14;
 /// The interrupt controller, and the number of the timer's interrupt.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Interrupts {
-    /// The registers of the distributor.
-    pub distributor: Range<u64>,
-    /// The registers of its interface to a processor.
-    pub interface: Range<u64>,
+    /// The address of the distributor's registers.
+    pub distributor: u64,
+    /// The address of the registers of its interface to a processor.
+    pub interface: u64,
     /// The interrupt of the virtual timer.
     pub timer: u32,
 }
 
-/// The first interrupt controller and timer of the tree. The interrupt is one that each
-/// processor has of its own, as a timer's is.
+/// Maps the first interrupt controller of the tree, and finds the timer's interrupt. It is one
+/// that each processor has of its own, as a timer's is.
 ///
 /// # Errors
 ///
-/// One of them is missing, or has too few registers. [`map_device`] looks at where they are.
-pub fn interrupts(findings: &Findings<'_>) -> Result<Interrupts, Problem> {
-    let registers = |kind, extent| {
-        let registers = range(&findings.of(kind).next()?);
-        let holds = registers.end.saturating_sub(registers.start) >= extent;
-        (holds && registers.start.is_multiple_of(PAGE)).then_some(registers)
-    };
+/// One of them is missing or has too few registers, or they cannot be mapped.
+pub fn interrupts(tables: &mut Tables<'_>, findings: &Findings<'_>) -> Result<Interrupts, Problem> {
     let timer = findings.of(Kind::Timer).next();
     let timer = timer.and_then(|t| u32::try_from(t.interrupt).ok());
-    let found = (
-        registers(Kind::Distributor, DISTRIBUTOR_EXTENT),
-        registers(Kind::CpuInterface, INTERFACE_EXTENT),
-        timer.filter(|timer| (16..32).contains(timer)),
-    );
-    let (Some(distributor), Some(interface), Some(timer)) = found else {
-        return Err(Problem::NoInterrupts);
+    let timer = timer.filter(|timer| (16..32).contains(timer));
+    let timer = timer.ok_or(Problem::NoInterrupts)?;
+    let mut map = |kind, extent| {
+        let found = findings.of(kind).next().ok_or(Problem::NoInterrupts)?;
+        match tables.device(found.start, found.length, extent, PAGE) {
+            Ok(()) => Ok(found.start),
+            Err(Refusal::Unfit) => Err(Problem::NoInterrupts),
+            Err(refusal) => Err(refusal.into()),
+        }
     };
     Ok(Interrupts {
-        distributor,
-        interface,
+        distributor: map(Kind::Distributor, DISTRIBUTOR_EXTENT)?,
+        interface: map(Kind::CpuInterface, INTERFACE_EXTENT)?,
         timer,
     })
-}
-
-/// Maps RAM and the firmware. RAM is data, but for ranges that nobody may map; a page that
-/// is only partly RAM is left out. The firmware's code and constants cannot be written, and
-/// nothing but its code can be executed.
-pub fn map(
-    tables: &mut Tables<'_>,
-    findings: &Findings<'_>,
-    tree: &Range<u64>,
-    image: &Image,
-) -> Result<(), Problem> {
-    for memory in findings.of(Kind::Memory) {
-        let pages = inside(range(&memory));
-        if !pages.is_empty() {
-            tables.set(pages.start, pages.end, Some(Access::Data))?;
-        }
-    }
-    for hidden in findings.of(Kind::Unmapped) {
-        // What cannot be mapped need not be taken out.
-        let pages = around(range(&hidden));
-        let end = pages.end.min(crate::tables::LIMIT);
-        tables.set(pages.start.min(end), end, None)?;
-    }
-    if !tables.all(image.whole.start, image.whole.end, Some(Access::Data)) {
-        return Err(Problem::ImageOutsideRam);
-    }
-    if !tables.all(tree.start, tree.end, Some(Access::Data)) || overlap(tree, &image.whole) {
-        return Err(Problem::TreeOutsideRam);
-    }
-    let Image {
-        code,
-        constants,
-        guard,
-        ..
-    } = image;
-    tables.set(code.start, code.end, Some(Access::Code))?;
-    tables.set(constants.start, constants.end, Some(Access::Constants))?;
-    tables.set(guard.start, guard.end, None)?;
-    Ok(())
-}
-
-/// Maps the registers of a device, which must not be in anything mapped as RAM.
-pub fn map_device(tables: &mut Tables<'_>, registers: &Range<u64>) -> Result<(), Problem> {
-    let pages = around(registers.clone());
-    if pages.end > crate::tables::LIMIT {
-        return Err(Problem::Map(Refusal::Range));
-    }
-    let mut page = pages.start;
-    while page < pages.end {
-        if !matches!(tables.access(page), None | Some(Access::Device)) {
-            return Err(Problem::DeviceInRam);
-        }
-        page = page.saturating_add(PAGE);
-    }
-    Ok(tables.set(pages.start, pages.end, Some(Access::Device))?)
 }

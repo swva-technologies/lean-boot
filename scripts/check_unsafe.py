@@ -23,14 +23,16 @@ ALLOWED = {
     "lean-boot-handles: calls.rs": 1,
     "lean-boot-loader/src/lib.rs": 2,
     "lean-boot-loader: calls.rs": 1,
+    "lean-boot-mapping/src/lib.rs": 9,
+    "lean-boot-mapping: calls.rs": 1,
     "lean-boot-memory/src/lib.rs": 9,
     "lean-boot-memory: calls.rs": 1,
     "lean-boot-tree/src/lib.rs": 2,
     "lean-boot-tree: calls.rs": 1,
     # The firmware: startup, page tables, device registers.
-    "lean-boot/src/start.rs": 14,
+    "lean-boot/src/start.rs": 15,
     "lean-boot/src/pages.rs": 6,
-    "lean-boot/src/registers.rs": 10,
+    "lean-boot/src/registers.rs": 11,
     "lean-boot/src/processor.rs": 8,
     # Its calls into programs, the pointers they give it, and its one shared state.
     "lean-boot/src/calls.rs": 13,

@@ -2,7 +2,7 @@
 //! The tables that programs are given: the system table, the services, and the configuration
 //! tables (UEFI 2.11, chapter 4).
 
-use lean_boot::tables::PAGE;
+use lean_boot_mapping::PAGE;
 use lean_boot_memory::{Kind, Place};
 use lean_boot_uefi::protocols::DEVICE_TREE_TABLE;
 use lean_boot_uefi::tables::{

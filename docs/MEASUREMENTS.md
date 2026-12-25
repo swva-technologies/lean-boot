@@ -101,13 +101,49 @@ The cores also share 98 lines of code and 242 of proof about text and rows of nu
 versions of each give the specification's answers: to 17,920 calls on tables of handles, and for
 4,003 programs, of which 4,000 are corrupted from a fixed seed.
 
-## The firmware (version 0.4.0)
+## The page tables (version 0.5.0)
+
+Instructions for one call, for 1 GiB of RAM, in the order in which the firmware makes them.
+
+| | From Lean | in Rust |
+|---|---|---|
+| Start | 1,117 | 5,351 |
+| Map the RAM | 201 | 157 |
+| Place the firmware, which takes two tables | 15,938 | 4,858 |
+| Map the first device, which takes two tables | 8,924 | 3,471 |
+| Divide memory for 256 pages, which takes two tables | 14,006 | 3,823 |
+| Make 256 pages code | 25,212 | 12,403 |
+| Make one page data | 695 | 380 |
+| Look at one byte | 146 | 93 |
+| Look at 1 MiB | 17,985 | 11,309 |
+
+The core takes 1.3 to 3.7 times as many instructions. It fills a new table with bounds checked at
+each step and an entry made from its parts each time, where the Rust version keeps the parts. At
+the start it is the other way round, because the Rust version clears its list of RAM ranges. The
+core looks at pages one by one where the whole range is in small pages, and so does the Rust
+version. A pointer from a program takes one look for each page it covers.
+
+| | |
+|---|---|
+| Machine code of the core | 4,880 bytes, linked alone |
+| Rounds of all loops in one call, on any input | at most 647,722, proved |
+| The same to start | at most 512, proved |
+| Specification, lines | 296 |
+| Running core, lines | 398 |
+| Proofs, lines | 5,047 in 209 theorems |
+
+Both versions give the specification's answers to 12,362 calls in 120 lives of page tables, made
+from a fixed seed. After each call, how five pages may be used is read from the entries as the
+processor reads them, and compared too.
+
+## The firmware (version 0.5.0)
 
 | | Bytes |
 |---|---|
-| Image file | 195,312 |
-| Memory it takes, `image_size` | 1,077,248 |
+| Image file | 199,392 |
+| Memory it takes, `image_size` | 1,093,632 |
 | of that, page tables | 524,288 |
+| of that, what their core remembers | 12,288 |
 | of that, stacks and their guard page | 274,432 |
 
 A program runs on the firmware's stack of 256 KiB. UEFI asks for 128 KiB.

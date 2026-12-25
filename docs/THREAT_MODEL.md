@@ -1,10 +1,9 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Threat model
 
-Startup, the device tree reader, the memory map, the handle table, the program loader, events and
-the boot services table are built. The promises of the reader, the map, the handles and the loader
-are proved. The rest
-is not built yet: there, "proved" means that a statement in
+Startup, the device tree reader, the page tables, the memory map, the handle table, the program
+loader, events and the boot services table are built. The promises of the reader, the page tables,
+the map, the handles and the loader are proved. The rest is not built yet: there, "proved" means that a statement in
 [`Promises.lean`](../lean/LeanBoot/Promises.lean) will cover it once its step is done.
 
 ## What is protected
@@ -76,19 +75,35 @@ handled correctly. A program's own use of a device is its own concern.
 - That the specifications say what UEFI, FAT, virtio and the device tree standard mean.
   Review and real disks are the evidence.
 - **All Rust and assembly in the firmware.** It calls the cores in the right order with
-  the right buffers, carries out exactly what they answer, and sets up page tables and
+  the right buffers, carries out exactly what they answer, and turns on the page tables and
   exceptions. Tests and review cover it, not proofs. In four places it also decides something on
   data from outside:
-  - `plan.rs` and `tables.rs` choose what to map, and how, from the ranges that the proved reader
-    found in the device tree. A proved core for this is proposed to the maintainer.
+  - `plan.rs` takes the first console, interrupt controller and timer that the proved reader
+    found, and refuses a timer whose interrupt is not one of a processor's own. Whether their
+    registers can be mapped is the core's answer.
   - `pointers.rs` decides whether a program's pointer can be used.
   - `events.rs` and `opens.rs` keep the events, and who uses which protocol.
   - `protocols.rs` compares device paths, whose nodes it walks with a limit of 4,096 bytes.
 
-`unsafe` is in eleven files of the firmware. `scripts/check_unsafe.py` lists them, each with its
-number of uses, and fails if either changes. They hold startup, page
-tables, device registers, the processor's own registers, calls into programs, pointers from
-programs, the one shared state, and the faces of the four cores. QEMU does not model
+**What the page mapping core leaves to Rust.** The core decides what is mapped and with which
+rights, and writes the tables. Its proof covers the entries as the processor reads them, by a walk
+that `Promises.lean` spells out. Outside the proof are:
+
+- the store of an entry that comes to name a new table, in `lean-boot-mapping`. The core says which
+  entry and which value, and the proof assumes that both are stored after every call. The old entry
+  has to leave the processor first, which `pages.rs` does;
+- dropping what the processor holds of old entries, after every change;
+- the registers that turn the tables on and say what each memory type means;
+- that the caller names the firmware's parts truly, tells all RAM first, and stops if a call is
+  refused. A wrong order is refused by the core. RAM that nobody tells it of it cannot know;
+- which use a program's pages get. The core gives memory that is both writable and executable only
+  for the use that decision D8 names, and `services.rs` asks for that use only for memory that a
+  program allocates as code.
+
+`unsafe` is in twelve files of the firmware. `scripts/check_unsafe.py` lists them, each with its
+number of uses, and fails if either changes. They hold startup, turning on and
+changing the page tables, device registers, the processor's own registers, calls into programs, pointers from
+programs, the one shared state, and the faces of the five cores. QEMU does not model
 caches, so the cache maintenance at startup and after loading a program is held by review alone.
 
 The hand-back to Odo in step 8 lists each Rust module that handles raw pointers.

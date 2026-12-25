@@ -5,8 +5,7 @@
 
 use core::arch::asm;
 
-use lean_boot::plan::Image;
-use lean_boot::tables::{Live, MEMORY_TYPES, Tables};
+use lean_boot_mapping::{Firmware, Live, MEMORY_TYPES, Tables};
 
 /// `TCR_EL1`: 39-bit addresses in 4 KiB granules from `TTBR0_EL1`, whose tables are read
 /// through the caches and shared, and nothing from `TTBR1_EL1`.
@@ -25,7 +24,7 @@ const CONTROL: u64 = 0x30d0_0800 | 1 | 1 << 2 | 1 << 3 | 1 << 12;
 ///
 /// The MMU is off. The tables map the running code, the stack and everything that is
 /// borrowed to themselves, with the access each needs. Later changes leave those as they are.
-pub(crate) unsafe fn turn_on(tables: &Tables<'_>, image: &Image) {
+pub(crate) unsafe fn turn_on(tables: &Tables<'_>, image: &Firmware) {
     let size: u64;
     // SAFETY: reads a register that says what the processor can do.
     unsafe {
@@ -60,8 +59,8 @@ pub(crate) unsafe fn turn_on(tables: &Tables<'_>, image: &Image) {
             "isb",
             line = out(reg) _,
             step = out(reg) _,
-            at = inout(reg) image.whole.start => _,
-            end = in(reg) image.whole.end,
+            at = inout(reg) image.code => _,
+            end = in(reg) image.end,
             types = in(reg) MEMORY_TYPES,
             translation = in(reg) TRANSLATION | size << SIZE_SHIFT,
             root = in(reg) tables.root(),
@@ -74,7 +73,8 @@ pub(crate) unsafe fn turn_on(tables: &Tables<'_>, image: &Image) {
 /// How entries change while the tables are on.
 ///
 /// No entry that is replaced may cover the firmware itself together with other memory, or it
-/// would lose its own code for a moment. Startup divides the entries at the ends of the image.
+/// would lose its own code for a moment. The core divides the entries at the ends of the image
+/// when it places the firmware, so later edges are never inside such an entry.
 pub(crate) const LIVE: Live = Live { replace, flush };
 
 /// Puts a new entry in the place of one the processor may hold: the old one goes first, and
@@ -118,7 +118,7 @@ fn flush() {
 #[cfg(feature = "planted-faults")]
 pub(crate) mod check {
     use super::asm;
-    use lean_boot::tables::{Access, LIMIT, PAGE, Tables};
+    use lean_boot_mapping::{LIMIT, Need, PAGE, Tables};
 
     /// Where the processor would read, or write, for an address, if it may.
     fn ask(address: u64, write: bool) -> Option<u64> {
@@ -139,14 +139,13 @@ pub(crate) mod check {
 
     /// Compares every page of the dense range, and one in 511 of all others, with what the
     /// tables say. Returns how many pages agree.
-    pub(crate) fn agrees(tables: &Tables<'_>, dense: core::ops::Range<u64>) -> Option<u64> {
+    pub(crate) fn agrees(tables: &mut Tables<'_>, dense: core::ops::Range<u64>) -> Option<u64> {
         let mut agreed: u64 = 0;
         let mut page = 0;
         while page < LIMIT {
-            let access = tables.access(page);
-            let read = access.is_some().then_some(page);
-            let write = matches!(access, Some(Access::Data | Access::Device | Access::Open))
-                .then_some(page);
+            let device = tables.usable(page, PAGE, Need::Device);
+            let read = (device || tables.usable(page, PAGE, Need::Read)).then_some(page);
+            let write = (device || tables.usable(page, PAGE, Need::Write)).then_some(page);
             if ask(page, false) != read || ask(page, true) != write {
                 return None;
             }

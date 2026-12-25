@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 lean-boot-handles = { path = "../lean-boot-handles" }
 lean-boot-loader = { path = "../lean-boot-loader" }
+lean-boot-mapping = { path = "../lean-boot-mapping" }
 lean-boot-memory = { path = "../lean-boot-memory" }
 lean-boot-tree = { path = "../lean-boot-tree" }
 

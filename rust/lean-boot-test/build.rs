@@ -20,6 +20,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("DeviceTree", "TreeVectors.lean", "tree.vectors"),
         ("MemoryMap", "MemoryVectors.lean", "memory.vectors"),
         ("Handles", "HandleVectors.lean", "handles.vectors"),
+        ("Mapping", "MappingVectors.lean", "mapping.vectors"),
         ("Loader", "ProgramVectors.lean", "programs.vectors"),
     ] {
         let generator = here.join(generator);

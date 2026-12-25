@@ -13,14 +13,19 @@ use core::panic::PanicInfo;
 
 use lean_boot_handles::{ENTRIES as ROWS, Protocol, words as rows};
 use lean_boot_loader::Next;
+use lean_boot_mapping::{Firmware, Need, PAGE, Use};
 use lean_boot_memory::{ENTRIES, Kind, Place, words};
 
 use crate::handles::{self, Calls as _, Handles};
+use crate::mapping::{self, Calls as _};
 use crate::memory::{Calls, Linked, Maps, Prepare, Space};
 use crate::programs::{self, Opens, Reads as _};
 use crate::replay::{self, BLANK, Failure};
 use crate::written_memory::Written;
-use crate::{LOADERS, MAPS, READERS, ROOM, TABLES, written, written_handles, written_programs};
+use crate::{
+    LOADERS, MAPPERS, MAPS, READERS, ROOM, TABLES, written, written_handles, written_mapping,
+    written_programs,
+};
 
 global_asm!(
     ".section .text.entry, \"ax\"",
@@ -50,11 +55,23 @@ extern "C" fn run() -> ! {
     for (name, keep) in TABLES {
         good &= says("handles", name, keep(&mut space));
     }
+    good &= map_pages();
     for (name, open) in LOADERS {
         good &= says("programs", name, open());
     }
     good &= measure_handles(&mut space).is_some() && measure_loader().is_some();
     stop(u64::from(!good))
+}
+
+/// Replays and measures the page tables. Their room is given back at the end.
+#[inline(never)]
+fn map_pages() -> bool {
+    let mut space = mapping::Space::new();
+    let mut good = true;
+    for (name, map) in MAPPERS {
+        good &= says("page tables", name, map(&mut space));
+    }
+    good && measure_mapping(&mut space).is_some()
 }
 
 /// Says how a replay went, and whether it went well.
@@ -120,6 +137,62 @@ fn handle_calls<H: Handles>(space: &mut handles::Space, handles: u64) -> Option<
         table.find(black_box(handles.wrapping_add(9)), id)
     });
     (found == 8 && refused.is_err()).then_some(counts)
+}
+
+/// Counts the instructions of calls on page tables for 1 GiB of RAM.
+fn measure_mapping(space: &mut mapping::Space) -> Option<()> {
+    let linked = mapping_calls::<mapping::Linked>(space)?;
+    let direct = mapping_calls::<written_mapping::Written>(space)?;
+    writeln!(Console, "page tables for 1 GiB of RAM, instructions:").ok()?;
+    let names = [
+        "to start",
+        "to map the RAM",
+        "to place the firmware",
+        "to map the first device",
+        "to divide memory for 256 pages, which takes two tables",
+        "to make 256 pages code",
+        "to make one page data",
+        "to look at one byte",
+        "to look at 1 MiB",
+    ];
+    compare(&names, &linked, &direct)
+}
+
+/// The instructions of one call of each sort, in the order in which the firmware makes them.
+fn mapping_calls<M: mapping::Maps>(space: &mut mapping::Space) -> Option<[u64; 9]> {
+    const RAM: u64 = 0x4000_0000;
+    const PROGRAM: u64 = RAM + 0x1010_1000;
+    let at = RAM + 0x20_0000;
+    let firmware = black_box(Firmware {
+        code: at,
+        constants: at + 0x2_0000,
+        data: at + 0x3_0000,
+        guard: at + 0x8_0000,
+        stack: at + 0x8_1000,
+        end: at + 0xa_0000,
+    });
+    let mut counts = [0; 9];
+    let [start, ram, place, device, divide, code, data, byte, range] = &mut counts;
+    let mut tables = count(start, || M::start(space, firmware.data, &firmware));
+    count(ram, || tables.ram(black_box(RAM), 1 << 30)).ok()?;
+    count(place, || {
+        tables.place(black_box(RAM + 0x800_0000), 0x10_0000)
+    })
+    .ok()?;
+    count(device, || {
+        tables.device(black_box(0x900_0000), PAGE, 0x34, 4)
+    })
+    .ok()?;
+    let before = tables.used();
+    count(divide, || tables.divide(black_box(PROGRAM), 256)).ok()?;
+    let new = tables.used().checked_sub(before)?;
+    count(code, || tables.permit(black_box(PROGRAM), 256, Use::Code)).ok()?;
+    count(data, || tables.permit(black_box(PROGRAM), 1, Use::Data)).ok()?;
+    let one = count(byte, || tables.usable(black_box(PROGRAM), 1, Need::Data));
+    let all = count(range, || {
+        tables.usable(black_box(PROGRAM), 1 << 20, Need::Read)
+    });
+    (one && all && new == 2).then_some(counts)
 }
 
 /// Counts the instructions of reading one program and of finding its words to relocate.

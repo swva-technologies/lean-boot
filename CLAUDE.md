@@ -10,7 +10,7 @@ only: status and order of work are in `planning/PLAN.md`, decisions in
 lean-boot is a UEFI firmware that runs inside the guests of Odo, a virtual machine
 monitor for the seLe4n microkernel. It reads a disk, finds a boot loader and starts it.
 Decisions on outside data are made by cores proved in Lean and linked into Rust.
-Lean 4.28.0, workspace version `0.4.0`.
+Lean 4.28.0, workspace version `0.5.0`.
 
 ## Commands
 
@@ -57,8 +57,9 @@ scripts/test_gates.py      # each gate against its planted fault
 
 - Rust 1.94.1, `no_std`, no `alloc`, no global allocator, target
   `aarch64-unknown-none-softfloat`.
-- **Rust does not decide on outside data.** It holds startup, page tables, device
-  registers, the UEFI calling interface and the order in which cores are called.
+- **Rust does not decide on outside data.** It holds startup, turning on the page tables,
+  device registers, the UEFI calling interface and the order in which cores are called. What
+  is mapped, and with which rights, is the mapping core's to say.
 - **`unsafe` lives in a short list of modules:** startup, page tables, device registers,
   the UEFI calling interface and the core faces. A gate on the compiler's own output holds
   the list. Each block has a `// SAFETY:` comment.
