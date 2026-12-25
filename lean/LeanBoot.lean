@@ -35,3 +35,6 @@ import LeanBoot.Refinement.Fat
 import LeanBoot.Spec.Names
 import LeanBoot.Core.Names
 import LeanBoot.Refinement.Names
+import LeanBoot.Spec.Variables
+import LeanBoot.Core.Variables
+import LeanBoot.Refinement.Variables

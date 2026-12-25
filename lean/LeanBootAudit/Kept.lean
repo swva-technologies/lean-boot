@@ -129,4 +129,14 @@ theorem names_next_core : Core.Names.finder.Promise := Core.Names.finder_kept
 /-- The linked call that compares a name with that entry's two. -/
 theorem names_same_core : Core.Names.comparer.Promise := Core.Names.comparer_kept
 
+/-- The linked call that starts the store of variables, whatever its words held. -/
+theorem variables_start_core : Core.Variables.starter.Promise := Core.Variables.starter_kept
+
+/-- The four linked calls that use the store, after any calls before them. -/
+theorem variables_calls_core : Core.Variables.caller.Promise := Core.Variables.caller_kept
+
+/-- The variables, as the linked calls keep them in the words the firmware has. -/
+theorem variables_safe : Variables.Promise (Core.Variables.table Core.Variables.Sizes.firmware) :=
+  Core.Variables.table_kept _
+
 end LeanBootAudit
