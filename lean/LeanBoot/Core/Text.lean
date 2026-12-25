@@ -27,6 +27,12 @@ variable {n : UInt64}
       t.get (i + 2) (by simp; omega) * 256 + t.get (i + 3) (by simp; omega)
   else 0
 
+/-- The little-endian number of 16 bits at `i`. A byte outside the input counts as 0. -/
+@[inline] def Input.half (t : @& Input n) (i : UInt64) : UInt64 := t.at i + t.at (i + 1) * 256
+
+/-- The little-endian number of 32 bits at `i`. -/
+@[inline] def Input.word (t : @& Input n) (i : UInt64) : UInt64 := t.half i + t.half (i + 2) * 65536
+
 /-- `reads% t p "text"`: the bytes at `p` are the text's and then a zero, compared one
 by one and only as far as they agree. -/
 syntax "reads% " ident term:max str : term

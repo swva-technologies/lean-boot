@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: MIT
+//! Every pointer that a program passes ends here.
+//!
+//! An address is used only if the page tables map all of the range as memory, and to write as
+//! memory that can be written, and if it is not the firmware's own data. The stack is the
+//! exception, because programs run on it. So a bad pointer gives a status and no fault. What
+//! this cannot see is a wrong pointer to memory of the program itself.
+//!
+//! Interrupts are masked while anything is borrowed from here, so no function of the program
+//! runs meanwhile.
+
+#![allow(unsafe_code)]
+
+use core::mem::MaybeUninit;
+use core::ops::Range;
+use core::ptr;
+
+use lean_boot::tables::Tables;
+use lean_boot_uefi::protocols::{DriverBinding, LoadedImage};
+use lean_boot_uefi::tables::{ConfigurationTable, SystemTable};
+use lean_boot_uefi::{Guid, Status};
+
+/// Types for which any bytes are a value.
+///
+/// # Safety
+///
+/// They are.
+pub(crate) unsafe trait Plain: Copy {}
+// SAFETY: these are numbers, and structures of numbers.
+unsafe impl Plain for u8 {}
+// SAFETY: as above.
+unsafe impl Plain for u32 {}
+// SAFETY: as above.
+unsafe impl Plain for u64 {}
+// SAFETY: as above.
+unsafe impl Plain for Guid {}
+// SAFETY: as above.
+unsafe impl Plain for LoadedImage {}
+// SAFETY: as above.
+unsafe impl Plain for DriverBinding {}
+// SAFETY: as above.
+unsafe impl Plain for SystemTable {}
+// SAFETY: as above.
+unsafe impl Plain for ConfigurationTable {}
+
+/// The memory that programs may name.
+pub(crate) struct Reach {
+    /// The page tables that are on.
+    pub(crate) tables: Tables<'static>,
+    /// The firmware's own data, without the stack.
+    own: Range<u64>,
+}
+
+impl Reach {
+    /// All that the tables map, but for the firmware's own data.
+    pub(crate) const fn new(tables: Tables<'static>, own: Range<u64>) -> Self {
+        Self { tables, own }
+    }
+
+    /// Whether a range can be read, or written.
+    fn may(&self, at: u64, length: u64, written: bool) -> Result<(), Status> {
+        let end = at.checked_add(length).ok_or(Status::INVALID_PARAMETER)?;
+        let own = at < self.own.end && self.own.start < end;
+        if at != 0 && !own && self.tables.each(at, length, |a| a.is_memory(written)) {
+            Ok(())
+        } else {
+            Err(Status::INVALID_PARAMETER)
+        }
+    }
+
+    /// Whether there is code at an address.
+    pub(crate) fn is_code(&self, at: u64) -> bool {
+        at.is_multiple_of(4) && self.tables.each(at, 4, lean_boot::tables::Access::is_code)
+    }
+
+    /// Reads a value, which need not be aligned.
+    pub(crate) fn load<T: Plain>(&self, at: u64) -> Result<T, Status> {
+        self.may(at, size_of::<T>() as u64, false)?;
+        let mut value = MaybeUninit::<T>::uninit();
+        // SAFETY: the range is mapped and is not the firmware's data, any bytes are a `T`, and
+        // all of its bytes are written.
+        unsafe {
+            let to = value.as_mut_ptr().cast::<u8>();
+            ptr::copy_nonoverlapping(pointer(at), to, size_of::<T>());
+            Ok(value.assume_init())
+        }
+    }
+
+    /// Whether [`Self::store`] would work, for calls that must change nothing if it does not.
+    pub(crate) fn can_store<T>(&self, at: u64) -> Result<(), Status> {
+        self.may(at, size_of::<T>() as u64, true)
+    }
+
+    /// Writes a value, to a place that need not be aligned.
+    pub(crate) fn store<T: Copy>(&mut self, at: u64, value: T) -> Result<(), Status> {
+        self.can_store::<T>(at)?;
+        // SAFETY: the range can be written and is not the firmware's data, and nothing is
+        // borrowed from `self`.
+        unsafe { pointer::<T>(at).write_unaligned(value) };
+        Ok(())
+    }
+
+    /// Some bytes, to read.
+    pub(crate) fn bytes(&self, at: u64, length: u64) -> Result<&[u8], Status> {
+        self.may(at, length, false)?;
+        let length = usize::try_from(length).map_err(|_| Status::INVALID_PARAMETER)?;
+        // SAFETY: the range is mapped and is not the firmware's data. Whatever writes to it
+        // needs `self` to itself, or an interrupt.
+        Ok(unsafe { core::slice::from_raw_parts(pointer(at), length) })
+    }
+
+    /// Some bytes, to write.
+    pub(crate) fn bytes_mut(&mut self, at: u64, length: u64) -> Result<&mut [u8], Status> {
+        self.may(at, length, true)?;
+        let length = usize::try_from(length).map_err(|_| Status::INVALID_PARAMETER)?;
+        // SAFETY: the range can be written and is not the firmware's data. It is borrowed with
+        // `self`, so nothing else is.
+        Ok(unsafe { core::slice::from_raw_parts_mut(pointer(at), length) })
+    }
+
+    /// Copies bytes between two ranges, which may overlap.
+    pub(crate) fn copy(&mut self, from: u64, to: u64, length: u64) -> Result<(), Status> {
+        self.may(from, length, false)?;
+        self.may(to, length, true)?;
+        let length = usize::try_from(length).map_err(|_| Status::INVALID_PARAMETER)?;
+        // SAFETY: both ranges are mapped, the second can be written, neither is the firmware's
+        // data, and nothing is borrowed from `self`.
+        unsafe { ptr::copy(pointer::<u8>(from), pointer::<u8>(to), length) };
+        Ok(())
+    }
+
+    /// The loader's copies: reads `file`, and writes to memory that was just allocated for a
+    /// program. The two must not overlap; a write that would is refused.
+    pub(crate) fn split(
+        &mut self,
+        file: Range<u64>,
+        program: Range<u64>,
+    ) -> Result<(&[u8], &mut [u8]), Status> {
+        let lengths = [&file, &program].map(|r| r.end.saturating_sub(r.start));
+        let [file_length, length] = lengths;
+        self.may(file.start, file_length, false)?;
+        self.may(program.start, length, true)?;
+        if file.start < program.end && program.start < file.end {
+            return Err(Status::INVALID_PARAMETER);
+        }
+        let size = |length| usize::try_from(length).map_err(|_| Status::INVALID_PARAMETER);
+        let (file_size, size) = (size(file_length)?, size(length)?);
+        // SAFETY: both ranges are mapped, the second can be written, neither is the firmware's
+        // data, they do not overlap, and both are borrowed with `self`.
+        unsafe {
+            Ok((
+                core::slice::from_raw_parts(pointer(file.start), file_size),
+                core::slice::from_raw_parts_mut(pointer(program.start), size),
+            ))
+        }
+    }
+}
+
+/// The pointer to an address that a program gave as a number.
+fn pointer<T>(at: u64) -> *mut T {
+    ptr::with_exposed_provenance_mut(usize::try_from(at).unwrap_or(0))
+}

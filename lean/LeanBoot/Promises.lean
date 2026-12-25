@@ -943,13 +943,16 @@ inductive Call (Handle Id : Type) where
   | install (handle : Handle) (id : Id) (interface : Nat)
   /-- Takes a protocol off a handle; the last one closes it. -/
   | uninstall (handle : Handle) (id : Id) (interface : Nat)
+  /-- Puts a new interface in the place of a protocol's old one. The handle stays open, also
+  if this is its only protocol. -/
+  | replace (handle : Handle) (id : Id) (old new : Nat)
   /-- Finds a protocol on a handle. -/
   | find (handle : Handle) (id : Id)
 
 /-- The handle a call names, if it names one. -/
 def Call.names {Handle Id : Type} : Call Handle Id → Option Handle
   | .create .. => none
-  | .install h .. | .uninstall h .. | .find h _ => some h
+  | .install h .. | .uninstall h .. | .replace h .. | .find h _ => some h
 
 /-- What a call answers. -/
 inductive Reply (Handle : Type) where
@@ -999,6 +1002,8 @@ def Changes {Handle Id : Type} (rows rows' : List (Row Handle Id)) :
   | .create id interface, .created h => rows'.Perm (⟨h, id, interface⟩ :: rows)
   | .install h id interface, .done => rows'.Perm (⟨h, id, interface⟩ :: rows)
   | .uninstall h id interface, .done => rows.Perm (⟨h, id, interface⟩ :: rows')
+  | .replace h id old new, .done => ∃ others,
+      rows.Perm (⟨h, id, old⟩ :: others) ∧ rows'.Perm (⟨h, id, new⟩ :: others)
   | _, _ => rows' = rows
 
 /-- What the table promises, after any calls with any arguments. -/

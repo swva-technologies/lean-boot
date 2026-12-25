@@ -18,8 +18,11 @@ target=aarch64-unknown-none-softfloat
   cd rust # where `rust-toolchain.toml` applies
   cargo fmt --check
   cargo clippy --locked --all-targets -- -D warnings
-  cargo clippy --locked --target "${target}" -- -D warnings
-  cargo clippy --locked --target "${target}" --features lean-boot/planted-faults -- -D warnings
+  # The UEFI program has a target of its own.
+  firmware=(--locked --workspace --exclude lean-boot-guest --target "${target}")
+  cargo clippy "${firmware[@]}" -- -D warnings
+  cargo clippy "${firmware[@]}" --features lean-boot/planted-faults -- -D warnings
+  cargo clippy --locked -p lean-boot-guest --target aarch64-unknown-uefi -- -D warnings
   cargo test --locked
   # The cores against their specifications, on the host.
   cargo run --locked -p lean-boot-test

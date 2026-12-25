@@ -11,10 +11,16 @@ from rust_tools import ROOT, RUST, run
 
 # Which crate may use which. The test program holds a second reader, so nothing uses it.
 MAY_USE = {
-    "lean-boot": {"lean-boot-memory", "lean-boot-tree"},
+    "lean-boot": {"lean-boot-handles", "lean-boot-loader", "lean-boot-memory", "lean-boot-tree",
+                  "lean-boot-uefi"},
+    "lean-boot-guest": {"lean-boot-uefi"},
+    "lean-boot-handles": set(),
+    "lean-boot-loader": set(),
     "lean-boot-memory": set(),
-    "lean-boot-test": {"lean-boot-memory", "lean-boot-tree"},
+    "lean-boot-test": {"lean-boot-handles", "lean-boot-loader", "lean-boot-memory",
+                       "lean-boot-tree"},
     "lean-boot-tree": set(),
+    "lean-boot-uefi": set(),
 }
 
 

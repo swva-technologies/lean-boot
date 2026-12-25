@@ -12,6 +12,7 @@ namespace LeanBoot.Core.MemoryMap
 
 open LeanBoot.MemoryMap LeanBoot.Spec.MemoryMap
 open Mem (word put)
+open Rows
 
 variable {w : UInt64} {m : Mem w} {s : State}
 

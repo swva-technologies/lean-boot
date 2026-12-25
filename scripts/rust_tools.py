@@ -8,6 +8,8 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RUST = ROOT / "rust"
 TARGET = "aarch64-unknown-none-softfloat"
+# The target of the UEFI program that tests the firmware.
+PROGRAM_TARGET = "aarch64-unknown-uefi"
 
 
 def run(command, **options):
@@ -26,11 +28,11 @@ def llvm(tool):
     return sysroot / "lib/rustlib" / host / "bin" / tool
 
 
-def build(directory, *arguments):
-    """Builds for the target in a directory of its own, and says where the programs are."""
-    run(["cargo", "build", "--locked", "--release", "--target", TARGET,
+def build(directory, *arguments, target=TARGET):
+    """Builds for a target in a directory of its own, and says where the programs are."""
+    run(["cargo", "build", "--locked", "--release", "--target", target,
          "--target-dir", f"target/{directory}", *arguments])
-    return RUST / "target" / directory / TARGET / "release"
+    return RUST / "target" / directory / target / "release"
 
 
 def firmware(planted=False):
@@ -41,3 +43,8 @@ def firmware(planted=False):
     image = elf.with_suffix(".img")
     run([llvm("llvm-objcopy"), "-O", "binary", elf, image])
     return elf, image
+
+
+def program():
+    """Builds the UEFI program that tests the firmware. Returns its file."""
+    return build("guest", "-p", "lean-boot-guest", target=PROGRAM_TARGET) / "lean-boot-guest.efi"

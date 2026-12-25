@@ -72,16 +72,48 @@ specification. The rest is about lists of runs, and that the core does what the 
 says. Checking the whole Lean side from nothing takes 60 seconds on
 four processors.
 
-## The firmware (version 0.3.0)
+## Handles and the program loader (version 0.4.0)
+
+Instructions for one call.
+
+| | Small table (4 protocols): from Lean | in Rust | Large table (500): from Lean | in Rust |
+|---|---|---|---|---|
+| Make a handle | 42 | 19 | 42 | 19 |
+| Add a protocol to it | 161 | 90 | 11,073 | 6,042 |
+| Find that protocol | 108 | 68 | 4,572 | 3,044 |
+| Take it away | 117 | 100 | 4,581 | 4,068 |
+| Refuse a closed handle | 145 | 91 | 9,569 | 6,539 |
+
+| A program of 5 parts and 5 words to relocate | From Lean | in Rust |
+|---|---|---|
+| Read its headers | 1,230 | 1,817 |
+| Find every word | 816 | 744 |
+
+| | Handles | Loader |
+|---|---|---|
+| Machine code of the core, linked alone | 1,100 bytes | 3,748 bytes |
+| Rounds of all loops in one call, on any input, proved | at most 1,024 | at most 97 for the headers, and at most the file's size plus 1 for each word |
+| Specification, lines | 98 | 215 |
+| Running core, lines | 116 | 160 |
+| Proofs, lines | 1,182 in 50 theorems | 1,558 in 40 theorems |
+
+The cores also share 98 lines of code and 242 of proof about text and rows of numbers. Both
+versions of each give the specification's answers: to 17,920 calls on tables of handles, and for
+4,003 programs, of which 4,000 are corrupted from a fixed seed.
+
+## The firmware (version 0.4.0)
 
 | | Bytes |
 |---|---|
-| Image file | 35,704 |
-| Memory it takes, `image_size` | 434,176 |
-| of that, page tables | 262,144 |
-| of that, stacks and their guard page | 77,824 |
-| of that, the memory map | 33,024 |
-| of that, the device tree reader's words | 16,640 |
+| Image file | 195,312 |
+| Memory it takes, `image_size` | 1,077,248 |
+| of that, page tables | 524,288 |
+| of that, stacks and their guard page | 274,432 |
 
-On QEMU's `virt` board with 1 GiB of RAM, 5 of the 64 page tables are used, and the memory map
-has 6 of its 1,024 entries.
+A program runs on the firmware's stack of 256 KiB. UEFI asks for 128 KiB.
+
+On QEMU's `virt` board with 1 GiB of RAM, 6 of the 128 page tables are used at the start, and
+the memory map has 6 of its 1,024 entries.
+
+**The test program.** It makes 1,146 checks, on QEMU's `virt` board and, by hand, on an emulated
+Raspberry Pi 5, whose interrupt controller is a GIC-400. All pass on both.

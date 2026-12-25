@@ -9,19 +9,28 @@ use core::ops::Range;
 use core::panic::PanicInfo;
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
+use lean_boot::events::Events;
 use lean_boot::fault::Frame;
 use lean_boot::memory::{self, Services};
+use lean_boot::opens::{Changes, Uses, Watches};
 use lean_boot::plan::{self, Image, Problem};
-use lean_boot::tables::{Table, Tables};
+use lean_boot::tables::{Table as PageTable, Tables};
+use lean_boot_handles::Table;
 use lean_boot_tree::{Findings, Kind};
+use lean_boot_uefi::tpl;
 
-use crate::pages;
-use crate::registers::Console;
+use crate::images::{self, Images};
+use crate::pointers::Reach;
+use crate::registers::{Console, Interrupts};
+use crate::state::{self, HANDLE_WORDS, LOADER_WORDS, State};
+use crate::time::{self, Clock};
+use crate::{pages, processor, system};
 
 /// Findings there is room for. QEMU's `virt` board has 39.
 const FINDINGS: usize = 256;
-/// Tables there are. Each end of a range of memory needs at most two.
-const TABLES: usize = 64;
+/// Tables there are. Each end of a range of memory needs at most two, and so does each end of
+/// a program.
+const TABLES: usize = 128;
 
 // The image header is that of Linux's arm64 `Image`. Its flags say little-endian, 4 KiB
 // pages, and any base that is a multiple of 2 MiB.
@@ -107,20 +116,88 @@ global_asm!(
     begin = sym begin,
 );
 
-// The vectors. Until something is started that takes interrupts, every exception is a
-// fault that ends the firmware. A fault can come from a full stack, so it gets one of its
-// own, and the two scratch registers go where nothing else is kept.
+// The vectors. The sixth is that of interrupts. Every other exception is a fault that ends the
+// firmware. A fault can come from a full stack, so it gets one of its own, and the two scratch
+// registers go where nothing else is kept.
+//
+// An interrupt keeps all that the function it interrupts may use and that a call may change,
+// on the stack it finds, because more interrupts can come before it is done.
 global_asm!(
     ".section .text.vectors, \"ax\"",
     ".balign 2048",
     "vectors:",
+    ".arch_extension fp",
+    ".arch_extension simd",
     ".irp n, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15",
     ".balign 128",
+    ".if \\n == 5",
+    "sub sp, sp, #720",
+    "b interrupt",
+    ".else",
     "msr tpidr_el1, x0",
     "msr tpidrro_el0, x1",
     "mov x1, #\\n",
     "b save",
+    ".endif",
     ".endr",
+    ".balign 128",
+    "interrupt:",
+    "stp x0, x1, [sp]",
+    "stp x2, x3, [sp, #16]",
+    "stp x4, x5, [sp, #32]",
+    "stp x6, x7, [sp, #48]",
+    "stp x8, x9, [sp, #64]",
+    "stp x10, x11, [sp, #80]",
+    "stp x12, x13, [sp, #96]",
+    "stp x14, x15, [sp, #112]",
+    "stp x16, x17, [sp, #128]",
+    "stp x18, x29, [sp, #144]",
+    "mrs x0, elr_el1",
+    "mrs x1, spsr_el1",
+    "mrs x2, fpsr",
+    "mrs x3, fpcr",
+    "stp x30, x0, [sp, #160]",
+    "stp x1, x2, [sp, #176]",
+    "str x3, [sp, #192]",
+    "add x4, sp, #208",
+    "st1 {{v0.2d, v1.2d, v2.2d, v3.2d}}, [x4], #64",
+    "st1 {{v4.2d, v5.2d, v6.2d, v7.2d}}, [x4], #64",
+    "st1 {{v8.2d, v9.2d, v10.2d, v11.2d}}, [x4], #64",
+    "st1 {{v12.2d, v13.2d, v14.2d, v15.2d}}, [x4], #64",
+    "st1 {{v16.2d, v17.2d, v18.2d, v19.2d}}, [x4], #64",
+    "st1 {{v20.2d, v21.2d, v22.2d, v23.2d}}, [x4], #64",
+    "st1 {{v24.2d, v25.2d, v26.2d, v27.2d}}, [x4], #64",
+    "st1 {{v28.2d, v29.2d, v30.2d, v31.2d}}, [x4]",
+    "mov x29, sp",
+    "bl {interrupted}",
+    "add x4, sp, #208",
+    "ld1 {{v0.2d, v1.2d, v2.2d, v3.2d}}, [x4], #64",
+    "ld1 {{v4.2d, v5.2d, v6.2d, v7.2d}}, [x4], #64",
+    "ld1 {{v8.2d, v9.2d, v10.2d, v11.2d}}, [x4], #64",
+    "ld1 {{v12.2d, v13.2d, v14.2d, v15.2d}}, [x4], #64",
+    "ld1 {{v16.2d, v17.2d, v18.2d, v19.2d}}, [x4], #64",
+    "ld1 {{v20.2d, v21.2d, v22.2d, v23.2d}}, [x4], #64",
+    "ld1 {{v24.2d, v25.2d, v26.2d, v27.2d}}, [x4], #64",
+    "ld1 {{v28.2d, v29.2d, v30.2d, v31.2d}}, [x4]",
+    "ldp x30, x0, [sp, #160]",
+    "ldp x1, x2, [sp, #176]",
+    "ldr x3, [sp, #192]",
+    "msr elr_el1, x0",
+    "msr spsr_el1, x1",
+    "msr fpsr, x2",
+    "msr fpcr, x3",
+    "ldp x18, x29, [sp, #144]",
+    "ldp x16, x17, [sp, #128]",
+    "ldp x14, x15, [sp, #112]",
+    "ldp x12, x13, [sp, #96]",
+    "ldp x10, x11, [sp, #80]",
+    "ldp x8, x9, [sp, #64]",
+    "ldp x6, x7, [sp, #48]",
+    "ldp x4, x5, [sp, #32]",
+    "ldp x2, x3, [sp, #16]",
+    "ldp x0, x1, [sp]",
+    "add sp, sp, #720",
+    "eret",
     ".balign 128",
     "save:",
     "adrp x0, fault_stack_end",
@@ -156,6 +233,7 @@ global_asm!(
     "b {report}",
     size = const size_of::<Frame>(),
     report = sym report,
+    interrupted = sym time::interrupted,
 );
 
 // SAFETY: the linker script defines these. Only their addresses are used.
@@ -180,7 +258,11 @@ struct Memory {
     /// For the memory map.
     map: [u64; memory::WORDS],
     /// For the page tables.
-    tables: [Table; TABLES],
+    tables: [PageTable; TABLES],
+    /// For the handles.
+    handles: [u64; HANDLE_WORDS],
+    /// For the program loader.
+    loader: [u64; LOADER_WORDS],
 }
 
 /// Where the parts of the running image are.
@@ -209,7 +291,9 @@ extern "C" fn begin(tree: *const u8, asked: u64) -> ! {
     static mut MEMORY: Memory = Memory {
         words: [0; _],
         map: [0; _],
-        tables: [const { Table::EMPTY }; TABLES],
+        tables: [const { PageTable::EMPTY }; TABLES],
+        handles: [0; _],
+        loader: [0; _],
     };
     let memory = &raw mut MEMORY;
     // SAFETY: `begin` is entered once, so this is the only reference there ever is.
@@ -224,7 +308,7 @@ extern "C" fn begin(tree: *const u8, asked: u64) -> ! {
         Ok(()) => writeln!(Console, "nothing to boot"),
         Err(problem) => writeln!(Console, "cannot start: {problem}"),
     };
-    power_off()
+    power(Power::Off)
 }
 
 /// The bytes of the device tree at an address, if there is one.
@@ -264,10 +348,17 @@ fn boot(tree: &'static [u8], memory: &'static mut Memory, asked: u64) -> Result<
     if let Some(registers) = plan::console(&findings, &image) {
         plan::map_device(&mut tables, &registers)?;
     }
+    let interrupts = plan::interrupts(&findings)?;
+    plan::map_device(&mut tables, &interrupts.distributor)?;
+    plan::map_device(&mut tables, &interrupts.interface)?;
+    // Later changes to memory next to the firmware must not touch its own entries.
+    tables.divide(image.whole.start, image.whole.end)?;
     // SAFETY: `plan::map` has checked that the image and the device tree are in RAM, and
     // mapped both: code to execute, constants to read, and the rest, stack and borrowed
-    // memory included, as data. The tables live in memory borrowed for good.
+    // memory included, as data. The tables live in memory borrowed for good. Changes to them
+    // are for pages given to programs, which are never the firmware's.
     unsafe { pages::turn_on(&tables, &image) };
+    tables.go_live(pages::LIVE);
     let _ = writeln!(
         Console,
         "page tables on, {} of {TABLES} used",
@@ -275,14 +366,36 @@ fn boot(tree: &'static [u8], memory: &'static mut Memory, asked: u64) -> Result<
     );
     let mut map = memory::set_up(&mut memory.map, &findings, &place, &image)?;
     let _ = memory::describe(&mut map, &mut Console);
-    let mut services = Services::new(map);
+    processor::allow_floating_point();
+    // SAFETY: both sets of registers were just mapped as those of a device.
+    let interrupts = unsafe { Interrupts::new(&interrupts) };
+    state::begin(State {
+        memory: Services::new(map),
+        told: 0,
+        // The stack is not among what programs may not name, since they run on it.
+        reach: Reach::new(tables, image.constants.end..image.guard.end),
+        handles: Table::new(&mut memory.handles),
+        uses: Uses::new(),
+        watches: Watches::new(),
+        changes: Changes::new(),
+        events: Events::new(),
+        clock: Clock::start(interrupts),
+        images: Images::new(),
+        loader: &mut memory.loader,
+        system: 0,
+        leaving: false,
+        ended: false,
+    });
+    state::with(|s| {
+        system::make(s, tree)?;
+        images::name_firmware(s, &image.whole)
+    })
+    .map_err(|_| Problem::Memory(lean_boot_memory::Refusal::OutOfResources))?;
+    time::return_to(tpl::APPLICATION);
     #[cfg(feature = "planted-faults")]
-    {
-        planted::exit(&mut services);
-        planted::cause(asked, &tables, &image);
-    }
+    planted::run(asked, &image, plan::console(&findings, &image));
     #[cfg(not(feature = "planted-faults"))]
-    let _ = (asked, &mut services);
+    let _ = asked;
     Ok(())
 }
 
@@ -306,22 +419,40 @@ fn describe(findings: &Findings<'_>, tree: &Range<u64>, image: &Image) {
     }
 }
 
-/// Turns the machine off, or stops for good if nobody knows how.
-fn power_off() -> ! {
-    /// `SYSTEM_OFF`.
-    const SYSTEM_OFF: u64 = 0x8400_0008;
+/// How the machine ends.
+#[derive(Clone, Copy)]
+pub(crate) enum Power {
+    /// It is turned off.
+    Off,
+    /// It starts again.
+    Reset,
+}
+
+/// Turns the machine off or restarts it, or stops for good if nobody knows how.
+pub(crate) fn power(how: Power) -> ! {
+    let call: u64 = match how {
+        // `SYSTEM_OFF` and `SYSTEM_RESET`.
+        Power::Off => 0x8400_0008,
+        Power::Reset => 0x8400_0009,
+    };
+    processor::mask();
     // SAFETY: the call ends the machine and touches none of its memory.
     unsafe {
         match PSCI.load(Ordering::Relaxed) {
-            1 => asm!("hvc #0", inout("x0") SYSTEM_OFF => _, clobber_abi("C")),
-            2 => asm!("smc #0", inout("x0") SYSTEM_OFF => _, clobber_abi("C")),
+            1 => asm!("hvc #0", inout("x0") call => _, clobber_abi("C")),
+            2 => asm!("smc #0", inout("x0") call => _, clobber_abi("C")),
             _ => {}
         }
     }
     loop {
-        // SAFETY: waits, with every interrupt masked.
-        unsafe { asm!("wfi", options(nomem, nostack, preserves_flags)) };
+        processor::sleep();
     }
+}
+
+/// Says why the firmware cannot go on, and turns the machine off.
+pub(crate) fn stop(why: &str) -> ! {
+    let _ = writeln!(Console, "stopped: {why}");
+    power(Power::Off)
 }
 
 /// Reports a fault and turns the machine off. A fault in here is not reported.
@@ -330,7 +461,7 @@ extern "C" fn report(frame: &Frame) -> ! {
         FAULTED.store(true, Ordering::Relaxed);
         let _ = writeln!(Console, "{frame}");
     }
-    power_off()
+    power(Power::Off)
 }
 
 #[panic_handler]
@@ -339,53 +470,109 @@ fn panic(info: &PanicInfo<'_>) -> ! {
         FAULTED.store(true, Ordering::Relaxed);
         let _ = writeln!(Console, "{info}");
     }
-    power_off()
+    power(Power::Off)
 }
 
 /// Faults the tests ask for, to see that each is caught and reported.
 #[cfg(feature = "planted-faults")]
 mod planted {
     use super::*;
-    use lean_boot::memory::Status;
+    use lean_boot::tables::PAGE;
     use lean_boot_memory::{Kind, Place};
+    use lean_boot_uefi::protocols::{LOADED_IMAGE, LoadedImage};
+    use lean_boot_uefi::{Address, Status};
 
-    /// Tries to end boot services with an old map key, and then with the right one.
-    pub(super) fn exit(services: &mut Services<'_, { memory::WORDS }>) {
-        let said = match rehearse(services) {
-            Ok(()) => "an old map key changes nothing, and the right one ends boot services",
-            Err(_) => "boot services do not end as they should",
-        };
-        let _ = writeln!(Console, "{said}");
-    }
-
-    /// Does so, or gives the status that was not expected.
-    fn rehearse(services: &mut Services<'_, { memory::WORDS }>) -> Result<(), Status> {
-        let map = |services: &mut Services<'_, { memory::WORDS }>| {
-            let mut buffer = [0; 4096];
-            let (status, info) = services.get_memory_map(&mut buffer);
-            (status, info, buffer)
-        };
-        let (_, old, _) = map(services);
-        let at = services.allocate_pages(Place::ANY, Kind::LOADER_DATA, 2)?;
-        // SAFETY: the page is free RAM that was just given to this function.
-        unsafe { store(at) };
-        let before = map(services);
-        let refused = services.exit_boot_services(old.key);
-        if refused != Err(Status::INVALID_PARAMETER) || map(services) != before {
-            return Err(before.0);
+    /// Runs the program that the tests have put into memory, or causes the fault they ask for.
+    ///
+    /// The address of a program is asked for with its lowest bit set. Its first page begins
+    /// with the size of the file, which starts at the second page, and the part to begin with.
+    /// After a part that ends well comes the next.
+    pub(super) fn run(asked: u64, image: &Image, console: Option<Range<u64>>) {
+        agree(image);
+        if asked & 1 == 1 && asked > PAGE {
+            let console = console.map_or(0, |registers| registers.start);
+            let first = state::with(|s| s.reach.load::<u64>((asked & !1).saturating_add(8)));
+            for part in first.unwrap_or(0).. {
+                match program(asked & !1, console, part) {
+                    Ok(true) => {}
+                    Ok(false) => break,
+                    Err(status) => {
+                        let _ = writeln!(Console, "the program cannot run: {:#x}", status.0);
+                        break;
+                    }
+                }
+            }
+            agree(image);
+        } else {
+            cause(asked, image);
         }
-        services.free_pages(at, 2)?;
-        let (_, now, _) = map(services);
-        services.exit_boot_services(now.key)
     }
 
-    /// Checks the page tables, then causes the fault of this number. 0 causes none, and
-    /// the address of a page is one to store to, which may or may not fault.
-    pub(super) fn cause(asked: u64, tables: &Tables<'_>, image: &Image) {
-        let _ = match pages::check::agrees(tables, image.whole.clone()) {
+    /// Runs one part of the program. It is told the part and the address of the console's
+    /// registers in its load options. Says whether there is another part.
+    fn program(at: u64, console: u64, part: u64) -> Result<bool, Status> {
+        let place = |value: *const u64| value.expose_provenance() as Address;
+        let (file, length) = state::with(|s| {
+            let length: u64 = s.reach.load(at)?;
+            let pages = length.div_ceil(PAGE).saturating_add(1);
+            if part == 0 {
+                let there = Place {
+                    mode: 2,
+                    address: at,
+                };
+                s.memory.allocate_pages(there, Kind::LOADER_DATA, pages)?;
+            }
+            Ok::<_, Status>((at.saturating_add(PAGE), length))
+        })?;
+        let options = [console, part, file, length];
+        let firmware = state::with(|s| s.images.firmware());
+        let mut handle = 0;
+        images::load_image(0, firmware, 0, file, length, place(&raw mut handle)).done()?;
+        let handle = core::hint::black_box(handle);
+        state::with(|s| {
+            let id = crate::protocols::protocol(LOADED_IMAGE);
+            let own = s.handles.find(handle, id).map_err(|_| Status::NOT_FOUND)?;
+            let image: LoadedImage = s.reach.load(own)?;
+            let image = LoadedImage {
+                options_size: 32,
+                options: place(options.as_ptr()),
+                ..image
+            };
+            s.reach.store(own, image)
+        })?;
+        let (mut size, mut data) = (0, 0);
+        let status = images::start_image(handle, place(&raw mut size), place(&raw mut data));
+        let (size, data) = core::hint::black_box((size, data));
+        let _ = writeln!(
+            Console,
+            "part {part} ended with {:#x}, {size} bytes",
+            status.0
+        );
+        if data != 0 {
+            state::with(|s| {
+                let _ = write!(Console, "it says: ");
+                for &byte in s.reach.bytes(data, size)?.iter().filter(|b| **b != 0) {
+                    let _ = write!(Console, "{}", char::from(byte));
+                }
+                let _ = writeln!(Console);
+                s.memory.free_pool(data)
+            })?;
+        }
+        Ok(status == Status::SUCCESS)
+    }
+
+    /// Compares the page tables with what the processor finds.
+    fn agree(image: &Image) {
+        let pages = state::with(|s| pages::check::agrees(&s.reach.tables, image.whole.clone()));
+        let _ = match pages {
             Some(pages) => writeln!(Console, "the processor agrees on {pages} pages"),
             None => writeln!(Console, "the processor does not agree with the tables"),
         };
+    }
+
+    /// Causes the fault of this number. 0 causes none, and the address of a page is one to
+    /// store to, which may or may not fault.
+    fn cause(asked: u64, image: &Image) {
         let _ = writeln!(Console, "planted fault {asked}");
         // SAFETY: each of the numbered accesses faults, and no code runs after it. An
         // address is one the test has chosen, that nothing uses.

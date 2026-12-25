@@ -10,10 +10,10 @@ import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
-from rust_tools import build, firmware
+from rust_tools import build, firmware, program
 
 QEMU = ["qemu-system-aarch64", "-cpu", "cortex-a76", "-nographic", "-nodefaults"]
-BOARD = [*QEMU, "-M", "virt,gic-version=2", "-m", "1G", "-serial", "stdio",
+BOARD = [*QEMU, "-M", "virt,gic-version=2", "-m", "1G", "-serial", "stdio", "-no-reboot",
          "-global", "virtio-mmio.force-legacy=false"]
 # The board's RAM, and where QEMU puts the device tree beside a kernel this small.
 RAM = 0x4000_0000
@@ -21,14 +21,18 @@ END = RAM + (1 << 30)
 QEMU_TREE = 0x4800_0000
 # Where a test puts a tree of its own, and pages nothing uses.
 OWN_TREE = 0x5000_0000
+PROGRAM = 0x5C00_0000
 HIDDEN = 0x5400_0000
 KEPT = 0x5800_0000
 MEBIBYTE = 1 << 20
+# How many checks each part of the UEFI program makes.
+CHECKS = [127, 76, 453, 190, 277, 22]
 
 
-def tree(hidden, console=4096, ram=((RAM, END - RAM),)):
-    """A device tree of the board's RAM, console and PSCI, with one `no-map` range and one that
-    is only reserved. The console has this many bytes of registers."""
+def tree(hidden, console=4096, ram=((RAM, END - RAM),), interface=0x1_0000, timer=True):
+    """A device tree of the board's RAM, console, interrupt controller, timer and PSCI, with one
+    `no-map` range and one that is only reserved. The console and the controller's interface have
+    this many bytes of registers."""
     names, structure = b"", b""
 
     def token(*parts):
@@ -52,11 +56,17 @@ def tree(hidden, console=4096, ram=((RAM, END - RAM),)):
         node("memory", {"device_type": b"memory\0", "reg": b"".join(struct.pack(">QQ", *r) for r in ram)})
         node("psci", {"compatible": b"arm,psci-1.0\0", "method": b"hvc\0"})
         node("uart", {"compatible": b"arm,pl011\0", "reg": struct.pack(">QQ", 0x900_0000, console)})
+        node("gic", {"compatible": b"arm,cortex-a15-gic\0", "interrupt-controller": b"",
+                     "#interrupt-cells": struct.pack(">I", 3), "phandle": struct.pack(">I", 1),
+                     "reg": struct.pack(">4Q", 0x800_0000, 0x1_0000, 0x801_0000, interface)})
+        if timer:
+            node("timer", {"compatible": b"arm,armv8-timer\0", "interrupts": b"".join(
+                struct.pack(">3I", 1, number, 0x104) for number in (13, 14, 11, 10))})
         node("reserved-memory", cells, lambda: (
             node("hidden", {"no-map": b"", "reg": struct.pack(">QQ", *hidden)}),
             node("kept", {"reg": struct.pack(">QQ", KEPT, 1)})))
 
-    node("", cells, children)
+    node("", {**cells, "interrupt-parent": struct.pack(">I", 1)}, children)
     token(9)
     start = 40 + 16
     total = start + len(structure) + len(names)
@@ -65,9 +75,10 @@ def tree(hidden, console=4096, ram=((RAM, END - RAM),)):
     return header + bytes(16) + structure + names
 
 
-def boot(image, base=None, at=QEMU_TREE, own=None, asked=0):
+def boot(image, base=None, at=QEMU_TREE, own=None, asked=0, guest=None):
     """Boots an image and returns what it printed. With a base, a stub jumps to it there, with
-    the address of the tree in `x0` and what to ask for in `x1`."""
+    the address of the tree in `x0` and what to ask for in `x1`. A guest is the file of a UEFI
+    program and the part of it to begin with."""
     with tempfile.TemporaryDirectory() as directory:
         here = pathlib.Path(directory)
         if base is None:
@@ -78,6 +89,11 @@ def boot(image, base=None, at=QEMU_TREE, own=None, asked=0):
             (here / "stub").write_bytes(struct.pack("<4I3Q", *code, at, asked, base))
             more = ["-kernel", str(here / "stub"),
                     "-device", f"loader,file={image},addr={base:#x},force-raw=on"]
+        if guest is not None:
+            file, part = guest
+            page = struct.pack("<2Q", len(file), part).ljust(4096, b"\0")
+            (here / "guest").write_bytes(page + file)
+            more += ["-device", f"loader,file={here / 'guest'},addr={PROGRAM:#x},force-raw=on"]
         if own is not None:
             (here / "tree").write_bytes(own)
             more += ["-device", f"loader,file={here / 'tree'},addr={at:#x},force-raw=on"]
@@ -116,6 +132,34 @@ def judged(image, said, given=None, others=()):
     return f"{said}the memory map is right\n"
 
 
+def programs(planted, file):
+    """The tests in which a program runs: the parts of ours that end well, one after the other,
+    and those that must end the machine."""
+    def start(part):
+        return lambda: boot(planted, 0x4400_0000, asked=PROGRAM | 1, guest=(file, part))
+
+    def all_parts():
+        said = start(0)()
+        # The last part turns the machine off after boot services, so nobody is told.
+        wrong = "FAILED" in said or "told of the reset" in said
+        return said + ("a check failed\n" if wrong else "no check failed\n")
+
+    names = ["tables", "memory", "events", "handles", "programs", "the end of boot services"]
+    yield "a program that calls every service", all_parts, [
+        "no check failed", *(f"\n{name}: {count} checks, 0 failed" for name, count in
+                            zip(names, CHECKS, strict=True))]
+    for part, name, said in [
+            (10, "a program that writes to its code", "write to memory that is read-only"),
+            (11, "a program that writes to its constants", "write to memory that is read-only"),
+            (12, "a program that runs code on the stack", "jump to memory that is not code"),
+            (13, "a program that runs its data", "jump to memory that is not code"),
+            (14, "code in memory that was given back", "jump to memory that is not code"),
+            (15, "a program that never ends", "the watchdog timer has run out"),
+            (16, "a program that comes back too late", "stopped: a program came back after"),
+            (17, "a program that hears of the reset", "told of the reset, call 3")]:
+        yield name, start(part), [said]
+
+
 def cases(image, planted):
     """Each test: its name, what it runs, and what must be printed."""
     fine = ["page tables on", "nothing to boot"]
@@ -131,7 +175,6 @@ def cases(image, planted):
 
     agrees = "the processor agrees on"
     yield "page tables read back", ask(0), [agrees, *fine]
-    yield "the end of boot services", ask(0), ["an old map key changes nothing, and the right one ends"]
     faults = [
         (1, "a write to code", "write to memory that is read-only"),
         (2, "a jump to data", "jump to memory that is not code"),
@@ -171,6 +214,12 @@ def cases(image, planted):
             image, boot(image, at, at=OWN_TREE, own=parts), parts,
             [((HIDDEN, 4096), "reserved"), ((KEPT, 1), "boot data")]), [said])
 
+    for name, wrong in [("too few interrupt registers", {"interface": 0x13}),
+                        ("no timer", {"timer": False})]:
+        odd = tree((HIDDEN, 4096), **wrong)
+        yield (name, lambda odd=odd: boot(image, at, at=OWN_TREE, own=odd),
+               ["cannot start: there is no usable GICv2, or no timer"])
+
     # Registers the tree does not give the console are not touched, so nothing is printed.
     for size, said in [(0x33, "silent"), (0x34, "nothing to boot")]:
         yield (f"a console of {size} bytes", lambda size=size: boot(
@@ -188,12 +237,14 @@ def cases(image, planted):
                                          "written in Rust: 4003 answers agree",
                                          "compiled from Lean: 22406 answers agree",
                                          "written in Rust: 22406 answers agree",
+                                         "compiled from Lean: 17920 answers agree",
+                                         "written in Rust: 17920 answers agree",
                                          "instructions compiled from Lean", "exit 0"])
 
 
 def main():
     (_, image), (_, planted) = firmware(), firmware(planted=True)
-    listed = list(cases(image, planted))
+    listed = [*cases(image, planted), *programs(planted, program().read_bytes())]
     failed = 0
     with ThreadPoolExecutor(max_workers=4) as pool:
         for (name, _, wanted), said in zip(listed, pool.map(lambda case: case[1](), listed)):

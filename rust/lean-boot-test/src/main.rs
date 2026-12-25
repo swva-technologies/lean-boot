@@ -9,10 +9,14 @@
 
 #[cfg(target_os = "none")]
 mod bare_metal;
+mod handles;
 mod memory;
+mod programs;
 mod replay;
 mod written;
+mod written_handles;
 mod written_memory;
+mod written_programs;
 
 use lean_boot_tree::{Finding, Refusal};
 
@@ -45,6 +49,30 @@ const MAPS: [(&str, Live); 2] = [
     ("written in Rust", memory::replay::<written_memory::Written>),
 ];
 
+/// A table of handles to replay, with where it may live.
+type Keep = fn(&mut handles::Space) -> Result<usize, replay::Failure>;
+
+/// The tables of handles: the linked one and the one written in Rust.
+const TABLES: [(&str, Keep); 2] = [
+    ("compiled from Lean", handles::replay::<handles::Linked>),
+    (
+        "written in Rust",
+        handles::replay::<written_handles::Written>,
+    ),
+];
+
+/// A program loader to replay.
+type Open = fn() -> Result<usize, replay::Failure>;
+
+/// The program loaders: the linked one and the one written in Rust.
+const LOADERS: [(&str, Open); 2] = [
+    ("compiled from Lean", programs::replay::<programs::Linked>),
+    (
+        "written in Rust",
+        programs::replay::<written_programs::Written>,
+    ),
+];
+
 #[cfg(not(target_os = "none"))]
 fn main() -> Result<(), String> {
     for (name, read) in READERS {
@@ -55,6 +83,15 @@ fn main() -> Result<(), String> {
     for (name, live) in MAPS {
         let calls = live(&mut space).map_err(|e| format!("memory map, {name}: {e}"))?;
         println!("memory map, {name}: {calls} answers agree with the specification");
+    }
+    let mut space = handles::Space::new();
+    for (name, keep) in TABLES {
+        let calls = keep(&mut space).map_err(|e| format!("handles, {name}: {e}"))?;
+        println!("handles, {name}: {calls} answers agree with the specification");
+    }
+    for (name, open) in LOADERS {
+        let calls = open().map_err(|e| format!("programs, {name}: {e}"))?;
+        println!("programs, {name}: {calls} answers agree with the specification");
     }
     Ok(())
 }

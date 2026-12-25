@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Plan
 
-**Status (24 December 2026, version 0.3.0):** steps 1 and 2 are merged. Step 3 is complete
-and in review: the firmware sets up the memory map, and all the promises about memory are kept.
+**Status (24 December 2026, version 0.4.0):** steps 1 to 3 are merged. Step 4 is complete
+and in review: the project's own test program is loaded, calls every boot service and ends boot
+services. The promises about handles and about the program loader are kept.
 
 Steps run in this order. Each is one or more pull requests and starts when the one above
 is merged. A row uses only rows above it. A core goes into the firmware together with its
@@ -52,7 +53,7 @@ through its own EFI stub. Each image is pinned by URL and SHA-256.
 | 3.3 | The memory side of `ExitBootServices` | a stale key changes nothing, in the test too |
 
 The services of 3.2 and 3.3 are safe Rust functions. The functions that a program can call,
-which take pointers, come with the boot services table in row 4.4.
+which take pointers, came with the boot services table in row 4.4.
 
 ## Step 4. Handles, events and programs
 
@@ -152,10 +153,11 @@ places where the exact statement says something the brief did not spell out.
 
 | Risk | Answer |
 |---|---|
-| Proof effort for six parsers | the pilot took about 2,900 lines of proof for 365 of core, and the memory map 4,500 for 329 ([`MEASUREMENTS.md`](../docs/MEASUREMENTS.md)). FAT and the program loader are larger; the parts for loops, memory and text are shared |
-| A distribution's boot loader breaks a rule on memory permissions | D8. Ubuntu's files were read and fit; Debian's and Fedora's are read in step 4 |
-| The image hosts for Debian and Fedora are closed to the build environment | ask the maintainer to allow them before step 4 |
-| QEMU does not model caches, so the maintenance at startup is untested | review now; run on Odo or on a Raspberry Pi 5 under another hypervisor as soon as one can |
+| Proof effort for six parsers | the pilot took about 2,900 lines of proof for 365 of core, the memory map 4,500 for 329, and the program loader 1,600 for 160 ([`MEASUREMENTS.md`](../docs/MEASUREMENTS.md)). FAT is larger; the parts for loops, memory, text and rows are shared |
+| A distribution's boot loader breaks a rule on memory permissions | D8. The proved loader accepts the shim, GRUB and kernels of Ubuntu and Debian. Fedora's have not been read, because its hosts are closed to the build environment |
+| The image hosts for Fedora are closed to the build environment | the maintainer is asked to allow them before step 8. Debian's are open |
+| QEMU does not model caches, so the maintenance at startup and after loading a program is untested | review now; run on Odo or on a Raspberry Pi 5 under another hypervisor as soon as one can |
 | Odo's board differs from QEMU | the contract's sections 8 and 9; run on Odo as soon as it can start a guest |
 | A boot loader keeps so many pool blocks that the map is full, since each block is an entry (D19) | step 8 counts them. Cada's allocator can take the map's place, or its size can grow |
+| The Rust that maps memory from what the device tree says is tested, not proved | proposed to the maintainer: a core that plans the mappings |
 | A distribution's boot loader needs a service EBBR leaves out | step 8 finds it, and the service table records it |

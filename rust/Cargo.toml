@@ -4,10 +4,19 @@
 # `unsafe` is denied but in the modules that `scripts/check_unsafe.py` names.
 [workspace]
 resolver = "3"
-members = ["lean-boot", "lean-boot-memory", "lean-boot-test", "lean-boot-tree"]
+members = [
+    "lean-boot",
+    "lean-boot-guest",
+    "lean-boot-handles",
+    "lean-boot-loader",
+    "lean-boot-memory",
+    "lean-boot-test",
+    "lean-boot-tree",
+    "lean-boot-uefi",
+]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.94"
 license = "MIT"

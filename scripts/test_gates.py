@@ -30,6 +30,7 @@ CORE = "lean/LeanBoot/Core/DeviceTree.lean"
 MAP = "lean/LeanBoot/Core/MemoryMap.lean"
 FACE_CALLS = "rust/lean-boot-tree/build.rs"
 START = "rust/lean-boot/src/start.rs"
+IMAGES = "rust/lean-boot/src/images.rs"
 HEADER = "-- SPDX-License-Identifier: MIT\n"
 DOC = "/-- Planted. -/\n"
 
@@ -130,6 +131,12 @@ CASES = [
     ("a core that does not do what its specification says",
      replace(MAP, "owner tag == 3 && first * 4096 == address", "owner tag == 2 && first * 4096 == address"),
      LEAN, "Refinement/MemoryMap/Calls.lean"),
+    ("a table that loses a protocol's handle",
+     replace("lean/LeanBoot/Core/Handles.lean", "if word m 0 = 0 then put m 3 (next + 1) else m", "m"),
+     LEAN, "Refinement/Handles"),
+    ("a loader that takes writable code",
+     replace("lean/LeanBoot/Core/Loader.lean", "flags / 536870912 % 2", "flags / 268435456 % 2"),
+     LEAN, "Refinement/Loader"),
     ("a core that allocates",
      plant_core(EXPORT + "def planted (x : UInt64) : List UInt64 := [x]\n", "lean_object *(uint64_t)"),
      FACE, "does not stand alone"),
@@ -144,6 +151,27 @@ CASES = [
     ("another answer about memory",
      replace("rust/lean-boot-test/MemoryVectors.lean", ".refused .notFound => [3", ".refused .notFound => [2"),
      REPLAY, "memory map, compiled from Lean: after"),
+    ("another answer about handles",
+     replace("rust/lean-boot-test/HandleVectors.lean", ".taken => [3", ".taken => [2"),
+     REPLAY, "handles, compiled from Lean: after"),
+    ("another answer about programs",
+     replace("rust/lean-boot-test/ProgramVectors.lean", ".error .tooMany => [4]", ".error .tooMany => [3]"),
+     REPLAY, "programs, compiled from Lean: after"),
+    ("a program that may write to its code",
+     replace(IMAGES, "                Access::Code\n", "                Access::Open\n"),
+     FIRMWARE, "FAILED  a program that writes to its code"),
+    ("code that stays when its memory is given back",
+     replace("rust/lean-boot/src/services.rs", "let _ = tables.set(entry.start, end, Some(Access::Data));",
+             "let _ = (tables, end);"),
+     FIRMWARE, "FAILED  code in memory that was given back"),
+    ("pointers to the firmware's own data",
+     replace("rust/lean-boot/src/pointers.rs", "at != 0 && !own &&", "at != 0 && (own || !own) &&"),
+     FIRMWARE, "memory.rs:"),
+    ("an interrupt that changes a register",
+     replace(START, '    "msr fpsr, x2",\n', ""), FIRMWARE, "events.rs:"),
+    ("a watchdog that never comes",
+     replace("rust/lean-boot/src/time.rs", "is_some_and(|time| time <= now)", "is_some_and(|_| false)"),
+     FIRMWARE, "FAILED  a program that never ends"),
     ("a map of another size than the proved one",
      replace("rust/lean-boot-memory/src/lib.rs", "ENTRIES: usize = 1024", "ENTRIES: usize = 1000"),
      REPLAY, "memory map, compiled from Lean: the vectors"),
@@ -160,8 +188,11 @@ CASES = [
      append("rust/lean-boot/src/tables.rs", "/// Planted.\n/// # Safety\n/// None.\npub unsafe fn planted() {}\n"),
      UNSAFE, "lean-boot/src/tables.rs: `unsafe` is not allowed here"),
     ("a listed file with no unsafe",
-     replace("scripts/check_unsafe.py", "ALLOWED = {", 'ALLOWED = {"lean-boot/src/plan.rs",'),
-     UNSAFE, "the compiler sees no `unsafe`"),
+     replace("scripts/check_unsafe.py", "ALLOWED = {", 'ALLOWED = {"lean-boot/src/plan.rs": 1,'),
+     UNSAFE, "lean-boot/src/plan.rs: 0 uses of `unsafe`"),
+    ("more unsafe in a listed file",
+     append("rust/lean-boot/src/pointers.rs", "/// Planted.\n/// # Safety\n/// None.\npub(crate) unsafe fn planted() {}\n"),
+     UNSAFE, "uses of `unsafe`, and the list says"),
     ("a firmware that allocates",
      lambda tree: (append(START, ALLOCATOR)(tree),
                    replace(START, "    let image = image();",
@@ -170,7 +201,7 @@ CASES = [
     ("another image header", replace(START, '".quad 0xa"', '".quad 0x8"'), IMAGE, "image header"),
     ("constants that can be written",
      replace("rust/lean-boot/src/tables.rs", "normal | READ_ONLY | NOT_EXECUTED", "normal | NOT_EXECUTED"),
-     TABLES, "nothing_is_written_and_executed --- FAILED"),
+     TABLES, "only_open_memory_is_written_and_executed --- FAILED"),
 ]
 
 
@@ -190,12 +221,15 @@ def run(case):
 
 
 def main():
+    # With words, only the faults whose names hold one of them.
+    words = sys.argv[1:]
+    cases = [c for c in CASES if not words or any(word in c[0] for word in words)]
     failed = 0
     with ThreadPoolExecutor(max_workers=4) as pool:
-        for case, missed in zip(CASES, pool.map(run, CASES)):
+        for case, missed in zip(cases, pool.map(run, cases)):
             failed += missed is not None
             print(f"MISSED  {case[0]}: {missed}" if missed else f"ok      {case[0]}")
-    print(f"gates: {len(CASES) - failed} of {len(CASES)} planted faults caught")
+    print(f"gates: {len(cases) - failed} of {len(cases)} planted faults caught")
     return 1 if failed else 0
 
 
