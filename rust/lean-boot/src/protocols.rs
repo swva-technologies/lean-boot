@@ -14,7 +14,7 @@ use crate::services::serve;
 use crate::state::{State, with};
 
 /// The longest device path that is accepted, in bytes.
-const LONGEST_PATH: u64 = 4096;
+pub(crate) const LONGEST_PATH: usize = 4096;
 /// The most protocols that one call can install.
 const MOST_LISTED: usize = 32;
 
@@ -688,7 +688,7 @@ pub(crate) fn path_bytes(reach: &Reach, at: Address) -> Result<&[u8], Status> {
         let [kind, sub, low, high] = node.to_le_bytes();
         let length = u64::from(u16::from_le_bytes([low, high]));
         size = size.saturating_add(length);
-        if length < 4 || size > LONGEST_PATH {
+        if length < 4 || size > LONGEST_PATH as u64 {
             return Err(Status::INVALID_PARAMETER);
         }
         if (kind, sub) == (0x7f, 0xff) {

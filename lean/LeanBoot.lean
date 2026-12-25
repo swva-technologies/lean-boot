@@ -17,3 +17,9 @@ import LeanBoot.Refinement.Loader
 import LeanBoot.Spec.Mapping
 import LeanBoot.Core.Mapping
 import LeanBoot.Refinement.Mapping
+import LeanBoot.Spec.Virtqueue
+import LeanBoot.Core.Virtqueue
+import LeanBoot.Refinement.Virtqueue
+import LeanBoot.Spec.Devices
+import LeanBoot.Core.Devices
+import LeanBoot.Refinement.Devices

@@ -19,12 +19,14 @@ use lean_boot_mapping::{Firmware, Tables, Words};
 use lean_boot_tree::{Findings, Kind};
 use lean_boot_uefi::tpl;
 
+use crate::devices::{self, Devices};
 use crate::images::{self, Images};
 use crate::pointers::Reach;
 use crate::registers::{Console, Interrupts};
+use crate::shared::Around;
 use crate::state::{self, HANDLE_WORDS, LOADER_WORDS, State};
 use crate::time::{self, Clock};
-use crate::{pages, processor, system};
+use crate::{pages, path_services, processor, system, terminal};
 
 /// Findings there is room for. QEMU's `virt` board has 39.
 const FINDINGS: usize = 256;
@@ -307,6 +309,9 @@ extern "C" fn begin(tree: *const u8, asked: u64) -> ! {
         Ok(()) => writeln!(Console, "nothing to boot"),
         Err(problem) => writeln!(Console, "cannot start: {problem}"),
     };
+    if done.is_ok() {
+        terminal::say_last("nothing to boot\r\n");
+    }
     power(Power::Off)
 }
 
@@ -381,6 +386,7 @@ fn boot(tree: &'static [u8], memory: &'static mut Memory, asked: u64) -> Result<
         changes: Changes::new(),
         events: Events::new(),
         clock: Clock::start(interrupts),
+        devices: Devices::new(),
         images: Images::new(),
         loader: &mut memory.loader,
         system: 0,
@@ -389,7 +395,14 @@ fn boot(tree: &'static [u8], memory: &'static mut Memory, asked: u64) -> Result<
     });
     state::with(|s| {
         system::make(s, tree)?;
-        images::name_firmware(s, &image.whole())
+        images::name_firmware(s, &image.whole())?;
+        path_services::make(s)?;
+        let around = Around {
+            findings: &findings,
+            tree: &place,
+            image: &image.whole(),
+        };
+        devices::start(s, &around)
     })
     .map_err(|_| Problem::Memory(lean_boot_memory::Refusal::OutOfResources))?;
     time::return_to(tpl::APPLICATION);

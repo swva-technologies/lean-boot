@@ -8,6 +8,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod devices;
 pub mod protocols;
 pub mod tables;
 
@@ -35,20 +36,28 @@ impl Status {
     pub const INVALID_PARAMETER: Self = Self::error(2);
     /// `EFI_UNSUPPORTED`.
     pub const UNSUPPORTED: Self = Self::error(3);
+    /// `EFI_BAD_BUFFER_SIZE`.
+    pub const BAD_BUFFER_SIZE: Self = Self::error(4);
     /// `EFI_BUFFER_TOO_SMALL`.
     pub const BUFFER_TOO_SMALL: Self = Self::error(5);
     /// `EFI_NOT_READY`.
     pub const NOT_READY: Self = Self::error(6);
     /// `EFI_DEVICE_ERROR`.
     pub const DEVICE_ERROR: Self = Self::error(7);
+    /// `EFI_WRITE_PROTECTED`.
+    pub const WRITE_PROTECTED: Self = Self::error(8);
     /// `EFI_OUT_OF_RESOURCES`.
     pub const OUT_OF_RESOURCES: Self = Self::error(9);
+    /// `EFI_MEDIA_CHANGED`.
+    pub const MEDIA_CHANGED: Self = Self::error(13);
     /// `EFI_NOT_FOUND`.
     pub const NOT_FOUND: Self = Self::error(14);
     /// `EFI_ACCESS_DENIED`.
     pub const ACCESS_DENIED: Self = Self::error(15);
     /// `EFI_ALREADY_STARTED`.
     pub const ALREADY_STARTED: Self = Self::error(20);
+    /// `EFI_WARN_UNKNOWN_GLYPH`, which is a warning.
+    pub const WARN_UNKNOWN_GLYPH: Self = Self(1);
 
     /// An error has the highest bit set.
     const fn error(number: u64) -> Self {

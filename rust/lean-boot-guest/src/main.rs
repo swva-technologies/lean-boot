@@ -18,6 +18,8 @@
 #[cfg(target_os = "uefi")]
 mod child;
 #[cfg(target_os = "uefi")]
+mod devices;
+#[cfg(target_os = "uefi")]
 mod drivers;
 #[cfg(target_os = "uefi")]
 mod events;
@@ -33,6 +35,8 @@ mod images;
 mod leave;
 #[cfg(target_os = "uefi")]
 mod memory;
+#[cfg(target_os = "uefi")]
+mod paths;
 #[cfg(target_os = "uefi")]
 mod tables;
 

@@ -355,6 +355,7 @@ fn remove(s: &mut State, handle: Handle) -> Result<(), Status> {
     let end = image.start.saturating_add(image.pages.saturating_mul(PAGE));
     // Nothing may call its functions any more.
     s.events.close_within(image.start, end);
+    s.devices.terminal.forget_within(image.start, end);
     s.watches.end(|event| !s.events.exists(event));
     let freed = free_pages(s, image.start, image.pages);
     if freed == Err(Status::OUT_OF_RESOURCES) {

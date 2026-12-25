@@ -19,6 +19,8 @@ from rust_tools import PROGRAM_TARGET, RUST, TARGET, run
 # Each file, and how many uses of `unsafe` the compiler sees in it.
 ALLOWED = {
     # The faces of the cores, with the declarations their build scripts write.
+    "lean-boot-device/src/calls.rs": 1,
+    "lean-boot-device: calls.rs": 1,
     "lean-boot-handles/src/lib.rs": 6,
     "lean-boot-handles: calls.rs": 1,
     "lean-boot-loader/src/lib.rs": 2,
@@ -27,22 +29,25 @@ ALLOWED = {
     "lean-boot-mapping: calls.rs": 1,
     "lean-boot-memory/src/lib.rs": 9,
     "lean-boot-memory: calls.rs": 1,
+    "lean-boot-queue/src/lib.rs": 3,
+    "lean-boot-queue: calls.rs": 1,
     "lean-boot-tree/src/lib.rs": 2,
     "lean-boot-tree: calls.rs": 1,
-    # The firmware: startup, page tables, device registers.
+    # The firmware: startup, page tables, device registers, and memory that devices share.
     "lean-boot/src/start.rs": 15,
     "lean-boot/src/pages.rs": 6,
-    "lean-boot/src/registers.rs": 11,
+    "lean-boot/src/registers.rs": 12,
+    "lean-boot/src/shared.rs": 3,
     "lean-boot/src/processor.rs": 8,
     # Its calls into programs, the pointers they give it, and its one shared state.
-    "lean-boot/src/calls.rs": 13,
-    "lean-boot/src/pointers.rs": 15,
+    "lean-boot/src/calls.rs": 15,
+    "lean-boot/src/pointers.rs": 17,
     "lean-boot/src/state.rs": 1,
     # The test programs, which are never part of the firmware.
     "lean-boot-test/src/bare_metal.rs": None,
     **{f"lean-boot-guest/src/{name}.rs": None for name in (
-        "child", "drivers", "events", "faults", "guest", "handles", "images", "leave", "memory",
-        "tables")},
+        "child", "devices", "drivers", "events", "faults", "guest", "handles", "images", "leave",
+        "memory", "paths", "tables")},
 }
 
 

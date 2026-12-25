@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Runs the firmware and the cores' test program on an emulated Cortex-A76."""
+"""Runs the firmware and the cores' test program on an emulated Cortex-A76. With words, it runs
+only the tests whose names hold one of them."""
 
+import array
+import json
 import pathlib
 import re
+import socket
 import struct
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from rust_tools import build, firmware, program
@@ -25,15 +30,22 @@ PROGRAM = 0x5C00_0000
 HIDDEN = 0x5400_0000
 KEPT = 0x5800_0000
 MEBIBYTE = 1 << 20
+# A pool for devices that is just large enough for a disk, a console and a source of entropy.
+POOL = (0x5600_0000, (65 + 3 + 1) * 4096)
+# The disks of the tests: their size, the bytes of a block, and whether they can be written.
+DISKS = [(3 * MEBIBYTE, 512, True), (MEBIBYTE, 512, False), (MEBIBYTE, 4096, True)]
 # How many checks each part of the UEFI program makes.
-CHECKS = [127, 76, 453, 190, 277, 22]
+CHECKS = [127, 76, 449, 190, 277, 404, 168, 24]
 
 
 def tree(hidden, console=4096, ram=((RAM, END - RAM),), interface=0x1_0000, timer=True,
-         distributor=0x800_0000):
+         distributor=0x800_0000, devices=0, pool=None, link=2, interrupt=79,
+         trigger=1):
     """A device tree of the board's RAM, console, interrupt controller, timer and PSCI, with one
     `no-map` range and one that is only reserved. The console and the controller's interface have
-    this many bytes of registers."""
+    this many bytes of registers. It has the board's last virtio devices, of which the last has
+    this interrupt. The trigger is 1 for edges and 4 for levels. With a pool, they name the one with
+    the number `link`."""
     names, structure = b"", b""
 
     def token(*parts):
@@ -65,7 +77,15 @@ def tree(hidden, console=4096, ram=((RAM, END - RAM),), interface=0x1_0000, time
                 struct.pack(">3I", 1, number, 0x104) for number in (13, 14, 11, 10))})
         node("reserved-memory", cells, lambda: (
             node("hidden", {"no-map": b"", "reg": struct.pack(">QQ", *hidden)}),
-            node("kept", {"reg": struct.pack(">QQ", KEPT, 1)})))
+            node("kept", {"reg": struct.pack(">QQ", KEPT, 1)}),
+            pool and node("pool", {"compatible": b"restricted-dma-pool\0",
+                                   "reg": struct.pack(">QQ", *pool),
+                                   "phandle": struct.pack(">I", 2)})))
+        for i in range(devices):
+            node(f"virtio{i}", {
+                "compatible": b"virtio,mmio\0", "reg": struct.pack(">QQ", 0xa00_3e00 - 512 * i, 512),
+                "interrupts": struct.pack(">3I", 0, interrupt - 32 - i, trigger),
+                **({"memory-region": struct.pack(">I", link)} if pool else {})})
 
     node("", {**cells, "interrupt-parent": struct.pack(">I", 1)}, children)
     token(9)
@@ -76,20 +96,55 @@ def tree(hidden, console=4096, ram=((RAM, END - RAM),), interface=0x1_0000, time
     return header + bytes(16) + structure + names
 
 
-def boot(image, base=None, at=QEMU_TREE, own=None, asked=0, guest=None):
+def pattern(size):
+    """What a disk of this size holds at first."""
+    return array.array("Q", ((i * 0x9e3779b97f4a7c15 & (1 << 64) - 1) ^ i for i in range(size // 8)))
+
+
+def attach(here):
+    """Makes the disks, and gives QEMU's options for them, a console and entropy."""
+    more = ["-chardev", f"file,id=c,path={here / 'console'}"]
+    for i, (size, block, writable) in enumerate(DISKS):
+        (here / f"disk{i}").write_bytes(pattern(size).tobytes())
+        more += ["-drive", f"if=none,id=d{i},format=raw,file={here}/disk{i}"
+                 f",readonly={'off' if writable else 'on'}", "-device",
+                 f"virtio-blk-device,drive=d{i},logical_block_size={block},physical_block_size={block}"]
+    return [*more, "-device", "virtio-serial-device", "-device", "virtconsole,chardev=c",
+            "-device", "virtio-rng-device"]
+
+
+def attached(here):
+    """What came out of the devices: whether each disk holds what the program wrote, and the
+    text on the console, with a mark for each control character."""
+    said = ""
+    for i, (size, _, writable) in enumerate(DISKS):
+        wanted = pattern(size)
+        if writable:
+            # The third quarter of a writable disk is turned round.
+            for at in range(size // 16, size // 16 + size // 32):
+                wanted[at] ^= (1 << 64) - 1
+        same = (here / f"disk{i}").read_bytes() == wanted.tobytes()
+        said += f"disk {i} is {'right' if same else 'WRONG'}\n"
+    return said + "console: " + ascii((here / "console").read_bytes().decode()) + "\n"
+
+
+def boot(image, base=None, at=QEMU_TREE, own=None, asked=0, guest=None, devices=False, more=(),
+         meet=None):
     """Boots an image and returns what it printed. With a base, a stub jumps to it there, with
     the address of the tree in `x0` and what to ask for in `x1`. A guest is the file of a UEFI
-    program and the part of it to begin with."""
+    program and the part of it to begin with. With devices, what came out of them is added.
+    `meet` talks to the running machine."""
     with tempfile.TemporaryDirectory() as directory:
         here = pathlib.Path(directory)
+        more = list(more)
         if base is None:
-            more = ["-kernel", str(image)]
+            more += ["-kernel", str(image)]
         else:
             # ldr x0, 1f; ldr x1, 2f; ldr x4, 3f; br x4; 1: 2: 3:
             code = [0x58000080, 0x580000a1, 0x580000c4, 0xd61f0080]
             (here / "stub").write_bytes(struct.pack("<4I3Q", *code, at, asked, base))
-            more = ["-kernel", str(here / "stub"),
-                    "-device", f"loader,file={image},addr={base:#x},force-raw=on"]
+            more += ["-kernel", str(here / "stub"),
+                     "-device", f"loader,file={image},addr={base:#x},force-raw=on"]
         if guest is not None:
             file, part = guest
             page = struct.pack("<2Q", len(file), part).ljust(4096, b"\0")
@@ -98,11 +153,100 @@ def boot(image, base=None, at=QEMU_TREE, own=None, asked=0, guest=None):
         if own is not None:
             (here / "tree").write_bytes(own)
             more += ["-device", f"loader,file={here / 'tree'},addr={at:#x},force-raw=on"]
+        if devices:
+            more += attach(here)
+        if meet:
+            return meet(here, more)
         try:
             done = subprocess.run([*BOARD, *more], capture_output=True, text=True, timeout=60)
         except subprocess.TimeoutExpired as e:
             return f"no end after 60 seconds: {e.stdout}"
-    return done.stdout + done.stderr
+        return done.stdout + done.stderr + (attached(here) if devices else "")
+
+
+def session(here, more):
+    """Types on the console of a running machine, and gives what it printed. Then looks at where
+    the devices' queues are."""
+    paths = [here / "terminal", here / "control"]
+    ends = [socket.socket(socket.AF_UNIX) for _ in paths]
+    for end, path in zip(ends, paths):
+        end.bind(str(path))
+        end.listen()
+        end.settimeout(30)
+    options = ["-chardev", f"socket,id=c,path={paths[0]}", "-qmp", f"unix:{paths[1]}",
+               "-device", "virtio-serial-device", "-device", "virtconsole,chardev=c",
+               "-device", "virtio-rng-device", "-drive", "if=none,id=d,driver=null-co,size=1M",
+               "-device", "virtio-blk-device,drive=d"]
+    machine = subprocess.Popen([*BOARD, *more, *options], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    said = ""
+    try:
+        terminal, control = (end.accept()[0] for end in ends)
+        for end in (terminal, control):
+            end.settimeout(20)
+
+        def hear(text):
+            nonlocal said
+            while not said.endswith(text):
+                heard = terminal.recv(4096)
+                if not heard:
+                    raise ConnectionError("the console was closed")
+                said += heard.decode()
+
+        hear("keys:\r\n")
+        for keys, names in [
+                (b"a", ["0000:0061"]), (b"\r", ["0000:000d"]), ("\u00e9z".encode(), ["0000:007a"]),
+                (b"!!", ["0000:0021"] * 2), (b"\x7f", ["0000:0008"]), (b"\x1b[A", ["0001:0000"]),
+                (b"\x1b", ["0017:0000"]), (b"\x1b[24~x", ["0016:0000", "0000:0078"]),
+                (b"0123456789" * 5, [f"0000:003{i}" for i in range(10)] * 5)]:
+            before = time.monotonic()
+            terminal.sendall(keys)
+            hear("".join(f"{name}\r\n" for name in names))
+            if keys == b"\x1b" and time.monotonic() - before < 0.09:
+                said += "an escape character was not waited for"
+        # Half of a key, and then the rest of it.
+        terminal.sendall(b"\x1b")
+        time.sleep(0.02)
+        terminal.sendall(b"[B")
+        hear("0002:0000\r\n")
+        where = queues(control)
+        terminal.sendall(b"q")
+        printed = machine.communicate(timeout=20)[0]
+        return f"{said!r}\n{where}\n{printed}the session is over\n"
+    except (OSError, subprocess.TimeoutExpired) as e:
+        machine.kill()
+        return f"{said!r}\n{e!r}\n{machine.communicate()[0]}"
+    finally:
+        for end in ends:
+            end.close()
+
+
+def queues(control):
+    """Where the devices have their queues, by QEMU's own account."""
+    stream = control.makefile("rw")
+
+    def ask(name, **arguments):
+        json.dump({"execute": name, "arguments": arguments}, stream)
+        stream.flush()
+        for line in stream:
+            answer = json.loads(line)
+            if "return" in answer or "error" in answer:
+                return answer.get("return")
+
+    stream.readline()
+    ask("qmp_capabilities")
+    places = []
+    for device in ask("x-query-virtio"):
+        for number in range(2):
+            queue = ask("x-query-virtio-queue-status", path=device["path"], queue=number)
+            if queue and queue["vring-desc"]:
+                places += [queue["vring-desc"], queue["vring-avail"], queue["vring-used"]]
+                seen = ask("x-query-virtio-queue-element", path=device["path"], queue=number, index=0)
+                # A queue without a request has an empty one there.
+                places += [part["addr"] for part in seen["descs"] if part["len"]] if seen else []
+    start, size = POOL
+    inside = sum(start <= place < start + size for place in places)
+    return f"{inside} of {len(places)} addresses are in the pool"
 
 
 def judged(image, said, given=None, others=()):
@@ -133,22 +277,44 @@ def judged(image, said, given=None, others=()):
     return f"{said}the memory map is right\n"
 
 
+# What the program prints on the console, up to a string that is too long to repeat here.
+PRINTED = (r"\x1b[0;37;40m\x1b[2J\x1b[H\x1b[?25h" r"H\xe9llo, w\xf6rld \u2014 \u2713\r\n" "A??B"
+           "abcdefghijklmnopqrstuvwxyzabc")
+DRAWN = r"\x1b[0;1;33;44m\x1b[5;4H\x1b[?25l\x1b[2J\x1b[H\x1b[2J\x1b[H"
+
+
 def programs(planted, file):
     """The tests in which a program runs: the parts of ours that end well, one after the other,
     and those that must end the machine."""
-    def start(part):
-        return lambda: boot(planted, 0x4400_0000, asked=PROGRAM | 1, guest=(file, part))
+    def start(part, **more):
+        return lambda: boot(planted, 0x4400_0000, asked=PROGRAM | 1, guest=(file, part), **more)
 
     def all_parts():
-        said = start(0)()
+        said = start(0, devices=True)()
         # The last part turns the machine off after boot services, so nobody is told.
         wrong = "FAILED" in said or "told of the reset" in said
         return said + ("a check failed\n" if wrong else "no check failed\n")
 
-    names = ["tables", "memory", "events", "handles", "programs", "the end of boot services"]
+    right = [f"disk {i} is right" for i in range(len(DISKS))]
+    names = ["tables", "memory", "events", "handles", "programs", "disks",
+             "console, entropy and paths", "the end of boot services"]
     yield "a program that calls every service", all_parts, [
-        "no check failed", *(f"\n{name}: {count} checks, 0 failed" for name, count in
+        "no check failed", *right, PRINTED, DRAWN, *(f"\n{name}: {count} checks, 0 failed" for name, count in
                             zip(names, CHECKS, strict=True))]
+    own = {"at": OWN_TREE, "own": tree((HIDDEN, 4096), devices=5, pool=(POOL[0], 200 * 4096))}
+    yield ("devices with a pool", start(5, devices=True, **own),
+           [f"\ndisks: {CHECKS[5]} checks, 0 failed", *right, PRINTED, DRAWN])
+    # Odo's interrupts are triggered by levels, and those of QEMU's board by edges.
+    for kind, trigger in [("edges", 1), ("levels", 4)]:
+        own = {"at": OWN_TREE,
+               "own": tree((HIDDEN, 4096), devices=3, pool=POOL, trigger=trigger)}
+        yield (f"a session by {kind}", start(20, meet=session, **own),
+               ["14 of 14 addresses are in the pool", "the session: ", " checks, 0 failed", "is over"])
+    yield ("a machine without a console", start(22),
+           ["text for \u2713 anybody", "\na plain console: 3 checks, 0 failed"])
+    slow = ["-blockdev", "null-co,node-name=n,size=1048576,latency-ns=13000000000",
+            "-device", "virtio-blk-device,drive=n"]
+    yield "a disk that does not answer", start(21, more=slow), ["\na slow disk: 5 checks, 0 failed"]
     for part, name, said in [
             (10, "a program that writes to its code", "write to memory that is read-only"),
             (11, "a program that writes to its constants", "write to memory that is read-only"),
@@ -226,6 +392,17 @@ def cases(image, planted):
     yield ("a device in hidden memory", lambda odd=odd: boot(image, at, at=OWN_TREE, own=odd),
            ["cannot start: the registers of a device are inside RAM"])
 
+    # Devices that do not get what they need are left out, and the start goes on.
+    for name, said, wrong in [
+            ("a pool that is missing", "its pool is missing", {"link": 9}),
+            ("a pool that is too small", "its pool is too small", {"pool": (POOL[0], 64 * 4096)}),
+            ("a pool with a hidden page", "its pool is too small", {"pool": (HIDDEN, 65 * 4096)}),
+            ("an interrupt that is not there", "its interrupt does not work", {"interrupt": 1019})]:
+        odd = tree((HIDDEN, 4096), **{"devices": 1, "pool": POOL, **wrong})
+        yield (name, lambda odd=odd: boot(image, at, at=OWN_TREE, own=odd, more=[
+            "-drive", "if=none,id=d,driver=null-co,size=1M", "-device", "virtio-blk-device,drive=d"]),
+            [f"device at 0xa003e00 not used: {said}", "nothing to boot"])
+
     # Registers the tree does not give the console are not touched, so nothing is printed.
     for size, said in [(0x33, "silent"), (0x34, "nothing to boot")]:
         yield (f"a console of {size} bytes", lambda size=size: boot(
@@ -247,13 +424,19 @@ def cases(image, planted):
                                          "written in Rust: 17920 answers agree",
                                          "compiled from Lean: 12362 answers agree",
                                          "written in Rust: 12362 answers agree",
+                                         "compiled from Lean: 9360 answers agree",
+                                         "written in Rust: 9360 answers agree",
+                                         "compiled from Lean: 12600 answers agree",
+                                         "written in Rust: 12600 answers agree",
                                          "instructions compiled from Lean", "exit 0"])
 
 
 def main():
     (_, image), (_, planted) = firmware(), firmware(planted=True)
-    listed = [*cases(image, planted), *programs(planted, program().read_bytes())]
-    failed = 0
+    words = sys.argv[1:]
+    listed = [case for case in [*cases(image, planted), *programs(planted, program().read_bytes())]
+              if not words or any(word in case[0] for word in words)]
+    failed = 0 if listed else 1
     with ThreadPoolExecutor(max_workers=4) as pool:
         for (name, _, wanted), said in zip(listed, pool.map(lambda case: case[1](), listed)):
             missing = [text for text in wanted if text not in said]

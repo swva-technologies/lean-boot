@@ -39,6 +39,11 @@ them by saying so. Numbers are never reused.
 | D30 | What is mapped, and with which rights, is decided by a proved core, before step 5 | Maintainer |
 | D31 | That core writes the page tables itself. Only the entry that names a new table is stored by its caller | Default |
 | D32 | A device whose pages hold any byte of RAM, or of the firmware, is refused. At most 256 ranges of RAM are taken | Default |
+| D33 | What a virtio device states of itself is judged by a proved core of its own, and `Promises.lean` gained a list for it. The same core reads the keys of a terminal | Default |
+| D34 | Up to four disks, one console and one source of entropy are used. Each has an area of whole pages of its own | Default |
+| D35 | While the firmware waits for a device it sleeps, with interrupts masked, and handles them itself | Default |
+| D36 | A device that does nothing for 10 seconds while it has work is reset, and the call fails. For the console it is 1 second, and the text is lost | Default |
+| D37 | The console is the first virtio console. Without one, text goes to the PL011 and no key ever comes. Keys that are not ASCII are dropped | Default |
 
 ## D2 — How a core is linked
 
@@ -169,6 +174,50 @@ guest itself was ever at stake.
 
 The core keeps 1,536 words of its own beside the tables, 12 KiB. The firmware's parts, the ranges
 of RAM and which entry names each table are in them.
+
+## D33 — What devices state
+
+A backend can put any number into its registers and its configuration: a disk of 2^64 sectors,
+blocks of 3 bytes, a length that is too large. The brief has every decision on outside data made
+by a proved core, and the promises about the queue say nothing of these numbers. So a second
+small core decides which features are taken, how many blocks a disk has, whether a transfer is on
+the disk, where each request goes on, and where in a pool a device's area lies. Its promises are
+the new list `Devices.Promise`; none of the older lists changed. It also turns the bytes of a
+terminal into keys. That part has a specification and a proof that the core agrees with it, and
+no promise, because a wrong key harms nobody.
+
+## D34 — Areas
+
+A disk's area has a page for its queue and four buffers of 64 KiB, so four requests can be on
+their way at once. Data is copied in and out, with a pool or without one. A program so never
+shares its memory with a backend, which could change it after the firmware has looked. The console
+has three pages and entropy has one.
+
+An area is never given to anybody else, even if its device fails: only a finished reset says that
+a backend has let go. A device whose pool is missing, too small or not usable RAM is left out, and
+the debug console says so. It never falls back to ordinary RAM.
+
+## D35 and D36 — Waiting
+
+A program's call to read a disk returns when the disk is done. In that time no function of an
+event may run, since it could call back into the firmware in the middle of its work. So interrupts
+stay masked, `WFI` still wakes, and the firmware takes each interrupt from the controller itself.
+Functions that became due run when the call ends, as after any other.
+
+The time limit begins again whenever a device finishes something, so a slow disk can take long over
+a large transfer. A device that was reset for its silence is tried again when the program resets it
+through its protocol. For entropy each call tries.
+
+## D37 — Console
+
+Text is collected while an earlier part is on its way, and goes out as one buffer when the device
+is idle or 1 KiB has come together. After a time-out nobody waits for the console again until it
+takes something, so that a console that is stuck costs one second and not one for each string.
+What is left is sent before boot services end and before a reset.
+
+A console that sends keys with accents needs more than one byte for each. EDK II's terminal reads
+UTF-8 there. Boot menus need ASCII and the keys that move the cursor, so this waits for somebody who
+needs it.
 
 ## Open points that need no answer now
 

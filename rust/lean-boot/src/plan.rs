@@ -114,7 +114,7 @@ pub fn map_console(tables: &mut Tables<'_>, found: &Finding) -> Result<(), Probl
 
 /// The bytes of a GICv2 distributor's registers up to the end of the last one the firmware
 /// uses.
-pub const DISTRIBUTOR_EXTENT: u64 = 0x420;
+pub const DISTRIBUTOR_EXTENT: u64 = 0xd00;
 /// The same, of its interface to a processor.
 pub const INTERFACE_EXTENT: u64 = 0x14;
 

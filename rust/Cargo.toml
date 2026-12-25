@@ -6,18 +6,20 @@
 resolver = "3"
 members = [
     "lean-boot",
+    "lean-boot-device",
     "lean-boot-guest",
     "lean-boot-handles",
     "lean-boot-loader",
     "lean-boot-mapping",
     "lean-boot-memory",
+    "lean-boot-queue",
     "lean-boot-test",
     "lean-boot-tree",
     "lean-boot-uefi",
 ]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.94"
 license = "MIT"

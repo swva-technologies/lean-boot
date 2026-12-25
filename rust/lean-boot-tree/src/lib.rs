@@ -93,12 +93,12 @@ pub struct Findings<'w> {
 
 impl<'w> Findings<'w> {
     /// Each finding.
-    pub fn iter(&self) -> impl Iterator<Item = Finding> + use<'w> {
+    pub fn iter(&self) -> impl Iterator<Item = Finding> + Clone + use<'w> {
         self.words.iter().filter_map(|&words| decode(words))
     }
 
     /// Each finding of one kind.
-    pub fn of(&self, kind: Kind) -> impl Iterator<Item = Finding> + use<'w> {
+    pub fn of(&self, kind: Kind) -> impl Iterator<Item = Finding> + Clone + use<'w> {
         self.iter().filter(move |finding| finding.kind == kind)
     }
 

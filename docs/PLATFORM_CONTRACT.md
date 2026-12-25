@@ -58,7 +58,7 @@ the format, or a node it would use with a property that makes no sense, stops th
 | `/psci`, `method` | `hvc` or `smc` | yes, 1.0 or later |
 | `arm,armv8-timer` | the virtual timer's interrupt (third entry) | yes |
 | `arm,cortex-a15-gic` or `arm,gic-400` | distributor and CPU interface | yes |
-| `virtio,mmio` | registers, one interrupt and its trigger type | one block device, one console |
+| `virtio,mmio` | registers, one interrupt and its trigger type. Up to four disks, one console and one source of entropy are used, the first of each in the tree's order | no; without a disk there will be nothing to boot |
 | `/chosen`, `stdout-path` | nothing: the firmware does not read it. EBBR requires it for the operating system | see gap G5 |
 | `arm,pl011` | debug console on QEMU: the first one, if there is one. The firmware never waits for it, so it must accept every byte at once, as QEMU's does | no |
 | `arm,pl031` | the clock on QEMU | no |
@@ -81,8 +81,9 @@ device tree, as Linux expects.
 - The virtual counter and timer only. Odo emulates the physical ones, at one exit an
   access.
 - GICv2: every interrupt in group 0, enabled by `GICD_CTLR` and `GICC_CTLR` bit 0. The
-  firmware enables only the interrupts it uses, and disables them again in
-  `ExitBootServices`. Without a GICv2 and the virtual timer's own interrupt, the start stops.
+  firmware enables only the interrupts it uses, sets their triggers as the device tree says, and
+  disables them again in `ExitBootServices`. The distributor's registers up to `0xcff` have to be
+  there. Without a GICv2 and the virtual timer's own interrupt, the start stops.
 - `WFI` wakes on an enabled pending interrupt even while the processor masks it.
 - PSCI calls used: `PSCI_VERSION`, `SYSTEM_OFF`, `SYSTEM_RESET`. A warm reset is a cold one.
 - Identification registers are read once, at start. Cache maintenance is by address, never
@@ -96,24 +97,34 @@ Virtio 1.2 over MMIO, register version 2. A device with version 1 is ignored.
 |---|---|
 | Registers | aligned 32-bit loads and stores of one register, without write-back, so that a trapped access can be decoded |
 | Configuration space | read at each field's own width, and again if `ConfigGeneration` moved |
-| Features taken | `VERSION_1`, always; `ACCESS_PLATFORM` if offered; for block, `RO`, `BLK_SIZE`, `FLUSH`, `SEG_MAX`, `SIZE_MAX`; for console, none; for entropy, none |
+| Features taken | `VERSION_1`, always; `ACCESS_PLATFORM` if offered; for block, `RO`, `BLK_SIZE`, `FLUSH`, `SIZE_MAX`; for console, none; for entropy, none. `SEG_MAX` is not needed: a request has one buffer of data |
 | Features never taken | `INDIRECT_DESC`, `EVENT_IDX`, `RING_PACKED`, `NOTIFICATION_DATA`, multiport |
-| Queues | split; a power of two no larger than `QueueNumMax`, and at most a fixed limit; at least 4 entries are needed, since a block request takes 3 |
+| Queues | split; a power of two no larger than `QueueNumMax`, and at most 64; at least 4 entries are needed, since a block request takes 3 |
+| Used lengths | must be exact. A read that says it wrote less than its buffers hold has failed, since the rest may be old |
 | Refusals | reads `FEATURES_OK` and `QueueReady` back, and gives up on a device that did not keep them |
-| Interrupts | acknowledges what `InterruptStatus` shows. Works with level and edge triggers |
-| Time limit | a request not completed in time resets the device and reports an error |
+| Interrupts | needed: a device whose interrupt does not work is not used. Both bits are acknowledged without reading `InterruptStatus`, which saves an exit, and the queues are looked at after that. Works with level and edge triggers |
+| Time limit | after 10 seconds without any progress the device is reset and an error reported. After 1 second the console's text is given up |
 | End | resets every device in `ExitBootServices` and waits until its status reads 0 |
 
 Every queue and buffer for a device with a pool lies in that pool, and data is copied in
 and out. The pool is mapped as normal write-back, inner-shareable memory. The firmware
-divides it with fixed-size slots, so it needs a smallest pool; step 5 measures it.
+takes areas of whole pages from it, one after the other, around whatever else is reserved there:
+
+| Device | Area |
+|---|---|
+| Disk | 65 pages: its queue, and four buffers of 64 KiB |
+| Console | 3 pages |
+| Entropy | 1 page |
+
+**The smallest pool** for one of each is 69 pages, 276 KiB, and 65 pages more for each further disk.
+A device that finds no room is not used.
 
 Disks are raw, with 512-byte or 4,096-byte blocks.
 
 ## 6. Smallest RAM
 
 The final number comes from step 8. It is `image_size`, the device tree's copy, the pool
-and what the boot loader takes. The first part is measured: version 0.4.0 takes 1,036 KiB and a
+and what the boot loader takes. The first part is measured: version 0.6.0 takes 1,152 KiB and a
 device tree at most 2 MiB twice, with its copy, so startup alone fits in 6 MiB. The guest
 also needs what its operating system needs, which is much more.
 
@@ -162,7 +173,7 @@ or without this firmware.
 | **G5** | **`/chosen/stdout-path`.** The board's console is a virtio device; VM12.10's UART is for development only | EBBR requires the property. With no UART, a kernel command line that names only `ttyAMA0` has no kernel console, though a login prompt can still appear on `hvc0` | Say what the property names on a release board. The firmware uses the virtio console with or without it |
 | G6 | The clock (VM16.11) has no device type | The firmware needs a driver, and Linux too | PL031, which QEMU `virt` has and Linux drives |
 | G7 | Which block and console features are offered, the queue limits, and what an empty slot shows | Fixes what can be negotiated | Offer `BLK_SIZE`, `FLUSH`, `SEG_MAX`, `SIZE_MAX`; at least 64 entries a queue; no node for an empty slot |
-| G8 | How large the pool is | Bounds the firmware's requests in flight. Linux needs far more than the firmware does | Take the firmware's smallest size from step 5, and size the pool for Linux |
+| G8 | How large the pool is | Bounds the firmware's requests in flight. Linux needs far more than the firmware does | At least 276 KiB for the firmware (section 5), and more for Linux |
 | G9 | A restart clears all guest memory (VM18.5) | Variables are lost at a restart, not only at power-off. So `BootNext` can never take effect, and an installer cannot leave a boot entry. Every boot uses the fallback path | Accept it for now; persistent variables are step 9 |
 | G10 | The loader (VM12.8) has no specification yet | It must honor `image_size` and `flags`, keep the tree at most 2 MiB and 8-byte aligned, and set `x1` to `x3` to 0 | Section 2 above |
 | G11 | What an access to an unclaimed address does is manifest policy (VM12.4) | It may stop the guest | None needed: the firmware makes none |

@@ -68,4 +68,22 @@ theorem mapping_calls_core : Core.Mapping.caller.Promise := Core.Mapping.caller_
 theorem mapping_safe : Mapping.Promise (Core.Mapping.tables Core.Mapping.Sizes.firmware) :=
   Core.Mapping.tables_kept _
 
+/-- The linked call that starts a virtio queue, whatever its words held. -/
+theorem queue_start_core : Core.Virtqueue.starter.Promise := Core.Virtqueue.starter_kept
+
+/-- The two linked calls that use a virtio queue, after any calls before them and whatever the
+device wrote. -/
+theorem queue_calls_core : Core.Virtqueue.caller.Promise := Core.Virtqueue.caller_kept
+
+/-- The driver's side of a virtio queue, as the linked calls keep it in the words the firmware
+has. -/
+theorem queue_safe : Virtqueue.Promise (Core.Virtqueue.queue Core.Virtqueue.Sizes.firmware) :=
+  Core.Virtqueue.queue_kept _
+
+/-- The fourteen linked calls that judge what a device or a terminal says. -/
+theorem devices_core : Core.Devices.caller.Promise := Core.Devices.caller_kept
+
+/-- What the firmware believes of a device, as the linked calls decide it. -/
+theorem devices_safe : Devices.Promise Core.Devices.rules := Core.Devices.rules_kept
+
 end LeanBootAudit
