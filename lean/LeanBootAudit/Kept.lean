@@ -123,4 +123,10 @@ theorem directories_safe : Fat.DirectoryPromise (Core.Fat.directory Core.Fat.Roo
     (Core.Fat.root Core.Fat.Room.firmware) :=
   Core.Fat.directory_kept _
 
+/-- The linked call that finds the next entry of a directory. -/
+theorem names_next_core : Core.Names.finder.Promise := Core.Names.finder_kept
+
+/-- The linked call that compares a name with that entry's two. -/
+theorem names_same_core : Core.Names.comparer.Promise := Core.Names.comparer_kept
+
 end LeanBootAudit

@@ -32,3 +32,6 @@ import LeanBoot.Refinement.Partition
 import LeanBoot.Spec.Fat
 import LeanBoot.Core.Fat
 import LeanBoot.Refinement.Fat
+import LeanBoot.Spec.Names
+import LeanBoot.Core.Names
+import LeanBoot.Refinement.Names
