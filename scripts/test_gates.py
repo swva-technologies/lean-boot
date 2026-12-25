@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: MIT
 """Breaks what each gate checks, in a copy of the tree, and expects the gate to fail."""
 
+import os
 import pathlib
+import queue
 import shutil
 import subprocess
 import sys
@@ -336,15 +338,57 @@ CASES = [
 ]
 
 
-def run(case):
+WORKERS = 4
+# What builds make. That of Cargo is used again for the next fault in the same copy.
+BUILT = {".git", ".lake", "target", "__pycache__"}
+
+
+def contents(tree):
+    """Every file that is not built."""
+    found = {}
+    for directory, names, files in os.walk(tree):
+        names[:] = [name for name in names if name not in BUILT]
+        paths = [pathlib.Path(directory) / name for name in files]
+        found |= {path: path.read_bytes() for path in paths}
+    return found
+
+
+class Copy:
+    """A copy of the tree, which one fault after the other is planted in."""
+
+    def __init__(self, directory):
+        self.tree = pathlib.Path(directory) / "tree"
+        shutil.copytree(ROOT, self.tree, ignore=shutil.ignore_patterns(".git", "target"))
+        subprocess.run(["git", "init", "-q"], cwd=self.tree, check=True)
+        self.good = contents(self.tree)
+
+    def restore(self):
+        """Takes a fault out. Each file that it changed is written again, and so is newer than
+        what was built from it."""
+        now = contents(self.tree)
+        changed = {path for path in now.keys() | self.good.keys() if now.get(path) != self.good.get(path)}
+        for path in changed:
+            if path in self.good:
+                path.write_bytes(self.good[path])
+            else:
+                path.unlink()
+        # Lean's own builds go by what files hold, so those of the good tree are good again.
+        if any(path.is_relative_to(self.tree / "lean") for path in changed):
+            shutil.rmtree(self.tree / ".lake", ignore_errors=True)
+            if (ROOT / ".lake").exists():
+                shutil.copytree(ROOT / ".lake", self.tree / ".lake")
+
+
+def run(case, copies):
     """What the gate missed, or `None` if it caught the fault."""
     _, change, gate, expected = case
-    with tempfile.TemporaryDirectory() as directory:
-        tree = pathlib.Path(directory) / "tree"
-        shutil.copytree(ROOT, tree, ignore=shutil.ignore_patterns(".git", "target"))
-        subprocess.run(["git", "init", "-q"], cwd=tree, check=True)
-        change(tree)
-        done = subprocess.run(gate, cwd=tree, capture_output=True, text=True)
+    copy = copies.get()
+    try:
+        change(copy.tree)
+        done = subprocess.run(gate, cwd=copy.tree, capture_output=True, text=True)
+        copy.restore()
+    finally:
+        copies.put(copy)
     said = done.stdout + done.stderr
     if done.returncode != 0 and expected in said:
         return None
@@ -356,8 +400,11 @@ def main():
     words = sys.argv[1:]
     cases = [c for c in CASES if not words or any(word in c[0] for word in words)]
     failed = 0
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        for case, missed in zip(cases, pool.map(run, cases)):
+    with tempfile.TemporaryDirectory() as directory, ThreadPoolExecutor(WORKERS) as pool:
+        copies = queue.SimpleQueue()
+        for i in range(min(WORKERS, len(cases))):
+            copies.put(Copy(pathlib.Path(directory) / str(i)))
+        for case, missed in zip(cases, pool.map(lambda case: run(case, copies), cases)):
             failed += missed is not None
             print(f"MISSED  {case[0]}: {missed}" if missed else f"ok      {case[0]}")
     print(f"gates: {len(cases) - failed} of {len(cases)} planted faults caught")
