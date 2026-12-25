@@ -38,3 +38,12 @@ import LeanBoot.Refinement.Names
 import LeanBoot.Spec.Variables
 import LeanBoot.Core.Variables
 import LeanBoot.Refinement.Variables
+import LeanBoot.Spec.BootOrder
+import LeanBoot.Core.BootOrder
+import LeanBoot.Refinement.BootOrder
+import LeanBoot.Spec.LoadOption
+import LeanBoot.Core.LoadOption
+import LeanBoot.Refinement.LoadOption
+import LeanBoot.Spec.Clock
+import LeanBoot.Core.Clock
+import LeanBoot.Refinement.Clock

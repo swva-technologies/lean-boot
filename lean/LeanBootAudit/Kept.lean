@@ -139,4 +139,23 @@ theorem variables_calls_core : Core.Variables.caller.Promise := Core.Variables.c
 theorem variables_safe : Variables.Promise (Core.Variables.table Core.Variables.Sizes.firmware) :=
   Core.Variables.table_kept _
 
+/-- The linked call that says what to try next, whatever the two variables hold. -/
+theorem boot_attempt_core : Core.BootOrder.chooser.Promise := Core.BootOrder.chooser_kept
+
+/-- Choosing what to boot, as the firmware does it with that call. -/
+theorem boot_order_safe : BootOrder.Promise Core.BootOrder.choose := Core.BootOrder.choose_kept
+
+/-- The linked call that reads a load option. -/
+theorem load_option_core : Core.LoadOption.reader.Promise := Core.LoadOption.reader_kept
+
+/-- What the firmware makes of a load option, whatever it holds. -/
+theorem load_option_safe : LoadOption.Promise Core.LoadOption.find := Core.LoadOption.find_kept
+
+/-- The linked call that gives the date of what a clock says. -/
+theorem clock_date_core : Core.Clock.reader.Promise := Core.Clock.reader_kept
+
+/-- The linked call that gives what to set a clock to. That and the date go together, by
+`Spec.Clock.count_date` and `Spec.Clock.date_right`. -/
+theorem clock_count_core : Core.Clock.counter.Promise := Core.Clock.counter_kept
+
 end LeanBootAudit
