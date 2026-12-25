@@ -159,6 +159,7 @@ pub fn kind(mut read: impl FnMut(u32) -> u32) -> Option<Kind> {
 /// missed, and what has caused the interrupt does not matter.
 pub fn acknowledge(bus: &mut impl Bus) {
     bus.write(ACKNOWLEDGE, 3);
+    bus.barrier();
 }
 
 /// Makes a device forget everything, and waits until it has let go of its memory.

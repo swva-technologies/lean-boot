@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: MIT
-//! Time and priority levels: the clock's interrupt, waiting, and the calls to functions of
-//! events.
+//! Time and priority levels: interrupts, waiting, and the calls to functions of events.
 //!
 //! There is no regular tick. The clock interrupts when the next timer is due, so a guest that
 //! waits sleeps.
 
 use core::fmt::Write;
 
-use lean_boot::events::{Checked, Timer};
+use lean_boot::events::{Checked, Events, Timer};
 use lean_boot_uefi::{Event, Status, groups, tpl};
 
 use crate::calls;
+use crate::devices::Devices;
 use crate::processor;
-use crate::registers::{Console, Interrupts};
+use crate::registers::{Console, Interrupts, Taken};
 use crate::start::{Power, power};
 use crate::state::{State, with};
 
@@ -50,6 +50,16 @@ impl Clock {
         self.interrupts.stop();
     }
 
+    /// The interrupt controller.
+    pub(crate) const fn interrupts(&mut self) -> &mut Interrupts {
+        &mut self.interrupts
+    }
+
+    /// The time that comes so many milliseconds from now.
+    pub(crate) fn after(&self, milliseconds: u64) -> u64 {
+        processor::now().saturating_add(self.ticks(milliseconds, 1000))
+    }
+
     /// The ticks in a time, rounded up.
     fn ticks(&self, time: u64, per_second: u64) -> u64 {
         let ticks = u128::from(time).saturating_mul(u128::from(self.frequency));
@@ -58,24 +68,61 @@ impl Clock {
 }
 
 /// Sets the clock to interrupt when something is due, and by `also` at the latest.
-fn arm(s: &State, also: Option<u64>) {
-    let times = [s.events.next_due(), s.clock.watchdog, also];
+fn arm(events: &Events, clock: &Clock, devices: &Devices, also: Option<u64>) {
+    let times = [
+        events.next_due(),
+        clock.watchdog,
+        devices.terminal.due(),
+        also,
+    ];
     processor::wake_at(times.into_iter().flatten().min());
+}
+
+/// Sets the clock again after something has changed.
+fn rearm(s: &State) {
+    arm(&s.events, &s.clock, &s.devices, None);
+}
+
+/// Handles one interrupt, if there is one.
+fn service(events: &mut Events, clock: &mut Clock, devices: &mut Devices) {
+    match clock.interrupts.take() {
+        Taken::Nothing => return,
+        Taken::Timer => {
+            let now = processor::now();
+            events.expire(now);
+            devices.terminal.expire(now, events);
+            if clock.watchdog.is_some_and(|time| time <= now) {
+                let _ = writeln!(Console, "the watchdog timer has run out");
+                power(Power::Reset);
+            }
+        }
+        Taken::Device(number) => {
+            if !devices.interrupted(number, events) {
+                clock.interrupts.disable(number);
+            }
+        }
+    }
+    arm(events, clock, devices, None);
+    clock.interrupts.finish();
+}
+
+/// Sleeps until an interrupt comes, and handles it. This is how the firmware waits for a device,
+/// with interrupts masked: functions of events run when the service is done. `false` if it is
+/// `end` already.
+pub(crate) fn nap(events: &mut Events, clock: &mut Clock, devices: &mut Devices, end: u64) -> bool {
+    if processor::now() >= end {
+        return false;
+    }
+    arm(events, clock, devices, Some(end));
+    processor::sleep();
+    service(events, clock, devices);
+    true
 }
 
 /// Handles an interrupt. It is called with interrupts masked.
 pub(crate) extern "C" fn interrupted() {
     let level = with(|s| {
-        if s.clock.interrupts.take() {
-            let now = processor::now();
-            s.events.expire(now);
-            if s.clock.watchdog.is_some_and(|time| time <= now) {
-                let _ = writeln!(Console, "the watchdog timer has run out");
-                power(Power::Reset);
-            }
-            arm(s, None);
-            s.clock.interrupts.finish();
-        }
+        service(&mut s.events, &mut s.clock, &mut s.devices);
         s.events.tpl()
     });
     dispatch(level);
@@ -142,13 +189,26 @@ pub(crate) fn set_timer(s: &mut State, event: Event, kind: u32, time: u64) -> Re
         _ => return Err(Status::INVALID_PARAMETER),
     };
     s.events.set_timer(event, timer, processor::now())?;
-    arm(s, None);
+    rearm(s);
     Ok(())
 }
 
 /// `CheckEvent`.
 pub(crate) fn check_event(event: Event) -> Status {
-    match with(|s| s.events.check(event)) {
+    let checked = with(|s| {
+        if s.events.exists(event) && s.devices.terminal.is_for_keys(event) {
+            // It stays ready for as long as there are keys to read.
+            s.devices.listen(&mut s.events);
+            s.events.collect(event);
+            return if s.devices.terminal.has_keys() {
+                Ok(Checked::Signaled)
+            } else {
+                Err(Status::NOT_READY)
+            };
+        }
+        s.events.check(event)
+    });
+    match checked {
         Ok(Checked::Signaled) => Status::SUCCESS,
         Err(status) => status,
         Ok(Checked::Waiting) => {
@@ -188,7 +248,8 @@ pub(crate) fn wait(count: u64, list: u64) -> Result<u64, (Status, u64)> {
             // Something was signaled since the events were looked at: look again.
             if s.events.signals() == seen {
                 let soon = s.clock.ticks(1, POLLS);
-                arm(s, polled.then(|| processor::now().saturating_add(soon)));
+                let soon = polled.then(|| processor::now().saturating_add(soon));
+                arm(&s.events, &s.clock, &s.devices, soon);
                 // An interrupt that comes now is taken when the state is given back.
                 processor::sleep();
             }
@@ -204,17 +265,17 @@ pub(crate) extern "efiapi" fn stall(microseconds: u64) -> Status {
     });
     while with(|s| {
         if processor::now() >= end {
-            arm(s, None);
+            rearm(s);
             return false;
         }
         if s.events.tpl() < tpl::HIGH_LEVEL {
-            arm(s, Some(end));
+            arm(&s.events, &s.clock, &s.devices, Some(end));
+            processor::sleep();
+            true
         } else {
-            // Nothing else can be handled now, so nothing else should end the sleep.
-            processor::wake_at(Some(end));
+            // Nobody else takes the interrupts now, and one that stays would end every sleep.
+            nap(&mut s.events, &mut s.clock, &mut s.devices, end)
         }
-        processor::sleep();
-        true
     }) {}
     Status::SUCCESS
 }
@@ -223,5 +284,5 @@ pub(crate) extern "efiapi" fn stall(microseconds: u64) -> Status {
 pub(crate) fn set_watchdog(s: &mut State, seconds: u64) {
     let ticks = s.clock.ticks(seconds, 1);
     s.clock.watchdog = (seconds != 0).then(|| processor::now().saturating_add(ticks));
-    arm(s, None);
+    rearm(s);
 }

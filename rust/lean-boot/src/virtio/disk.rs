@@ -50,6 +50,8 @@ pub struct Transfer {
     all: bool,
     /// Whether the device has failed to do a part.
     bad: bool,
+    /// How many requests the device was done with.
+    completed: u64,
 }
 
 impl Transfer {
@@ -61,7 +63,14 @@ impl Transfer {
             asked: 0,
             all: false,
             bad: false,
+            completed: 0,
         }
+    }
+
+    /// How many requests the device was done with. If this goes up, it still works.
+    #[must_use]
+    pub const fn completed(&self) -> u64 {
+        self.completed
     }
 }
 
@@ -217,6 +226,7 @@ impl<B: Bus> Disk<B> {
             let (i, flight) = places
                 .find(|(_, flight)| flight.is_some_and(|f| f.ticket == ticket))
                 .and_then(|(i, flight)| Some((i, flight.take()?)))?;
+            transfer.completed = transfer.completed.saturating_add(1);
             let mut status = [0];
             self.bus.get(status_at(i), &mut status);
             let [status] = status;

@@ -16,7 +16,8 @@ use core::mem::MaybeUninit;
 use core::ops::Range;
 use core::ptr;
 
-use lean_boot_mapping::{Need, Tables};
+use lean_boot_mapping::{Need, PAGE, Tables};
+use lean_boot_uefi::devices::KeyData;
 use lean_boot_uefi::protocols::{DriverBinding, LoadedImage};
 use lean_boot_uefi::tables::{ConfigurationTable, SystemTable};
 use lean_boot_uefi::{Guid, Status};
@@ -29,6 +30,8 @@ use lean_boot_uefi::{Guid, Status};
 pub(crate) unsafe trait Plain: Copy {}
 // SAFETY: these are numbers, and structures of numbers.
 unsafe impl Plain for u8 {}
+// SAFETY: as above.
+unsafe impl Plain for u16 {}
 // SAFETY: as above.
 unsafe impl Plain for u32 {}
 // SAFETY: as above.
@@ -43,6 +46,12 @@ unsafe impl Plain for DriverBinding {}
 unsafe impl Plain for SystemTable {}
 // SAFETY: as above.
 unsafe impl Plain for ConfigurationTable {}
+
+// SAFETY: as above.
+unsafe impl Plain for KeyData {}
+
+/// How many characters of a string are read at a time.
+pub(crate) const PART: usize = 64;
 
 /// The memory that programs may name.
 pub(crate) struct Reach {
@@ -123,6 +132,28 @@ impl Reach {
         // SAFETY: the range is mapped and is not the firmware's data. Whatever writes to it
         // needs `self` to itself, or an interrupt.
         Ok(unsafe { core::slice::from_raw_parts(pointer(at), length) })
+    }
+
+    /// The next characters of a string of UCS-2, up to [`PART`] of them, and how many there are.
+    /// A 0 ends the string. They are the last ones if there are fewer than that before a page
+    /// ends, and the caller goes on after them if none was 0.
+    pub(crate) fn text(&self, at: u64) -> Result<([u16; PART], usize), Status> {
+        let mut part = [0; PART];
+        // What follows the string may not be mapped, so one look stays inside a page.
+        let left = PAGE.wrapping_sub(at & PAGE.wrapping_sub(1)) >> 1;
+        if left == 0 {
+            // One character lies across two pages.
+            if let Some(first) = part.first_mut() {
+                *first = self.load(at)?;
+            }
+            return Ok((part, 1));
+        }
+        let bytes = self.bytes(at, left.min(PART as u64) << 1)?;
+        let (pairs, _) = bytes.as_chunks();
+        for (to, pair) in part.iter_mut().zip(pairs) {
+            *to = u16::from_le_bytes(*pair);
+        }
+        Ok((part, pairs.len().min(PART)))
     }
 
     /// Some bytes, to write.

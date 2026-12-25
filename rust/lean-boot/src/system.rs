@@ -13,7 +13,7 @@ use lean_boot_uefi::{Address, Guid, Handle, Status, groups};
 use crate::protocols as p;
 use crate::services::{self, serve};
 use crate::state::{State, with};
-use crate::{calls, controllers, images, time};
+use crate::{calls, controllers, images, terminal, time};
 
 /// The most configuration tables.
 const TABLES: usize = 32;
@@ -172,7 +172,7 @@ pub(crate) fn make(s: &mut State, tree: &[u8]) -> Result<(), Status> {
             firmware_vendor: at(core::mem::offset_of!(Kept, vendor)),
             firmware_revision: 0,
             padding: 0,
-            // The console comes with the devices.
+            // `set_console` fills these in.
             console_in_handle: 0,
             console_in: 0,
             console_out_handle: 0,
@@ -236,21 +236,36 @@ extern "efiapi" fn install_configuration_table(name: Address, table: Address) ->
     })
 }
 
-/// Takes what is gone after boot services out of the system table.
-fn withdraw(s: &mut State) -> Result<(), Status> {
+/// Puts the console into the system table: its handle, and its protocols for input and output.
+pub(crate) fn set_console(
+    s: &mut State,
+    handle: Handle,
+    input: Address,
+    output: Address,
+) -> Result<(), Status> {
     let system: SystemTable = s.reach.load(s.system)?;
     let system = SystemTable {
-        console_in_handle: 0,
-        console_in: 0,
-        console_out_handle: 0,
-        console_out: 0,
-        standard_error_handle: 0,
-        standard_error: 0,
-        boot_services: 0,
+        console_in_handle: handle,
+        console_in: input,
+        console_out_handle: handle,
+        console_out: output,
+        standard_error_handle: handle,
+        standard_error: output,
         ..system
     };
     s.reach.store(s.system, system)?;
     seal(s, s.system, size_of::<SystemTable>())
+}
+
+/// Takes what is gone after boot services out of the system table.
+fn withdraw(s: &mut State) -> Result<(), Status> {
+    let system: SystemTable = s.reach.load(s.system)?;
+    let system = SystemTable {
+        boot_services: 0,
+        ..system
+    };
+    s.reach.store(s.system, system)?;
+    set_console(s, 0, 0, 0)
 }
 
 /// Ends boot services, if the key is still the map's.
@@ -280,6 +295,10 @@ pub(crate) fn exit_boot_services(image: Handle, key: u64) -> Result<(), Status> 
         s.memory.exit_boot_services(key)?;
         s.events.stop_timers();
         time::set_watchdog(s, 0);
+        // What was printed is sent first. Waiting for that, and for the devices to let go of
+        // their memory, takes the clock.
+        terminal::flush(s);
+        s.devices.stop();
         s.clock.stop();
         s.events.signal_group(groups::EXIT_BOOT_SERVICES);
         Ok::<_, Status>(())

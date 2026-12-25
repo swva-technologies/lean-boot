@@ -14,7 +14,7 @@ use crate::images;
 use crate::registers::Console;
 use crate::start::{Power, power};
 use crate::state::{State, with};
-use crate::{system, time};
+use crate::{system, terminal, time};
 
 /// Does the work of a service, and then calls the functions that became due by it.
 pub(crate) fn serve(work: impl FnOnce(&mut State) -> Result<(), Status>) -> Status {
@@ -307,6 +307,7 @@ pub(crate) extern "efiapi" fn reset_system(kind: u32, _status: Status, _size: u6
         !s.ended
     }) {
         time::settle();
+        with(terminal::flush);
     }
     power(if kind == SHUTDOWN {
         Power::Off

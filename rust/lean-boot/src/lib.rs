@@ -12,5 +12,6 @@ pub mod memory;
 pub mod opens;
 pub mod paths;
 pub mod plan;
+pub mod ring;
 pub mod text;
 pub mod virtio;
