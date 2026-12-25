@@ -10,5 +10,7 @@ pub mod events;
 pub mod fault;
 pub mod memory;
 pub mod opens;
+pub mod paths;
 pub mod plan;
+pub mod text;
 pub mod virtio;
