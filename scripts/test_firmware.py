@@ -38,7 +38,7 @@ POOL = (0x5600_0000, (65 + 3 + 1) * 4096)
 # The disks of the tests: their size, the bytes of a block, and whether they can be written.
 DISKS = [(3 * MEBIBYTE, 512, True), (MEBIBYTE, 512, False), (MEBIBYTE, 4096, True)]
 # How many checks each part of the UEFI program makes.
-CHECKS = [130, 76, 449, 190, 277, 404, 168, 108, 235, 24]
+CHECKS = [130, 76, 449, 190, 277, 404, 168, 115, 235, 24]
 
 
 def tree(hidden, console=4096, ram=((RAM, END - RAM),), interface=0x1_0000, timer=True,

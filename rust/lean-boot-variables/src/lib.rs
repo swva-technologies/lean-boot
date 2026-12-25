@@ -55,6 +55,18 @@ pub struct Space {
     pub used: u64,
 }
 
+impl Space {
+    /// How many bytes the name and the data of one variable may have together, whatever is lost
+    /// where each goes up to a multiple of eight.
+    #[must_use]
+    pub const fn for_one(&self) -> u64 {
+        // A name has an even number of bytes, so the two lose 13 at most. All of them take a
+        // multiple of eight, and so it is enough to keep one more word.
+        const KEPT: u64 = 8 * (HEAD as u64 + 1);
+        self.largest.saturating_sub(KEPT)
+    }
+}
+
 /// The store. It starts with [`Store::start`].
 #[derive(Debug)]
 #[repr(transparent)]

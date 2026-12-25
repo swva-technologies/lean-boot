@@ -5,7 +5,8 @@ use lean_boot_uefi::files::Time;
 use lean_boot_uefi::{Address, Guid, Status};
 
 use crate::devices::text;
-use crate::guest::{NOWHERE, at, conclude, run, same};
+use crate::guest::{NOWHERE, at, call, conclude, run, same};
+use crate::memory::pool;
 
 /// Whose the variables are that UEFI gives a meaning.
 pub(crate) const GLOBAL: Guid = Guid::new(
@@ -207,6 +208,21 @@ fn full() {
     ] {
         same!(space(attributes).0, said);
     }
+    // One can have as much as was said, with its name, and not much more.
+    let (status, data) = pool(4, largest + 8);
+    same!(status, DONE);
+    for (name, size, said) in [
+        ("a", largest - 2, DONE),
+        ("a", 0, DONE),
+        ("ab", largest - 4, DONE),
+        ("ab", 0, DONE),
+        ("ab", largest + 8, Status::OUT_OF_RESOURCES),
+    ] {
+        let name = text::<8>(name);
+        let status = run!(set_variable(at(&name), at(&OURS), BOOT, size, data));
+        same!(status, said);
+    }
+    same!(call!(free_pool(data)), DONE);
     let block = [0x5a_u8; 8192];
     let names: [[u8; 2]; 32] =
         core::array::from_fn(|i| [b'a' + (i / 16) as u8, b'a' + (i % 16) as u8]);

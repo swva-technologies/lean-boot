@@ -300,7 +300,7 @@ pub fn write<const W: usize>(
 }
 
 /// `QueryVariableInfo`. The places are for how much there can be, how much is left, and how much
-/// one variable can have.
+/// one variable can have for its name and its data.
 ///
 /// # Errors
 ///
@@ -327,7 +327,7 @@ pub fn query<const W: usize>(
     }
     for (place, number) in places
         .into_iter()
-        .zip([space.capacity, left, space.largest])
+        .zip([space.capacity, left, space.for_one()])
     {
         put_number(memory, place, number.to_le_bytes())?;
     }

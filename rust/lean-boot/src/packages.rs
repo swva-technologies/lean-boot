@@ -361,8 +361,9 @@ pub struct Text {
 /// The string that a number stands for.
 #[must_use]
 pub fn find(package: &[u8], mut number: u16) -> Option<Text> {
-    // One that stands for another could go round in circles.
-    for _ in 0..16 {
+    // One that stands for another could go round in circles. After as many steps as there are
+    // numbers, it does.
+    for _ in 0..=measure(package)?.last {
         let found = covering(package, number)?;
         match found.holds {
             Holds::Same(other) => number = other,
@@ -478,6 +479,19 @@ mod tests {
         assert_eq!(language(&package), Some(&b"en-US;fr;de"[..]));
         assert!(is_language(b"en-US;fr", b"EN-us"));
         assert!(!is_language(b"en-US;fr", b"en") && !is_language(b"en;fr", b"en;fr"));
+    }
+
+    #[test]
+    fn a_string_can_stand_for_another_that_does_too() {
+        let mut blocks = b"\x10a\0".to_vec();
+        for number in 1..=300_u16 {
+            blocks.push(0x20);
+            blocks.extend(number.to_le_bytes());
+        }
+        blocks.push(0);
+        let package = strings(b"en", &blocks);
+        assert_eq!(text(&package, 301), Some((&b"a"[..], 0)));
+        assert_eq!(text(&package, 302), None);
     }
 
     #[test]
