@@ -149,7 +149,7 @@ pub(crate) fn test() -> Status {
 }
 
 /// The checksum of a table, with 0 in the place of its own.
-fn checksum(at: Address, size: u64) -> u32 {
+pub(crate) fn checksum(at: Address, size: u64) -> u32 {
     let bytes = (0..size).map(|i| {
         if (16..20).contains(&i) {
             0

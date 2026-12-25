@@ -326,6 +326,14 @@ fn contents(system: Address, options: &Options) {
     same!((info.file_size, info.attributes), (PIECES_SIZE, 0x20));
     same!(info.physical_size >= PIECES_SIZE, true);
     same!((info.written, info.created), (WRITTEN, WRITTEN));
+    // FAT keeps only the date of the last read.
+    let midnight = Time {
+        hour: 0,
+        minute: 0,
+        second: 0,
+        ..WRITTEN
+    };
+    same!(info.read, midnight);
     same!(says(data + 80, PIECES), true);
     // All of it, more than there is, to an address that is odd.
     write(data + 1 + PIECES_SIZE, 0x5a_u8);

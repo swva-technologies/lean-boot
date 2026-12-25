@@ -60,7 +60,7 @@ impl Properties {
     pub const AFTER: Self = Self {
         version: 1,
         length: 8,
-        supported: 0x25b0,
+        supported: 0x24b0,
     };
 }
 

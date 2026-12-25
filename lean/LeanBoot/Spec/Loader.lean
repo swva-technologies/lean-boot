@@ -79,6 +79,8 @@ structure Program where
   base : Nat
   /-- 10 for an application, 11 for a driver of the boot services. -/
   subsystem : Nat
+  /-- It has to start at a multiple of so many pages. 0 is as good as 1. -/
+  align : Nat
   /-- What to copy. -/
   parts : List Part
   /-- The start of its table of relocations. -/
@@ -172,7 +174,7 @@ def opened (room : Nat) (file : Bytes) : Except Refusal Program :=
         (if 5 < directories then file.little (optional + 152) 4 else 0)
         (if 5 < directories then file.little (optional + 156) 4 else 0)
       .ok ⟨up size, entry, file.little (optional + 24) 4 + 2 ^ 32 * file.little (optional + 28) 4,
-        subsystem, parts, relocations⟩
+        subsystem, up (file.little (optional + 32) 4), parts, relocations⟩
     else .error .malformed
 
 /-! ## Relocations -/

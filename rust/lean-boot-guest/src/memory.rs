@@ -19,7 +19,7 @@ const BOOT_CODE: u32 = 3;
 const FREE: u32 = 7;
 
 /// Allocates pages, and gives the status and the address.
-fn pages(mode: u32, kind: u32, count: u64, address: Address) -> (Status, Address) {
+pub(crate) fn pages(mode: u32, kind: u32, count: u64, address: Address) -> (Status, Address) {
     let mut place = address;
     let status = call!(allocate_pages(mode, kind, count, at(&raw mut place)));
     (status, place)

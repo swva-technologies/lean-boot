@@ -52,6 +52,10 @@ name = "lean-boot-handles"
 version = "0.7.0"
 
 [[package]]
+name = "lean-boot-init"
+version = "0.7.0"
+
+[[package]]
 name = "lean-boot-loader"
 version = "0.7.0"
 

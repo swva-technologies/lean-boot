@@ -9,7 +9,10 @@ use lean_boot_uefi::protocols::{LOADED_IMAGE, LoadedImage};
 use lean_boot_uefi::tables::{BootServices, RuntimeServices, SystemTable};
 use lean_boot_uefi::{Address, Handle, Status};
 
-use crate::{child, devices, events, faults, files, handles, images, leave, memory, tables};
+use crate::{
+    child, devices, events, faults, files, handles, images, leave, memory, moved,
+    options as boot_options, tables, variables,
+};
 
 static HANDLE: AtomicU64 = AtomicU64::new(0);
 static SYSTEM: AtomicU64 = AtomicU64::new(0);
@@ -96,6 +99,11 @@ pub(crate) fn boot() -> BootServices {
     read(BOOT.load(Relaxed))
 }
 
+/// Has the program use the system table at another address.
+pub(crate) fn move_system(to: Address) {
+    SYSTEM.store(to, Relaxed);
+}
+
 /// The runtime services.
 pub(crate) fn runtime() -> RuntimeServices {
     read(system().runtime_services)
@@ -110,6 +118,16 @@ macro_rules! call {
     }};
 }
 pub(crate) use call;
+
+/// Calls a runtime service.
+macro_rules! run {
+    ($name:ident($($argument:expr),* $(,)?)) => {{
+        let function = $crate::guest::runtime().$name;
+        // SAFETY: as for a boot service.
+        unsafe { function($($argument),*) }
+    }};
+}
+pub(crate) use run;
 
 /// Compares two values and says where they differ.
 macro_rules! same {
@@ -176,13 +194,18 @@ extern "efiapi" fn efi_main(handle: Handle, table: Address) -> Status {
         4 => images::test(&options),
         5 => devices::disks(),
         6 => devices::console(),
-        7 => leave::test(),
+        7 => variables::test(),
+        8 => leave::test(),
         20 => devices::session(),
         21 => devices::slow(),
         22 => devices::plain(),
         23 => files::test(&options),
         24 => files::damaged(),
         25 => files::failing(),
+        26 => boot_options::prepare(&options),
+        27 => boot_options::prepare_long(&options),
+        28 => boot_options::prepare_linux(),
+        29 => moved::test(),
         part @ 10..30 => faults::cause(part),
         part => child::run(part),
     }

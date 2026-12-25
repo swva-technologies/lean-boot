@@ -17,6 +17,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import disk_images
+import linux
 from rust_tools import build, firmware, program
 
 QEMU = ["qemu-system-aarch64", "-cpu", "cortex-a76", "-nographic", "-nodefaults"]
@@ -37,7 +38,7 @@ POOL = (0x5600_0000, (65 + 3 + 1) * 4096)
 # The disks of the tests: their size, the bytes of a block, and whether they can be written.
 DISKS = [(3 * MEBIBYTE, 512, True), (MEBIBYTE, 512, False), (MEBIBYTE, 4096, True)]
 # How many checks each part of the UEFI program makes.
-CHECKS = [127, 76, 449, 190, 277, 404, 168, 24]
+CHECKS = [130, 76, 449, 190, 277, 404, 168, 108, 24]
 
 
 def tree(hidden, console=4096, ram=((RAM, END - RAM),), interface=0x1_0000, timer=True,
@@ -118,6 +119,14 @@ def volumes(file):
     return [(disk_images.gpt([fat12, fat16, None, pattern(1024).tobytes(), fat32]), 512),
             (disk_images.mbr([fat16, None, None, fat12]), 512), (large, 4096),
             (disk_images.gpt([last], block=4096, damage=["header"]), 4096)]
+
+
+def bootable(file):
+    """Two disks. The first volume has the program that every disk can have, and each has the
+    program by another name."""
+    fat12 = disk_images.volume(12, 3000, {"EFI/BOOT/BOOTAA64.EFI": file, "first.efi": file}, 512, 2)
+    fat16 = disk_images.volume(16, 5000, {"second.efi": file, "text.txt": b"no program"}, 512, 4)
+    return [(disk_images.gpt([fat12, pattern(1024).tobytes()]), 512), (disk_images.mbr([fat16]), 512)]
 
 
 # The first read after a write fails, and later the first one of block 0x4e71, where the fourth
@@ -355,6 +364,25 @@ def judged(image, said, given=None, others=()):
     return f"{said}the memory map is right\n"
 
 
+def ran(disk, path, option):
+    """What is printed when an option has started the program."""
+    return [f"{disk} {path} starts", "a started option: 3 checks, 0 failed", f"option {option} started this",
+            "it came back with 0x0"]
+
+
+# What the boot manager does with the options of the program's part 26.
+TRIED = [
+    " 00AB", *ran("GPT", "\\first.efi", "00AB"),
+    "boot option 0001 is missing", "boot option 0002 is damaged", "boot option 0003 is not active",
+    "boot option 0004", *ran("GPT", "\\first.efi", "0004"),
+    "boot option 0005", *ran("MBR", "\\second.efi", "0005"), "GPT \\second.efi is not there",
+    "boot option 0006", *ran("GPT", r"\EFI\BOOT\BOOTAA64.EFI", "0006"),
+    "boot option 0007", "MBR \\text.txt cannot be loaded: 0x8000000000000003",
+    "boot option 0008", "boot option 0009 is too long", "boot option 000C is not active",
+    r"MBR \EFI\BOOT\BOOTAA64.EFI is not there", r"GPT \EFI\BOOT\BOOTAA64.EFI starts",
+    "it came back with 0x800000000000000e", "nothing to boot"]
+
+
 # What the program prints on the console, up to a string that is too long to repeat here.
 PRINTED = (r"\x1b[0;37;40m\x1b[2J\x1b[H\x1b[?25h" r"H\xe9llo, w\xf6rld \u2014 \u2713\r\n" "A??B"
            "abcdefghijklmnopqrstuvwxyzabc")
@@ -375,7 +403,7 @@ def programs(planted, file):
 
     right = [f"disk {i} is right" for i in range(len(DISKS))]
     names = ["tables", "memory", "events", "handles", "programs", "disks",
-             "console, entropy and paths", "the end of boot services"]
+             "console, entropy and paths", "variables and the time", "the end of boot services"]
     yield "a program that calls every service", all_parts, [
         "no check failed", *right, PRINTED, DRAWN, *(f"\n{name}: {count} checks, 0 failed" for name, count in
                             zip(names, CHECKS, strict=True))]
@@ -398,9 +426,31 @@ def programs(planted, file):
         "has a second GUID partition table, and the first is damaged",
         "  partition 1 at 0x22 +", "  partition 5 at ", "  FAT12 at 0x22, 3000 clusters",
         "FAT16 at 0x8, 5000 clusters", "FAT16 at 0x0, 4200 clusters", ", 66000 clusters",
-        "FAT12 at 0x6, 1000 clusters", "\nfiles: 2487 checks, 0 failed", "  partition at 0x4e71 is gone"])
+        "FAT12 at 0x6, 1000 clusters", "\nfiles: 2494 checks, 0 failed", "  partition at 0x4e71 is gone"])
     yield ("a disk that fails once", lambda: start(25, disks=[(*volumes(file)[1], FAILS_ONCE)])(),
            ["\na failing disk: ", " checks, 0 failed"])
+    def tried():
+        said = start(26, disks=bootable(file))().replace("\r", "")
+        said = re.sub(r"VenHw\(\S+?\)/HD\(1,(GPT|MBR),\S+?\)/", r"\1 ", said)
+        # What the boot manager did, without the addresses of the programs.
+        done = [line for line in said.partition("boot option")[2].splitlines() if " at 0x" not in line]
+        return "right order\n" if done == TRIED else said + "\n".join(map(repr, done))
+
+    yield "load options", tried, ["right order"]
+    yield ("a started option that does not end", start(27, disks=bootable(file), more=["-icount", "shift=9"]),
+           ["200 seconds", "the watchdog timer has run out"])
+    yield "runtime services at new addresses", start(29), ["\nnew addresses: ", " checks, 0 failed"]
+
+    def system():
+        files = {"linux.efi": linux.kernel(), "init.cpio": linux.first_files()}
+        disk = disk_images.gpt([disk_images.volume(16, 55_000, files, each=4)])
+        said = start(28, disks=[(disk, 512)])()
+        return said + ("Linux complains" if "firmware bug" in said.lower() else "Linux has no complaints")
+
+    yield ("Linux through its EFI stub", system, [
+        "linux.efi starts", "efi: EFI v2.11 by lean-boot", "user space runs", "mounting the variables: 00000",
+        "reading the variable: 00026\na variable of the test", "opening it for writing: error 00030",
+        "reboot: Restarting system", "Linux has no complaints"])
     for seed in range(4):
         yield (f"damaged disks, seed {seed}", lambda seed=seed: start(24, disks=damaged(seed))(),
                ["\ndamaged disks: ", " checks, 0 failed", " files and directories"])

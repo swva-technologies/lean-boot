@@ -12,6 +12,7 @@ members = [
     "lean-boot-fat",
     "lean-boot-guest",
     "lean-boot-handles",
+    "lean-boot-init",
     "lean-boot-loader",
     "lean-boot-mapping",
     "lean-boot-memory",

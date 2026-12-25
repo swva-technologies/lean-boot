@@ -38,9 +38,15 @@ mod leave;
 #[cfg(target_os = "uefi")]
 mod memory;
 #[cfg(target_os = "uefi")]
+mod moved;
+#[cfg(target_os = "uefi")]
+mod options;
+#[cfg(target_os = "uefi")]
 mod paths;
 #[cfg(target_os = "uefi")]
 mod tables;
+#[cfg(target_os = "uefi")]
+mod variables;
 
 /// The program runs only under UEFI. On the host there is nothing to do.
 #[cfg(not(target_os = "uefi"))]

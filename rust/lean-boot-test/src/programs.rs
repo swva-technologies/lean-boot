@@ -18,7 +18,7 @@ const ROOM: usize = 6;
 /// A program that was read, and can be asked for its words to relocate.
 pub(crate) trait Reads {
     /// Pages, start, address, and kind.
-    fn numbers(&self) -> [u64; 4];
+    fn numbers(&self) -> [u64; 5];
     /// What to copy.
     fn parts(&self) -> impl Iterator<Item = Part>;
     /// The next word to relocate.
@@ -50,8 +50,14 @@ impl Opens for Linked {
 }
 
 impl<const W: usize> Reads for Program<'_, '_, W> {
-    fn numbers(&self) -> [u64; 4] {
-        [self.pages(), self.entry(), self.base(), self.subsystem()]
+    fn numbers(&self) -> [u64; 5] {
+        [
+            self.pages(),
+            self.entry(),
+            self.base(),
+            self.subsystem(),
+            self.align(),
+        ]
     }
     fn parts(&self) -> impl Iterator<Item = Part> {
         Self::parts(self)
@@ -108,7 +114,8 @@ fn agrees<O: Opens, const W: usize>(file: &[u8], vectors: &mut Numbers) -> Resul
     if expected != 0 {
         return Ok(answer.is_err_and(|refusal| status(refusal) == expected));
     }
-    let numbers: [u64; 4] = [
+    let numbers: [u64; 5] = [
+        vectors.next()?,
         vectors.next()?,
         vectors.next()?,
         vectors.next()?,

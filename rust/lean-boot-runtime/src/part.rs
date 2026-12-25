@@ -53,6 +53,23 @@ global_asm!(
     sym query_variable_info,
 );
 
+// The compiler calls this to copy. The one that comes with Rust uses the register x18, which an
+// operating system may need for its interrupts while a service runs.
+global_asm!(
+    ".section .text.memcpy, \"ax\"",
+    ".global memcpy",
+    "memcpy:",
+    "mov x3, x0",
+    "1:",
+    "cbz x2, 2f",
+    "ldrb w4, [x1], #1",
+    "strb w4, [x3], #1",
+    "sub x2, x2, #1",
+    "b 1b",
+    "2:",
+    "ret",
+);
+
 // SAFETY: the linker script puts this at the start of the part's data.
 unsafe extern "C" {
     static mut kept: Tables;

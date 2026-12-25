@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! The tables, and the services that are about neither memory, events nor handles.
 
-use lean_boot_uefi::protocols::DEVICE_TREE_TABLE;
+use lean_boot_uefi::protocols::{DEVICE_TREE_TABLE, RUNTIME_PROPERTIES_TABLE};
 use lean_boot_uefi::tables::{
     BootServices, ConfigurationTable, Header, REVISION, RuntimeServices, SystemTable,
 };
@@ -55,10 +55,19 @@ pub(crate) fn test() -> Status {
     // SAFETY: these are UEFI's own arguments, or wrong ones, and all that is asked is refused.
     unsafe {
         let r = runtime();
-        same!((r.get_time)(0, 0), Status::UNSUPPORTED);
-        same!((r.set_variable)(0, 0, 0, 0, 0), Status::UNSUPPORTED);
-        same!((r.get_variable)(NOWHERE, 0, 0, 0, 0), Status::UNSUPPORTED);
+        same!((r.get_wakeup_time)(0, 0, 0), Status::UNSUPPORTED);
+        same!((r.set_wakeup_time)(0, 0), Status::UNSUPPORTED);
+        same!((r.get_next_high_monotonic_count)(0), Status::UNSUPPORTED);
+        same!((r.convert_pointer)(0, 0), Status::UNSUPPORTED);
+        same!(
+            (r.set_virtual_address_map)(0, 40, 1, 0),
+            Status::UNSUPPORTED
+        );
         same!((r.update_capsule)(0, 0, 0), Status::UNSUPPORTED);
+        same!(
+            (r.query_capsule_capabilities)(0, 0, 0, 0),
+            Status::UNSUPPORTED
+        );
     }
     let mut count = 0_u64;
     same!(
@@ -74,46 +83,52 @@ pub(crate) fn test() -> Status {
     conclude("tables")
 }
 
+/// The configuration table of this name.
+pub(crate) fn find(name: Guid) -> Option<Address> {
+    let table = system();
+    (0..table.configuration_count).find_map(|i| {
+        let place = table
+            .configuration_tables
+            .saturating_add(i.saturating_mul(24));
+        let entry: ConfigurationTable = read(place);
+        (entry.name == name).then_some(entry.table)
+    })
+}
+
 /// The configuration tables.
 fn configuration() {
-    let find = |name: Guid| {
-        let table = system();
-        (0..table.configuration_count).find_map(|i| {
-            let place = table
-                .configuration_tables
-                .saturating_add(i.saturating_mul(24));
-            let entry: ConfigurationTable = read(place);
-            (entry.name == name).then_some(entry.table)
-        })
-    };
     let tree = find(DEVICE_TREE_TABLE).unwrap_or(0);
     same!(tree % 8, 0);
     same!(read::<u32>(tree), 0xd00d_feed_u32.to_be());
+    let properties: [u16; 4] = read(find(RUNTIME_PROPERTIES_TABLE).unwrap_or(0));
+    same!(properties, [1, 8, 0x24b0, 0]);
+    let before = system().configuration_count;
+    same!(before, 3);
     let name = Guid::new(1, 2, 3, [4; 8]);
     let install = |name, table| call!(install_configuration_table(name, table));
     same!(install(at(&name), 0), Status::NOT_FOUND);
     for table in [0x1000, 0x2000] {
         same!(install(at(&name), table), Status::SUCCESS);
         same!(find(name), Some(table));
-        same!(system().configuration_count, 2);
+        same!(system().configuration_count, before + 1);
         system_header();
     }
     same!(install(at(&name), 0), Status::SUCCESS);
-    same!((find(name), system().configuration_count), (None, 1));
+    same!((find(name), system().configuration_count), (None, before));
     for bad in [0, NOWHERE] {
         same!(install(bad, 1), Status::INVALID_PARAMETER);
     }
-    // One place is taken, so 31 more fit.
+    // Three places are taken, so 29 more fit.
     let names: [Guid; 32] = core::array::from_fn(|i| Guid::new(9, i as u16, 9, [9; 8]));
     for (i, name) in names.iter().enumerate() {
-        let full = if i < 31 {
+        let full = if i < 29 {
             Status::SUCCESS
         } else {
             Status::OUT_OF_RESOURCES
         };
         same!(install(at(name), 1), full);
     }
-    for name in names.iter().take(31) {
+    for name in names.iter().take(29) {
         same!(install(at(name), 0), Status::SUCCESS);
     }
     system_header();

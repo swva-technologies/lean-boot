@@ -25,11 +25,18 @@ pub(crate) const MADE: Address = 34;
 /// Takes a partition out of a table, and does not say so.
 pub(crate) const REWRITES: u64 = 35;
 
+/// Says which load option has started it.
+pub(crate) const SAYS: u64 = 36;
+/// Does not end for a long time.
+pub(crate) const WAITS: u64 = 37;
+
 pub(crate) fn run(part: u64) -> Status {
     match part {
         RETURNS => Status::SUCCESS,
         EXITS => deep(20),
         NESTS => nest(),
+        SAYS => crate::options::say(),
+        WAITS => crate::options::wait(),
         REWRITES => crate::files::drop_fourth(),
         MAKES => {
             let parent = read::<LoadedImage>(own(handle())).parent;

@@ -168,13 +168,14 @@ fn load(s: &mut State, parent: Handle, path: Address, file: Range<u64>) -> Resul
             return Err(status);
         }
     };
-    let (entry, subsystem, pages) = (program.entry(), program.subsystem(), program.pages());
+    let (entry, subsystem) = (program.entry(), program.subsystem());
+    let (pages, align) = (program.pages(), program.align());
     let (code, data) = if subsystem == APPLICATION {
         (Kind::LOADER_CODE, Kind::LOADER_DATA)
     } else {
         (Kind::BOOT_CODE, Kind::BOOT_DATA)
     };
-    let base = s.memory.allocate_pages(Place::ANY, code, pages)?;
+    let base = s.memory.allocate_aligned(code, pages, align)?;
     let range = base..base.saturating_add(pages.saturating_mul(PAGE));
     let mut block = 0;
     let loaded = carry_out(s, file, &range).and_then(|()| {

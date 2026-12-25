@@ -154,6 +154,8 @@ fn target_flags(target: &str) -> Result<&'static [&'static str], String> {
             "--target=aarch64-unknown-none",
             "-mgeneral-regs-only",
             "-mstrict-align",
+            // The register belongs to the platform, as `rust/.cargo/config.toml` says.
+            "-ffixed-x18",
         ]),
         "aarch64-unknown-linux-gnu" => Ok(&["--target=aarch64-unknown-linux-gnu", "-fPIC"]),
         "x86_64-unknown-linux-gnu" => Ok(&["--target=x86_64-unknown-linux-gnu", "-fPIC"]),
