@@ -1417,4 +1417,167 @@ structure Promise (r : Rules) : Prop where
 
 end Devices
 
+/-! ## 12. Packages for the HII database
+
+A program gives the database lists of packages. Two kinds are read further, strings and keyboard
+layouts. A package of either kind is read by itself, so places in it count from its start. -/
+
+namespace Hii
+
+/-- Some of the bytes, by themselves. -/
+def part (b : Bytes) (s : Span) : Bytes := ⟨s.length, fun i => b.byte (s.start + i)⟩
+
+/-- A text from `start` up to `end_`: units of `wide` bytes, and only the last one is 0. -/
+def Ends (b : Bytes) (wide start end_ : Nat) : Prop :=
+  (wide = 1 ∨ wide = 2) ∧ end_ ≤ b.size ∧ ∃ k, end_ = start + wide * (k + 1) ∧
+    b.little (start + wide * k) wide = 0 ∧ ∀ i < k, b.little (start + wide * i) wide ≠ 0
+
+/-- A package of strings as a whole. -/
+structure Strings where
+  /-- Where its languages end. They start at 46, and have a 0 at the end that is not one of them. -/
+  languages : Nat
+  /-- Where the first of them ends. -/
+  language : Nat
+  /-- The number after its highest one. -/
+  numbers : Nat
+  /-- Where its blocks end. -/
+  place : Nat
+  /-- The highest number of a font. -/
+  font : Nat
+
+/-- What a number of a package stands for. -/
+structure Block where
+  /-- Where its block starts. -/
+  place : Nat
+  /-- The first number of the block. -/
+  first : Nat
+  /-- What the block is: 2 for texts, 3 for the same as another number, 4 for none. -/
+  kind : Nat
+  /-- The number of a font, or 0. -/
+  font : Nat
+  /-- The other number, if it is the same as that. -/
+  from_ : Nat
+  /-- How many numbers the block has. -/
+  count : Nat
+  /-- Where the next block starts. -/
+  next : Nat
+  /-- How many bytes a unit of a text has. -/
+  wide : Nat
+  /-- Where the text of the number starts, if it has one. -/
+  start : Nat
+  /-- Where that ends, with its 0. -/
+  end_ : Nat
+
+/-- A string of a package. -/
+structure Text where
+  /-- How many bytes a unit has. -/
+  wide : Nat
+  /-- The number of a font, or 0. -/
+  font : Nat
+  /-- Where it starts. -/
+  start : Nat
+  /-- Where it ends, with its 0. -/
+  end_ : Nat
+
+/-- A font of a package of strings. -/
+structure Font where
+  /-- Its number. -/
+  number : Nat
+  /-- Where its size and its style are, 6 bytes. Its name comes after them. -/
+  form : Nat
+  /-- Where its name ends, with its 0. -/
+  end_ : Nat
+  /-- Where to look for the next font. -/
+  next : Nat
+
+/-- What can be asked about a list, or about one package. -/
+structure Reader where
+  /-- Whether to take a list. -/
+  good : (list : Bytes) → Bool
+  /-- The kind of the package at a place, and where the next one starts. -/
+  package : (list : Bytes) → (place : Nat) → Option (Nat × Nat)
+  /-- The first package of a type from a place on. A GUID, as two numbers, is a part of the type 1. -/
+  typed : (list : Bytes) → (kind low high place : Nat) → Option Nat
+  /-- Reads all of a package of strings. -/
+  strings : (package : Bytes) → Option Strings
+  /-- What a number stands for. -/
+  named : (package : Bytes) → (number : Nat) → Option Block
+  /-- The string of a number. -/
+  string : (package : Bytes) → (number : Nat) → Option Text
+  /-- The first font from a place on, or the first of all from 0 on. -/
+  font : (package : Bytes) → (place : Nat) → Option Font
+  /-- Where the name ends in a package that is one font. It starts at 26. -/
+  face : (package : Bytes) → Option Nat
+  /-- Where keyboard layout `i` ends, if it starts at a place. -/
+  layout : (package : Bytes) → (i place : Nat) → Option Nat
+
+/-- Whether so many keyboard layouts can be read, one after the other. -/
+def Layouts (layout : (i place : Nat) → Option Nat) : (count i place : Nat) → Prop
+  | 0, _, _ => True
+  | count + 1, i, place => ∃ next, layout i place = some next ∧ Layouts layout count (i + 1) next
+
+/-- Packages follow one another from a place on. The last one, and only that, is of the kind `df`, and
+the list ends with it. All strings and all keyboard layouts among them can be read. -/
+inductive Tiled (r : Reader) (list : Bytes) : (place : Nat) → Prop where
+  /-- The last one. -/
+  | last {place : Nat} : r.package list place = some (0xdf, list.size) → Tiled r list place
+  /-- One with more after it. -/
+  | more {place kind next : Nat} : r.package list place = some (kind, next) → kind ≠ 0xdf → kind ≠ 0 →
+      (kind = 4 → (r.strings (part list ⟨place, next - place⟩)).isSome = true) →
+      (kind = 9 → Layouts (r.layout (part list ⟨place, next - place⟩)) (list.little (place + 4) 2) 0 6) →
+      Tiled r list next → Tiled r list place
+
+/-- What reading lists and packages promises. -/
+structure Promise (r : Reader) : Prop where
+  /-- A package lies inside the list, with its header, and its GUID if it has one. -/
+  package_inside : ∀ list place kind next, r.package list place = some (kind, next) →
+    kind = (list.byte (place + 3)).toNat ∧ place + 4 ≤ next ∧ next ≤ list.size ∧
+      (kind = 1 → place + 20 ≤ next)
+  /-- A list that is taken has the length that it states, and packages that fill it. -/
+  good_right : ∀ list, r.good list = true → list.little 16 4 = list.size ∧ Tiled r list 20
+  /-- A package that is found has the type that was asked for, and is not the end of the list. -/
+  typed_right : ∀ list kind low high place found, r.typed list kind low high place = some found →
+    place ≤ found ∧ kind ≠ 0xdf ∧ (∃ next, r.package list found = some (kind, next)) ∧
+      (kind = 1 → list.little (found + 4) 8 = low ∧ list.little (found + 12) 8 = high)
+  /-- The languages of a package lie inside it. All end with a 0, and the first with a 0 or a
+  semicolon. The blocks end with a 0 too. -/
+  strings_right : ∀ package all, r.strings package = some all →
+    46 ≤ all.language ∧ all.language ≤ all.languages ∧ all.languages < package.size ∧
+      package.byte all.languages = 0 ∧
+      (package.byte all.language = 0 ∨ package.byte all.language = 0x3b) ∧
+      (∀ i, 46 ≤ i → i < all.languages → package.byte i ≠ 0) ∧
+      (∀ i, 46 ≤ i → i < all.language → package.byte i ≠ 0x3b) ∧
+      all.place < package.size ∧ package.byte all.place = 0 ∧
+      1 ≤ all.numbers ∧ all.numbers ≤ 0x10000 ∧ all.font < 256
+  /-- The numbers of a package are those from 1 up to its highest one. -/
+  numbers_right : ∀ package all, r.strings package = some all →
+    ∀ number, (r.named package number).isSome = true ↔ 1 ≤ number ∧ number < all.numbers
+  /-- A number is one of its block, and the block lies inside. -/
+  named_right : ∀ package number b, r.named package number = some b →
+    b.first ≤ number ∧ number < b.first + b.count ∧ b.first + b.count ≤ 0x10000 ∧
+      b.place < b.next ∧ b.next ≤ package.size ∧ b.font < 256 ∧
+      (b.kind = 2 → b.place < b.start ∧ b.end_ ≤ b.next ∧ Ends package b.wide b.start b.end_)
+  /-- A string lies inside, and has a 0 at its end and none before. -/
+  string_right : ∀ package number text, r.string package number = some text →
+    Ends package text.wide text.start text.end_ ∧ text.font < 256
+  /-- It is the text that its number stands for, or the string of the number that this one is the same
+  as, however long the way to it is. -/
+  string_same : ∀ package number b, r.named package number = some b → r.string package number =
+    if b.kind = 2 then some ⟨b.wide, b.font, b.start, b.end_⟩
+    else if b.kind = 3 then r.string package b.from_ else none
+  /-- A number without a block has no string. -/
+  string_none : ∀ package number, r.named package number = none → r.string package number = none
+  /-- A font lies inside, with its name. The place for the next one is further on, so that whoever
+  asks for one after the other comes to an end. -/
+  font_right : ∀ package place font, r.font package place = some font →
+    font.number < 256 ∧ 0 < font.form ∧ Ends package 2 (font.form + 6) font.end_ ∧
+      font.end_ ≤ font.next ∧ place < font.next ∧ font.next ≤ package.size
+  /-- So does the name of the font that a package is. -/
+  face_right : ∀ package end_, r.face package = some end_ → Ends package 2 26 end_
+  /-- A keyboard layout lies inside, with its length, its GUID and 5 bytes more. -/
+  layout_inside : ∀ package i place next, r.layout package i place = some next →
+    place + 23 ≤ next ∧ next ≤ package.size
+
+end Hii
+
 end LeanBoot

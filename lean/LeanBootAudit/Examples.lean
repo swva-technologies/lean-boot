@@ -131,4 +131,10 @@ example {Name : Type} (m : Variables.Machine Name) (s : m.State) (h : Variables.
 example : ¬ LoadOption.Promise fun _ => some (⟨0, 0⟩, ⟨0, 0⟩) := fun h =>
   absurd (h.path_ends (bytesOf []) _ _ rfl).1 (by decide)
 
+/-- A reader of packages that takes any list, and finds no package in it. -/
+example : ¬ Hii.Promise
+    ⟨fun _ => true, fun _ _ => none, fun _ _ _ _ _ => none, fun _ => none, fun _ _ => none,
+      fun _ _ => none, fun _ _ => none, fun _ => none, fun _ _ _ => none⟩ := fun h =>
+  absurd (h.good_right (bytesOf [1]) rfl).1 (by decide)
+
 end LeanBootAudit

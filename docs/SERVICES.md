@@ -255,4 +255,4 @@ The HII protocols of step 7. Their first argument is not used.
 | `GetString`, `GetLanguages`, `GetSecondaryLanguages` | size: read and write. Buffer: write, if it is large enough. The font's place: write, if not 0 |
 
 A function that hears of changes learns where the package is in the database, so a program can write
-there. Each use reads the package with the same care again.
+there. Each use reads the package with the proved core again.

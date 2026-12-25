@@ -29,6 +29,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("Names", "NameVectors.lean", "names.vectors"),
         ("Variables", "VariableVectors.lean", "variables.vectors"),
         ("BootOrder", "BootVectors.lean", "boot.vectors"),
+        ("Hii", "PackageVectors.lean", "packages.vectors"),
     ] {
         let generator = here.join(generator);
         println!("cargo::rerun-if-changed={}", generator.display());

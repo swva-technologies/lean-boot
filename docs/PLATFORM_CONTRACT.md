@@ -125,7 +125,7 @@ partitions and the FAT volumes, and again after a program has written to them (D
 ## 6. Smallest RAM
 
 The final number comes from step 8. It is `image_size`, the device tree's copy, the pool
-and what the boot loader takes. The first part is measured: version 0.8.0 takes 1,468 KiB,
+and what the boot loader takes. The first part is measured: version 0.8.1 takes 1,472 KiB,
 192 KiB for the part that stays for the operating system,
 another 516 KiB while it looks for partitions, and a device tree at most 2 MiB twice, with its copy,
 so startup alone fits in 6 MiB. The guest

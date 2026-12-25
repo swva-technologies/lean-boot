@@ -61,6 +61,7 @@ them by saying so. Numbers are never reused.
 | D52 | The runtime services never use the register x18, and a gate reads their machine code to see it | Default |
 | D53 | The HII database and string protocols are built in step 7 | Maintainer |
 | D54 | The test of a Linux kernel takes Ubuntu's 6.8.0-31 from its package, by URL and SHA-256. `zstd`, which the setup needs already, unpacks it | Default |
+| D55 | HII packages are read by a proved core, in a pull request of its own before step 8 | Maintainer |
 
 ## D2 — How a core is linked
 
@@ -343,6 +344,22 @@ They make the image about 70 KB larger, and no boot path we know of uses them. B
 UEFI leaves something open. Two things differ: a list that makes no sense is refused when it
 comes, where EDK II stops the machine or reads on, and a string that has its place inside a block
 of many can be changed.
+
+## D55 — A proved core for HII packages
+
+In version 0.8.0 checked Rust read the packages that programs give the HII database. That broke the rule
+that Rust does not decide on outside data. The maintainer decided on 25 December 2026 to have
+the reading proved, here and not in a project of its own. `Promises.lean` gained the list `Hii.Promise`
+for it, and no older promise changed.
+
+The core says whether a list is taken, where each package, string, font and keyboard layout is, and what a
+number stands for. Rust still builds packages, when a program adds or changes a string, and what it builds is
+read by the core like any other. Fonts, forms, images and animations are kept as bytes, apart from the
+size, style and name in a font package.
+
+One answer needs more work than a pass over the bytes. A number can be "the same as" another
+one, up to 65,535 times in a row. The core follows them all, so that a string is found however long the
+way to it is, and gives up only on a circle.
 
 ## Open points that need no answer now
 

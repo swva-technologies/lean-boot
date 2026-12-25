@@ -100,9 +100,10 @@ handled correctly. A program's own use of a device is its own concern.
   - `manager.rs` finds the devices that the path of a load option means, by comparing its bytes
     with the paths of the partitions and file systems. Which option is tried when, and where the path is
     in the option, are answers of cores.
-  - `packages.rs` takes apart the packages of the HII protocols, and `strings.rs` changes them. All of
-    that comes from programs, never from a disk or a device, and nothing the firmware does depends
-    on it. The code is checked Rust without `unsafe`, and tests give it lists with every byte changed.
+  - `hii.rs` and `strings.rs` keep the lists of the HII protocols, compare languages and fonts, and
+    build a new package when a program adds or changes a string. What is in a package, and whether a list is
+    taken, is the answer of a core. All of it comes from programs, never from a disk or a device, and
+    nothing the firmware does depends on it.
   - `addresses.rs`, in the runtime part, finds the part's new address in the map that the operating
     system passes to `SetVirtualAddressMap`.
 
@@ -121,11 +122,11 @@ that `Promises.lean` spells out. Outside the proof are:
   for the use that decision D8 names, and `services.rs` asks for that use only for memory that a
   program allocates as code.
 
-`unsafe` is in twenty-four files of the firmware. `scripts/check_unsafe.py` lists them, each with its
+`unsafe` is in twenty-five files of the firmware. `scripts/check_unsafe.py` lists them, each with its
 number of uses, and fails if either changes. They hold startup, turning on and
 changing the page tables, device registers, memory that devices share, the processor's own
 registers, calls into programs, pointers from programs, the one shared state, the services of the runtime part, and
-the faces of the fifteen cores. QEMU does not model
+the faces of the sixteen cores. QEMU does not model
 caches, so the cache maintenance at startup and after loading a program is held by review alone.
 
 The hand-back to Odo in step 8 lists each Rust module that handles raw pointers.

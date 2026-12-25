@@ -25,6 +25,7 @@ lean-boot-memory = { path = "../lean-boot-memory" }
 lean-boot-names = { path = "../lean-boot-names" }
 lean-boot-option = { path = "../lean-boot-option" }
 lean-boot-order = { path = "../lean-boot-order" }
+lean-boot-packages = { path = "../lean-boot-packages" }
 lean-boot-partition = { path = "../lean-boot-partition" }
 lean-boot-queue = { path = "../lean-boot-queue" }
 lean-boot-runtime = { path = "../lean-boot-runtime" }

@@ -15,6 +15,7 @@ mod handles;
 mod mapping;
 mod memory;
 mod names;
+mod packages;
 mod partitions;
 mod programs;
 mod queue;
@@ -28,6 +29,7 @@ mod written_handles;
 mod written_mapping;
 mod written_memory;
 mod written_names;
+mod written_packages;
 mod written_partitions;
 mod written_programs;
 mod written_queue;
@@ -158,6 +160,15 @@ const BOOT: [(&str, Find); 2] = [
     ("written in Rust", boot::replay::<written_boot::Written>),
 ];
 
+/// The readers of lists of packages: the linked one and the one written in Rust.
+const PACKAGES: [(&str, Find); 2] = [
+    ("compiled from Lean", packages::replay::<packages::Linked>),
+    (
+        "written in Rust",
+        packages::replay::<written_packages::Written>,
+    ),
+];
+
 /// A store of variables to replay, with where it may live.
 type Store = fn(&mut variables::Space) -> Result<usize, replay::Failure>;
 
@@ -208,6 +219,7 @@ fn main() -> Result<(), String> {
         ("FAT volumes", VOLUMES),
         ("directories", NAMES),
         ("boot order, options and dates", BOOT),
+        ("lists of packages", PACKAGES),
     ] {
         for (name, read) in readers {
             let calls = read().map_err(|e| format!("{what}, {name}: {e}"))?;

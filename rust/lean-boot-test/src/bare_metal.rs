@@ -27,6 +27,7 @@ use crate::handles::{self, Calls as _, Handles};
 use crate::mapping::{self, Calls as _};
 use crate::memory::{Calls, Linked, Maps, Prepare, Space};
 use crate::names;
+use crate::packages;
 use crate::partitions::{self, Question, Tables};
 use crate::programs::{self, Opens, Reads as _};
 use crate::queue::{self, Calls as _, Queues};
@@ -35,10 +36,10 @@ use crate::variables::{self, Calls as _, Stores, Value};
 use crate::volumes::{self, Asked};
 use crate::written_memory::Written;
 use crate::{
-    BOOT, DEVICES, LOADERS, MAPPERS, MAPS, NAMES, PARTITIONS, QUEUES, READERS, ROOM, STORES,
-    TABLES, VOLUMES, devices, written, written_boot, written_devices, written_handles,
-    written_mapping, written_names, written_partitions, written_programs, written_queue,
-    written_variables, written_volumes,
+    BOOT, DEVICES, LOADERS, MAPPERS, MAPS, NAMES, PACKAGES, PARTITIONS, QUEUES, READERS, ROOM,
+    STORES, TABLES, VOLUMES, devices, written, written_boot, written_devices, written_handles,
+    written_mapping, written_names, written_packages, written_partitions, written_programs,
+    written_queue, written_variables, written_volumes,
 };
 
 global_asm!(
@@ -86,6 +87,7 @@ extern "C" fn run() -> ! {
         ("FAT volumes", VOLUMES),
         ("directories", NAMES),
         ("boot order, options and dates", BOOT),
+        ("lists of packages", PACKAGES),
     ] {
         for (name, read) in readers {
             good &= says(what, name, read());
@@ -93,7 +95,7 @@ extern "C" fn run() -> ! {
     }
     good &= measure_partitions().is_some() && measure_volume().is_some();
     good &= measure_directory().is_some() && measure_boot().is_some();
-    good &= keep_variables();
+    good &= measure_packages().is_some() && keep_variables();
     stop(u64::from(!good))
 }
 
@@ -513,6 +515,52 @@ fn boot_calls<A: Answers>() -> Option<[u64; 4]> {
     let same = count(seconds, || A::seconds(black_box(&last)));
     let good = third == Attempt::Option(3) && path.len() == 28 && same == Some(u32::MAX);
     good.then_some(counts)
+}
+
+/// The bytes of a package of 100 strings of 8 characters, after a header of 20 bytes.
+const STRINGS: usize = 50 + 100 * 19;
+
+/// Counts the instructions of questions about a list with 100 strings.
+#[inline(never)]
+fn measure_packages() -> Option<()> {
+    let linked = package_calls::<packages::Linked>()?;
+    let direct = package_calls::<written_packages::Written>()?;
+    writeln!(Console, "a list with 100 strings, instructions:").ok()?;
+    let names = [
+        "to check all of it",
+        "to find its package of strings",
+        "to find the first string",
+        "to find the last one",
+    ];
+    compare(&names, &linked, &direct)
+}
+
+/// The instructions of each.
+#[inline(never)]
+fn package_calls<A: packages::Answers>() -> Option<[u64; 4]> {
+    use packages::Question as Q;
+    let mut list = [0; 20 + STRINGS + 4];
+    let (head, rest) = list.split_at_mut(20);
+    let size = u32::try_from(20 + STRINGS + 4).ok()?;
+    head.get_mut(16..)?.copy_from_slice(&size.to_le_bytes());
+    let (package, end) = rest.split_at_mut(STRINGS);
+    end.copy_from_slice(&[4, 0, 0, 0xdf]);
+    let size = u32::try_from(STRINGS).ok()? | 4 << 24;
+    package.get_mut(..4)?.copy_from_slice(&size.to_le_bytes());
+    package.get_mut(8..9)?.copy_from_slice(&[49]);
+    package.get_mut(46..48)?.copy_from_slice(b"en");
+    for block in package.get_mut(49..)?.chunks_exact_mut(19) {
+        block.copy_from_slice(b"\x14S\0t\0r\0i\0n\0g\0 \0x\0\0\0");
+    }
+    let list = black_box(&list);
+    let package = list.get(20..)?.get(..STRINGS)?;
+    let mut counts = [0; 4];
+    let [check, find, first, last] = &mut counts;
+    count(check, || A::answer(Q::Good, list))?;
+    count(find, || A::answer(Q::Typed(4, None, 20), list))?;
+    let one = count(first, || A::answer(Q::String(1), package))?;
+    let all = count(last, || A::answer(Q::String(black_box(100)), package))?;
+    (one.get(3) == Some(&68) && all.get(3) == Some(&1949)).then_some(counts)
 }
 
 /// Counts the instructions of calls on a store of 20 variables.

@@ -616,6 +616,8 @@ def cases(image, planted):
                                          "directories, written in Rust: 6457 answers agree",
                                          "dates, compiled from Lean: 4381 answers agree",
                                          "dates, written in Rust: 4381 answers agree",
+                                         "packages, compiled from Lean: 18620 answers agree",
+                                         "packages, written in Rust: 18620 answers agree",
                                          "variables, compiled from Lean: 9500 answers agree",
                                          "variables, written in Rust: 9500 answers agree",
                                          "instructions compiled from Lean", "exit 0"])
