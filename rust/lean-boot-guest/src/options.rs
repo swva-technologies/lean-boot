@@ -12,7 +12,7 @@ use lean_boot_uefi::{Address, Handle, Status};
 
 use crate::child::{SAYS, WAITS};
 use crate::devices::{handles, protocol};
-use crate::guest::{ABORTED, Console, Options, call, conclude, handle, options, read, same};
+use crate::guest::{ABORTED, Console, Options, conclude, handle, options, read, same};
 use crate::variables::{BOTH, GLOBAL, OURS, get, set};
 
 const END: [u8; 4] = [0x7f, 0xff, 4, 0];

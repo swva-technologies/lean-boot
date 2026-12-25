@@ -42,6 +42,8 @@ mod moved;
 #[cfg(target_os = "uefi")]
 mod options;
 #[cfg(target_os = "uefi")]
+mod packages;
+#[cfg(target_os = "uefi")]
 mod paths;
 #[cfg(target_os = "uefi")]
 mod tables;

@@ -22,13 +22,14 @@ use lean_boot_uefi::{Status, tpl};
 use crate::dates::Dates;
 use crate::devices::{self, Devices};
 use crate::filesystems::{Buffers, Volumes};
+use crate::hii::Packages;
 use crate::images::{self, Images};
 use crate::pointers::Reach;
 use crate::registers::{Console, Interrupts};
 use crate::shared::Around;
 use crate::state::{self, HANDLE_WORDS, LOADER_WORDS, State};
 use crate::time::{self, Clock};
-use crate::{collation, manager, pages, path_services, processor, runtime, system, terminal};
+use crate::{collation, hii, manager, pages, path_services, processor, runtime, system, terminal};
 
 /// Findings there is room for. QEMU's `virt` board has 39.
 const FINDINGS: usize = 256;
@@ -405,6 +406,7 @@ fn boot(
         devices: Devices::new(),
         volumes,
         buffers: &mut memory.buffers,
+        packages: Packages::new(),
         images: Images::new(),
         loader: &mut memory.loader,
         own,
@@ -419,6 +421,7 @@ fn boot(
         images::name_firmware(s, &image.whole())?;
         path_services::make(s)?;
         collation::make(s)?;
+        hii::make(s)?;
         let around = Around {
             findings: &findings,
             tree: &place,

@@ -20,6 +20,8 @@ mod files;
 #[cfg(target_os = "none")]
 mod filesystems;
 #[cfg(target_os = "none")]
+mod hii;
+#[cfg(target_os = "none")]
 mod images;
 #[cfg(target_os = "none")]
 mod manager;
@@ -47,6 +49,8 @@ mod shared;
 mod start;
 #[cfg(target_os = "none")]
 mod state;
+#[cfg(target_os = "none")]
+mod strings;
 #[cfg(target_os = "none")]
 mod system;
 #[cfg(target_os = "none")]

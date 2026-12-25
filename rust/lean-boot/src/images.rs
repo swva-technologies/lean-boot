@@ -9,7 +9,7 @@ use core::ops::Range;
 
 use lean_boot_loader::{Access, Next, Part, Refusal};
 use lean_boot_mapping::{Need, PAGE, Use};
-use lean_boot_memory::{Kind, Place};
+use lean_boot_memory::Kind;
 use lean_boot_uefi::files::{LOAD_FILE, LOAD_FILE_2};
 use lean_boot_uefi::protocols::{DEVICE_PATH, LOADED_IMAGE, LOADED_IMAGE_DEVICE_PATH, LoadedImage};
 use lean_boot_uefi::{Address, Guid, Handle, Status};
