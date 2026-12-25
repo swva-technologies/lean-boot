@@ -23,3 +23,9 @@ import LeanBoot.Refinement.Virtqueue
 import LeanBoot.Spec.Devices
 import LeanBoot.Core.Devices
 import LeanBoot.Refinement.Devices
+import LeanBoot.Spec.Crc32
+import LeanBoot.Core.Crc32
+import LeanBoot.Refinement.Crc32
+import LeanBoot.Spec.Partition
+import LeanBoot.Core.Partition
+import LeanBoot.Refinement.Partition
