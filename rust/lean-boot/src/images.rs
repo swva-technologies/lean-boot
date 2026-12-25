@@ -394,6 +394,13 @@ fn connect_changed(count: u64) {
     }
 }
 
+/// Checks the parent of a program, and the place for its handle.
+fn can_load(s: &mut State, parent: Handle, place: Address) -> Result<(), Status> {
+    s.reach.can_store::<Handle>(place)?;
+    let found = s.handles.find(parent, protocol(LOADED_IMAGE));
+    found.map(|_| ()).map_err(|_| Status::INVALID_PARAMETER)
+}
+
 /// Loads a program from a block of the firmware's that holds its file, and gives the block back.
 fn load_block(
     s: &mut State,
@@ -402,7 +409,9 @@ fn load_block(
     (at, size): (Address, u64),
     place: Address,
 ) -> Result<(), Status> {
-    let loaded = load(s, parent, path, at..at.saturating_add(size));
+    // If a program had to be asked for the file, it could have changed what was checked before.
+    let checked = can_load(s, parent, place);
+    let loaded = checked.and_then(|()| load(s, parent, path, at..at.saturating_add(size)));
     let _ = s.memory.free_pool(at);
     s.reach.store(place, loaded?)
 }
@@ -419,9 +428,8 @@ pub(crate) extern "efiapi" fn load_image(
 ) -> Status {
     let mut missing = false;
     let done = serve(|s| {
-        s.reach.can_store::<Handle>(place)?;
-        let parent_is_image = s.handles.find(parent, protocol(LOADED_IMAGE)).is_ok();
-        if !parent_is_image || (path == 0 && source == 0) {
+        can_load(s, parent, place)?;
+        if path == 0 && source == 0 {
             return Err(Status::INVALID_PARAMETER);
         }
         if source == 0 {

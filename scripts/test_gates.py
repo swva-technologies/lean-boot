@@ -130,7 +130,7 @@ CASES = [
                    replace(PROMISES, "/-!", "import LeanBoot.Spec.Planted\n/-!")(tree)),
      LEAN, "from a layer it may not"),
     ("no docstring", append(PROMISES, "def LeanBoot.planted : Nat := 0\n"), LEAN, "missing doc"),
-    ("a wrong checksum", replace(PROMISES, "0xedb88320", "0xedb88321"), LEAN, "crc32"),
+    ("a wrong checksum", replace(PROMISES, "0xedb88320", "0xedb88321"), LEAN, "Refinement/Crc32.lean"),
     ("a core that recurses by itself",
      append(CORE, "set_option linter.unusedVariables false\n" + EXPORT +
             "def planted (x : UInt64) : UInt64 :=\n"
