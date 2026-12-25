@@ -60,8 +60,8 @@ theorem rowAt_write {i h a b n : UInt64} {c : i < slots w} (j : Nat) :
   by_cases e : j = i.toNat
   · subst e
     simp
-  · simp only [if_neg e]
-    repeat rw [if_neg (by omega)]
+  · simp only [ite_eq_right e]
+    repeat rw [ite_eq_right (by omega)]
 
 theorem rowAt_same (h : ∀ j, 32 ≤ j → m'.read j = m.read j) (i : Nat) : rowAt m' i = rowAt m i := by
   unfold rowAt
@@ -114,8 +114,7 @@ theorem search_did (fits : count m ≤ room w)
       simp only [part_read, Mem.read_tick, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
         Nat.add_zero, g]
       rw [k _ (by omega), k _ (by omega), k _ (by omega), k _ (by omega)]; rfl
-    dsimp only
-    rw [dif_pos c, e]
+    rw [dite_eq_left c, e]
     cases t : good' (rowAt m x.toNat)
     case false =>
       refine ⟨by omega, k, z, by simp only [Mem.rounds_tick]; omega, fun i hi => ?_⟩
@@ -125,8 +124,8 @@ theorem search_did (fits : count m ≤ room w)
     case true =>
       refine ⟨fun j hj => ?_, by simp only [Mem.rounds_put, Mem.rounds_tick]; omega,
         .inr ⟨x.toNat, by omega, ?_, ?_⟩⟩
-      · rw [Mem.read_put]; exact (if_neg hj).trans (k j hj)
-      · rw [Mem.read_put]; exact (congrArg UInt64.toNat (if_pos rfl)).trans x1
+      · rw [Mem.read_put]; exact (ite_eq_right hj).trans (k j hj)
+      · rw [Mem.read_put]; exact (congrArg UInt64.toNat (ite_eq_left rfl)).trans x1
       · rw [List.findIdx?_eq_some_iff_getElem]
         refine ⟨by simp; omega, by rw [rows_get]; exact t, fun j hj => ?_⟩
         rw [rows_get, no j hj]; simp
@@ -137,7 +136,7 @@ theorem search_did (fits : count m ≤ room w)
     obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
     rw [rows_get]; exact no i (by simp at hi; omega)
   · refine ⟨by simp [count], fun j hj => ?_, by simp, by simp [count], by simp⟩
-    rw [Mem.read_put]; exact if_neg hj
+    rw [Mem.read_put]; exact ite_eq_right hj
 
 theorem Searched.state {good : Entry → Bool} (s : Searched m m' good) : state m' = state m :=
   state_same fun j _ _ h => s.keeps j h
@@ -161,33 +160,32 @@ theorem shut_did {i : UInt64} (hi : i.toNat < count m) (fits : count m ≤ room 
       rw [UInt64.toNat_add]; simp only [UInt64.toNat_one]; omega
     have c : x < slots w ∧ x + 1 < slots w := by
       rw [slot_lt m, slot_lt m, x1]; omega
-    dsimp only
-    rw [dif_pos c]
+    rw [dite_eq_left c]
     refine ⟨by omega, by omega, fun j hj => (write_low hj).trans (k j hj),
       by simp only [write_rounds, Mem.rounds_tick]; omega, fun j hj => ?_⟩
     rw [rowAt_write]
     by_cases h : j = x.toNat
-    · rw [if_pos h, if_neg (by omega), if_pos (by omega), h]
+    · rw [ite_eq_left h, ite_eq_right (by omega), ite_eq_left (by omega), h]
       have := e (x.toNat + 1) (by omega)
-      rw [if_neg (by omega), if_neg (by omega)] at this
+      rw [ite_eq_right (by omega), ite_eq_right (by omega)] at this
       rw [← this]
       simp only [part_read, Mem.read_tick, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
         Nat.add_zero, x1]
       rfl
-    · rw [if_neg h]
+    · rw [ite_eq_right h]
       refine (rowAt_same (m := m') (fun _ _ => rfl) j).trans ((e j hj).trans ?_)
       congr 1
       split
       · rfl
       · split
-        · rw [if_pos (by omega)]
-        · rw [if_neg (by omega)]
+        · rw [ite_eq_left (by omega)]
+        · rw [ite_eq_right (by omega)]
   · rintro x m' ⟨hx, le, k, r, e⟩
     refine ⟨k, by omega, fun j hj => (e j (by omega)).trans ?_⟩
     congr 1
     split
     · rfl
-    · rw [if_pos (by omega)]
+    · rw [ite_eq_left (by omega)]
   · have e : (word m 2 - i - 1).toNat = count m - i.toNat - 1 := by
       rw [Mem.word_eq]
       unfold count at *
@@ -260,7 +258,7 @@ theorem lacks_did (fits : count m ≤ room w) (h : UInt64) :
   dsimp only
   refine ⟨?_, fun good => ?_, s.rounds⟩
   · refine (state_same fun j h0 _ _ => ?_).trans s.state
-    rw [Mem.read_put]; exact if_neg h0
+    rw [Mem.read_put]; exact ite_eq_right h0
   · unfold answer State.lacks
     rw [Mem.word_eq, o]
     have five : (5 : UInt64).toNat = 5 := rfl
@@ -269,7 +267,7 @@ theorem lacks_did (fits : count m ≤ room w) (h : UInt64) :
     · rw [e, z]; simp
     · have : ¬ (search m fun h' _ _ _ => h' == h).read 5 = 0 := fun x => by
         rw [x] at z; simp at z
-      rw [e, if_neg this]; simp
+      rw [e, ite_eq_right this]; simp
 
 /-- What a table holds after one more row. -/
 theorem add_did (fits : count m ≤ room w) (h a b n x : UInt64) :
@@ -283,27 +281,27 @@ theorem add_did (fits : count m ≤ room w) (h a b n x : UInt64) :
   dsimp only
   split
   next c =>
-    rw [dif_neg (by rw [slot_lt m, two]; omega)]
+    rw [dite_eq_right (by rw [slot_lt m, two]; omega)]
     refine ⟨state_same fun j h0 _ _ => ?_, fun good => ?_, Nat.le_refl _⟩
-    · rw [Mem.read_put]; exact if_neg h0
+    · rw [Mem.read_put]; exact ite_eq_right h0
     · simp [answer]
   next c =>
     have c' : word m 2 < slots w := by rw [slot_lt m, two]; omega
-    rw [dif_pos c']
+    rw [dite_eq_left c']
     refine ⟨rows_eq ?_ fun i hi => ?_, ?_, by simp, by simp, rfl⟩
     · have : (word m 2 + 1).toNat = count m + 1 := by
         rw [UInt64.toNat_add, two]; simp only [UInt64.toNat_one]; omega
       simp [count] at *; omega
     · refine (rowAt_same (m := write m (word m 2) h a b n c') (fun j hj => ?_) i).trans ?_
       · simp only [Mem.read_put, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
-        rw [if_neg (by omega), if_neg (by omega), if_neg (by omega)]
+        rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega)]
       · rw [rowAt_write, two]
         simp only [List.length_append, rows_length, List.length_singleton] at hi
         by_cases e : i = count m
         · subst e; simp
-        · rw [if_neg e, List.getElem_append_left (by simp; omega), rows_get]
+        · rw [ite_eq_right e, List.getElem_append_left (by simp; omega), rows_get]
     · simp only [Mem.read_put, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
-      rw [if_neg (by decide), if_neg (by decide), if_neg (by decide), write_low (by decide)]
+      rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide), write_low (by decide)]
 
 /-- What each linked call does, read from the words before and after it. -/
 structure Did (m m' : Mem w) (a : Ask) : Prop where
@@ -344,40 +342,40 @@ theorem create_did (fits : count m ≤ room w) (a b n : UInt64) :
   unfold create
   dsimp only
   by_cases c : word m 3 = 18446744073709551615
-  · rw [if_pos c]
+  · rw [ite_eq_left c]
     refine Refused.did (m' := put m 0 4) (n := m.rounds) (x := .full) ⟨state_same fun j h0 _ _ => ?_,
       fun good => ?_, Nat.le_refl _⟩ ?_ (Nat.le_add_right _ _)
-    · rw [Mem.read_put]; exact if_neg h0
+    · rw [Mem.read_put]; exact ite_eq_right h0
     · simp [answer]
     · simp only [Ask.call, step]
-      rw [if_pos (.inl (top.mp c))]
-  · rw [if_neg c]
+      rw [ite_eq_left (.inl (top.mp c))]
+  · rw [ite_eq_right c]
     split at ad
     next f =>
       have z : word (add m (word m 3) a b n (word m 3)) 0 ≠ 0 := by
         rw [Mem.word_eq]
         intro z
         have := ad.answer .done
-        rw [answer, if_pos (by simpa using z)] at this
+        rw [answer, ite_eq_left (by simpa using z)] at this
         cases this
-      rw [if_neg z]
+      rw [ite_eq_right z]
       refine ad.did ?_ (Nat.le_add_right _ _)
       simp only [Ask.call, step]
-      rw [if_pos (.inr (by rw [len]; exact f))]
+      rw [ite_eq_left (.inr (by rw [len]; exact f))]
     next f =>
       obtain ⟨r, -, z, o, k⟩ := ad
-      rw [if_pos (by rw [Mem.word_eq]; exact z)]
+      rw [ite_eq_left (by rw [Mem.word_eq]; exact z)]
       refine ⟨?_, by rw [Mem.rounds_put, k]; exact Nat.le_add_right _ _⟩
       simp only [Ask.call, step]
-      rw [if_neg (by rw [len, not_or]; exact ⟨fun x => c (top.mpr x), f⟩)]
+      rw [ite_eq_right (by rw [len, not_or]; exact ⟨fun x => c (top.mpr x), f⟩)]
       have r' : rows (put (add m (word m 3) a b n (word m 3)) 3 (word m 3 + 1)) =
           rows (add m (word m 3) a b n (word m 3)) := by
         unfold rows count
-        rw [Mem.read_put, if_neg (by decide)]
+        rw [Mem.read_put, ite_eq_right (by decide)]
         congr 1; funext i
         exact rowAt_same (fun j hj => by
           rw [Mem.read_put]
-          exact if_neg (by simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega)) i
+          exact ite_eq_right (by simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega)) i
       simp only [state, r', r, Ask.reads, answer]
       generalize add m (word m 3) a b n (word m 3) = m' at z o
       simp [z, o]
@@ -397,12 +395,12 @@ theorem install_did (fits : count m ≤ room w) (h a b n : UInt64) :
   dsimp only
   rw [Mem.word_eq, show (5 : UInt64).toNat = 5 from rfl]
   rcases s.found with ⟨z, e⟩ | ⟨i, -, z, e⟩
-  · rw [if_pos z]
+  · rw [ite_eq_left z]
     rw [e] at any_
     by_cases o : (state m).opened h
     · have two : (lacks (seek m h a b) h).read 0 = 2 := by
         have := l.answer .done
-        rw [s.state, State.lacks, if_pos o] at this
+        rw [s.state, State.lacks, ite_eq_left o] at this
         unfold answer at this
         split at this
         · cases this
@@ -411,7 +409,7 @@ theorem install_did (fits : count m ≤ room w) (h a b n : UInt64) :
         split at this
         · assumption
         split at this <;> cases this
-      rw [if_pos (by rw [Mem.word_eq]; exact two)]
+      rw [ite_eq_left (by rw [Mem.word_eq]; exact two)]
       have st : state (lacks (seek m h a b) h) = state m := l.state.trans s.state
       have len : count (lacks (seek m h a b) h) = count m := by
         have := congrArg (·.rows.length) st
@@ -422,31 +420,31 @@ theorem install_did (fits : count m ≤ room w) (h a b n : UInt64) :
       next f =>
         refine Refused.did ⟨ad.state.trans st, ad.answer, ad.rounds⟩ ?_ (by omega)
         simp only [Ask.call, step, any_, o]
-        rw [if_neg (by simp), if_neg (by simp),
-          if_pos (by rw [show (state m).rows.length = count m from rows_length]; exact f)]
+        rw [ite_eq_right (by simp), ite_eq_right (by simp),
+          ite_eq_left (by rw [show (state m).rows.length = count m from rows_length]; exact f)]
       next f =>
         obtain ⟨r, t, z, -, k⟩ := ad
         refine ⟨?_, by omega⟩
         simp only [Ask.call, step, any_, o]
-        rw [if_neg (by simp), if_neg (by simp),
-          if_neg (by rw [show (state m).rows.length = count m from rows_length]; exact f)]
+        rw [ite_eq_right (by simp), ite_eq_right (by simp),
+          ite_eq_right (by rw [show (state m).rows.length = count m from rows_length]; exact f)]
         have r1 : rows (lacks (seek m h a b) h) = rows m := congrArg State.rows st
         have r2 : (lacks (seek m h a b) h).read 3 = m.read 3 := congrArg State.next st
-        simp only [state, r, t, r1, r2, Ask.reads, answer, z, if_true]
+        simp only [state, r, t, r1, r2, Ask.reads, answer, z, ite_true]
     · have one : (lacks (seek m h a b) h).read 0 ≠ 2 := by
         intro x
         have := l.answer .done
-        rw [s.state, State.lacks, if_neg o] at this
+        rw [s.state, State.lacks, ite_eq_right o] at this
         simp [answer, x] at this
-      rw [if_neg (by rw [Mem.word_eq]; exact one)]
+      rw [ite_eq_right (by rw [Mem.word_eq]; exact one)]
       refine Refused.did ⟨l.state.trans s.state, l.answer, l.rounds⟩ ?_ (by rw [s.count]; omega)
       simp only [Ask.call, step, any_, s.state, State.lacks, o]
       simp
-  · rw [if_neg fun x => by rw [x] at z; simp at z]
+  · rw [ite_eq_right fun x => by rw [x] at z; simp at z]
     rw [e] at any_
     refine Refused.did (m' := put (seek m h a b) 0 3) (n := m.rounds + count m) (x := .taken)
       ⟨(state_same fun j h0 _ _ => ?_).trans s.state, fun good => ?_, s.rounds⟩ ?_ (by omega)
-    · rw [Mem.read_put]; exact if_neg h0
+    · rw [Mem.read_put]; exact ite_eq_right h0
     · simp [answer]
     · simp only [Ask.call, step, any_]; simp
 
@@ -487,10 +485,10 @@ theorem uninstall_did (fits : count m ≤ room w) (h a b n : UInt64) :
   dsimp only
   rw [Mem.word_eq, show (5 : UInt64).toNat = 5 from rfl]
   rcases s.found with ⟨z, e⟩ | ⟨i, hi, z, e⟩
-  · rw [if_pos z]
+  · rw [ite_eq_left z]
     refine lacks_after fits s ?_
     simp only [Ask.call, step, show (state m).rows = rows m from rfl, e]
-  · rw [if_neg fun x => by rw [x] at z; simp at z]
+  · rw [ite_eq_right fun x => by rw [x] at z; simp at z]
     obtain ⟨-, x⟩ := found_slot z (by omega : i < room w) m
     generalize (seekRow m h a b n).read 5 - 1 = x' at x
     obtain ⟨k, r, sh⟩ := shut_did (m := seekRow m h a b n) (i := x')
@@ -508,12 +506,12 @@ theorem uninstall_did (fits : count m ≤ room w) (h a b n : UInt64) :
     have three : m2.read 3 = m.read 3 := (k 3 (by decide)).trans (s.keeps 3 (by decide))
     have r' : rows (put (put m2 2 (word m2 2 - 1)) 0 0) = (rows m).eraseIdx i := by
       have len : ((rows m).eraseIdx i).length = count m - 1 := by
-        rw [List.length_eraseIdx, rows_length, if_pos hi]
+        rw [List.length_eraseIdx, rows_length, ite_eq_left hi]
       refine rows_eq (by rw [len, ← c']; simp [count]) fun j hj => ?_
       rw [len] at hj
       refine (rowAt_same (m := m2) (fun l hl => ?_) j).trans ((sh j hj).trans ?_)
       · simp only [Mem.read_put, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
-        rw [if_neg (by omega), if_neg (by omega)]
+        rw [ite_eq_right (by omega), ite_eq_right (by omega)]
       · rw [rowAt_same (m := m) (fun l hl => s.keeps l (by omega)), List.getElem_eraseIdx, x]
         split <;> rw [rows_get]
     unfold state
@@ -528,11 +526,11 @@ theorem replace_did (fits : count m ≤ room w) (h a b old new : UInt64) :
   dsimp only
   have five : word (seekRow m h a b old) 5 = (seekRow m h a b old).read 5 := Mem.word_eq ..
   rcases s.found with ⟨z, e⟩ | ⟨i, hi, z, e⟩
-  · rw [dif_neg (lost_slot (five.trans z) m)]
+  · rw [dite_eq_right (lost_slot (five.trans z) m)]
     refine lacks_after fits s ?_
     simp only [Ask.call, step, show (state m).rows = rows m from rfl, e]
   · obtain ⟨c, x⟩ := found_slot (five ▸ z) (by omega : i < room w) m
-    rw [dif_pos c]
+    rw [dite_eq_left c]
     refine ⟨?_, by simp only [Mem.rounds_put, write_rounds]; unfold callRounds; omega⟩
     simp only [Ask.call, step, show (state m).rows = rows m from rfl, e, Ask.reads]
     have r' : rows (put (write (seekRow m h a b old) (word (seekRow m h a b old) 5 - 1)
@@ -543,7 +541,7 @@ theorem replace_did (fits : count m ≤ room w) (h a b old new : UInt64) :
       · refine (rowAt_same (m := write (seekRow m h a b old) _ h a b new c) (fun l hl => ?_)
           j).trans ?_
         · rw [Mem.read_put]
-          exact if_neg (by simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega)
+          exact ite_eq_right (by simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega)
         · rw [rowAt_write, x, List.getElem_set, rows_get,
             rowAt_same (m := m) (fun l hl => s.keeps l (by omega))]
           simp only [eq_comm]
@@ -559,14 +557,14 @@ theorem find_did (fits : count m ≤ room w) (h a b : UInt64) :
   dsimp only
   have five : word (seek m h a b) 5 = (seek m h a b).read 5 := Mem.word_eq ..
   rcases s.found with ⟨z, e⟩ | ⟨i, hi, z, e⟩
-  · rw [dif_neg (lost_slot (five.trans z) m)]
+  · rw [dite_eq_right (lost_slot (five.trans z) m)]
     refine lacks_after fits s ?_
     have : (rows m).find? (names h (a, b)) = none := by
       rw [List.findIdx?_eq_none_iff] at e
       rw [List.find?_eq_none]; intro x hx; rw [e x hx]; simp
     simp only [Ask.call, step, show (state m).rows = rows m from rfl, this]
   · obtain ⟨c, x⟩ := found_slot (five ▸ z) (by omega : i < room w) m
-    rw [dif_pos c]
+    rw [dite_eq_left c]
     refine ⟨?_, by simp only [Mem.rounds_put]; unfold callRounds; omega⟩
     have : (rows m).find? (names h (a, b)) = some (rowAt m i) := by
       obtain ⟨l, t, no⟩ := List.findIdx?_eq_some_iff_getElem.mp e
@@ -578,12 +576,12 @@ theorem find_did (fits : count m ≤ room w) (h a b : UInt64) :
         (word (seek m h a b) 5 - 1) 3 c)) = state m := by
       refine (state_same fun j h0 h1 _ => ?_).trans s.state
       rw [Mem.read_put]
-      refine (if_neg h1).trans ?_
-      rw [Mem.read_put]; exact if_neg h0
+      refine (ite_eq_right h1).trans ?_
+      rw [Mem.read_put]; exact ite_eq_right h0
     simp only [Ask.call, step, show (state m).rows = rows m from rfl, this, st, Ask.reads]
     congr 1
     unfold answer
-    rw [if_pos (by simp)]
+    rw [ite_eq_left (by simp)]
     congr 1
     simp only [Mem.read_put, part_read, x]
     exact congrArg UInt64.toNat (s.keeps _ (by omega))
@@ -709,17 +707,17 @@ theorem hold_state (c : Sizes) {s : State} (g : Good (room c.words) s) : state (
         | none => 0 := by
     intro j hj
     simp only [Sizes.hold, Sizes.mem, Mem.read, Array.getD_eq_getD_getElem?, Array.getElem?_ofFn,
-      dif_pos hj, Option.getD_some]
+      dite_eq_left hj, Option.getD_some]
   have r : rows (c.hold s) = s.rows := by
     refine rows_eq ?_ fun i hi => ?_
     · unfold count
-      rw [at_ 2 (by omega), if_pos rfl, UInt64.toNat_ofNat']
+      rw [at_ 2 (by omega), ite_eq_left rfl, UInt64.toNat_ofNat']
       exact Nat.mod_eq_of_lt (by omega)
     · have e : ∀ k < 4, (c.hold s).read (32 + 4 * i + k) =
           if k = 0 then s.rows[i].handle else if k = 1 then s.rows[i].id.1
           else if k = 2 then s.rows[i].id.2 else UInt64.ofNat s.rows[i].interface := by
         intro k hk
-        rw [at_ _ (by omega), if_neg (by omega), if_neg (by omega),
+        rw [at_ _ (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
           show (32 + 4 * i + k - 32) / 4 = i by omega,
           show (32 + 4 * i + k - 32) % 4 = k by omega, List.getElem?_eq_getElem hi]
       have n := (g.given _ (List.getElem_mem hi)).2.2
@@ -727,11 +725,11 @@ theorem hold_state (c : Sizes) {s : State} (g : Good (room c.words) s) : state (
       have e1 := e 1 (by decide)
       have e2 := e 2 (by decide)
       have e3 := e 3 (by decide)
-      simp only [Nat.add_zero, if_true, Nat.reduceEqDiff, if_false] at e0 e1 e2 e3
+      simp only [Nat.add_zero, ite_true, Nat.reduceEqDiff, ite_false] at e0 e1 e2 e3
       unfold rowAt
       rw [e0, e1, e2, e3, UInt64.toNat_ofNat', Nat.mod_eq_of_lt n]
   unfold state
-  rw [r, at_ 3 (by omega), if_neg (by decide), if_pos rfl]
+  rw [r, at_ 3 (by omega), ite_eq_right (by decide), ite_eq_left rfl]
 
 /-- A call in words. -/
 def words : Call UInt64 Id → Ask
@@ -765,7 +763,6 @@ noncomputable def table (c : Sizes) : Machine UInt64 Id where
 
 theorem table_step (c : Sizes) {s : State} (g : Good (room c.words) s) (call : Call UInt64 Id) :
     (table c).step s call = (model (room c.words)).step s call := by
-  show ite _ _ _ = ite _ _ _
   by_cases f : Fits call
   · have fits : count (c.hold s) ≤ room c.words := by
       have := g.fits
@@ -773,8 +770,9 @@ theorem table_step (c : Sizes) {s : State} (g : Good (room c.words) s) (call : C
       simpa [state] using this
     have := ((words call).did fits).right
     rw [hold_state c g, words_call f] at this
-    rw [if_pos f, if_pos f, ← this]
-  · rw [if_neg f, if_neg f]
+    refine (ite_eq_left f).trans (Eq.trans ?_ (ite_eq_left f).symm)
+    rw [← this]
+  · exact (ite_eq_right f).trans (ite_eq_right f).symm
 
 theorem table_reach (c : Sizes) {s : State} (h : Reachable (table c).start (table c).step s) :
     Reachable (model (room c.words)).start (model (room c.words)).step s := by

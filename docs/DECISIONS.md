@@ -8,7 +8,7 @@ them by saying so. Numbers are never reused.
 | ID | Decision | By |
 |----|----------|----|
 | D1 | The firmware runs in the guest at EL1, never in Odo's monitor | Maintainer |
-| D2 | Cores are written in Lean 4.28.0, compiled to C and linked into Rust, without Lean's runtime | Maintainer |
+| D2 | Cores are written in Lean, compiled to C and linked into Rust, without Lean's runtime | Maintainer |
 | D3 | No third-party code. Cada and Lean-gz may be used, each pinned to one commit and named in the dependency gate. None is used yet | Maintainer |
 | D4 | MIT license. The repository was created with the text of GPL-3.0, which this replaces | Maintainer |
 | D5 | UEFI 2.11 reduced to EBBR 2.4.0, with two known gaps: optical images, and the network protocol. So EBBR's conformance profile is not claimed | Maintainer; the last point is a default |
@@ -44,6 +44,7 @@ them by saying so. Numbers are never reused.
 | D35 | While the firmware waits for a device it sleeps, with interrupts masked, and handles them itself | Default |
 | D36 | A device that does nothing for 10 seconds while it has work is reset, and the call fails. For the console it is 1 second, and the text is lost | Default |
 | D37 | The console is the first virtio console. Without one, text goes to the PL011 and no key ever comes. Keys that are not ASCII are dropped | Default |
+| D38 | Lean is version 4.37.1, for this project and for Odo, Cada, Lean-gz and seLe4n. It was 4.28.0 up to version 0.6.0 | Maintainer |
 
 ## D2 — How a core is linked
 
@@ -218,6 +219,15 @@ What is left is sent before boot services end and before a reset.
 A console that sends keys with accents needs more than one byte for each. EDK II's terminal reads
 UTF-8 there. Boot menus need ASCII and the keys that move the cursor, so this waits for somebody who
 needs it.
+
+## D38 — Lean 4.37.1
+
+No promise changed, and no core or specification but for the name of one number: `given` is now a
+word of Lean's own. Proofs were repaired where the new version no longer looks through a definition
+by itself. The audit of axioms now reads every statement and proof itself. Lean's own function reads
+a list that was stored when each file was compiled, and the audit should not have to trust that.
+A project that is still on an older Lean cannot import these theorems, so Cada and Lean-gz can be
+pinned only at a commit that is on this version.
 
 ## Open points that need no answer now
 

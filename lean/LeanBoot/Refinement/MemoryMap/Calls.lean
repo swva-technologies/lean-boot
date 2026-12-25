@@ -49,7 +49,7 @@ theorem grain_eq {k : UInt64} {kind : Kind} (h : Named kind) (e : k.toNat = numb
         exact h.1
     simp only [number] at e
     unfold grain
-    rw [if_neg]
+    rw [ite_eq_right]
     · rfl
     · simp only [← UInt64.toNat_inj, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, e]; omega
   | _ => rw [big _ (by simp [number]) e]; rfl
@@ -95,7 +95,7 @@ theorem spot_eq {mode address first stop n g : UInt64} {place : Place} {r : Run}
     dsimp only
     by_cases c : n.toNat ≤ top.toNat
     case neg =>
-      rw [if_neg fun x => c (UInt64.le_iff_toNat_le.mp x.1), if_neg fun x => c x.1]; rfl
+      rw [ite_eq_right fun x => c (UInt64.le_iff_toNat_le.mp x.1), ite_eq_right fun x => c x.1]; rfl
     have e : ((top - n) / g * g).toNat = (top.toNat - n.toNat) / g' * g' := by
       have := top.toNat_lt
       have es : (top - n).toNat = top.toNat - n.toNat := by rw [UInt64.toNat_sub]; omega
@@ -112,26 +112,26 @@ theorem spot_eq {mode address first stop n g : UInt64} {place : Place} {r : Run}
     cases hp
     dsimp only
     have et : (if (0 : UInt64) = 0 ∨ stop ≤ address / 4096 + (address % 4096 + 1) / 4096 then stop
-        else address / 4096 + (address % 4096 + 1) / 4096) = stop := if_pos (.inl rfl)
-    rw [if_neg (by decide), et, under _ (by omega), h2]
+        else address / 4096 + (address % 4096 + 1) / 4096) = stop := ite_eq_left (.inl rfl)
+    rw [ite_eq_right (by decide), et, under _ (by omega), h2]
   | below limit =>
     obtain ⟨rfl, rfl⟩ := hp
     have el : (address / 4096 + (address % 4096 + 1) / 4096).toNat = (address.toNat + 1) / 4096 := by
       simp only [UInt64.toNat_add, UInt64.toNat_div, UInt64.toNat_mod, UInt64.toNat_ofNat,
         Nat.reducePow, Nat.reduceMod]
       omega
-    rw [if_neg (by decide)]
+    rw [ite_eq_right (by decide)]
     have et : (if (1 : UInt64) = 0 ∨ stop ≤ address / 4096 + (address % 4096 + 1) / 4096 then stop
         else address / 4096 + (address % 4096 + 1) / 4096).toNat =
         min r.stop ((address.toNat + 1) / 4096) := by
       by_cases c : stop ≤ address / 4096 + (address % 4096 + 1) / 4096
-      · rw [if_pos (.inr c)]; rw [UInt64.le_iff_toNat_le, el] at c; omega
-      · rw [if_neg (by simp [c]), el]; rw [UInt64.le_iff_toNat_le, el] at c; omega
+      · rw [ite_eq_left (.inr c)]; rw [UInt64.le_iff_toNat_le, el] at c; omega
+      · rw [ite_eq_right (by simp [c]), el]; rw [UInt64.le_iff_toNat_le, el] at c; omega
     rw [under _ (by rw [et]; omega), et]
   | exactly a =>
     obtain ⟨rfl, rfl⟩ := hp
     dsimp only
-    rw [if_pos rfl]
+    rw [ite_eq_left rfl]
     have e : (address % 4096 = 0 ∧ address / 4096 % g = 0 ∧ first ≤ address / 4096 ∧
         address / 4096 ≤ stop ∧ n ≤ stop - address / 4096) ↔
         (address.toNat % 4096 = 0 ∧ address.toNat / 4096 % g' = 0 ∧ r.first ≤ address.toNat / 4096 ∧
@@ -141,8 +141,8 @@ theorem spot_eq {mode address first stop n g : UInt64} {place : Place} {r : Run}
       omega
     by_cases c : address.toNat % 4096 = 0 ∧ address.toNat / 4096 % g' = 0 ∧
         r.first ≤ address.toNat / 4096 ∧ address.toNat / 4096 + n.toNat ≤ r.stop
-    · rw [if_pos c, if_pos (e.mpr c)]; simp
-    · rw [if_neg c, if_neg fun x => c (e.mp x)]; rfl
+    · rw [ite_eq_left c, ite_eq_left (e.mpr c)]; simp
+    · rw [ite_eq_right c, ite_eq_right fun x => c (e.mp x)]; rfl
 
 theorem owner_eq {r : Run} {tag : UInt64} (h : Named r.kind) (e : tag.toNat = field r 2) :
     (owner tag).toNat = ownerNumber r.owner := by
@@ -247,9 +247,9 @@ theorem give_shows (g : Good (room w) s) (hh : Holds m s)
   generalize last m _ = m' at *
   unfold callRounds
   rcases found_at g hh' l with ⟨e, c⟩ | ⟨pre, post, r, e, el, t, sr, hi, c, x0, x1, x2, x3⟩
-  · rw [dif_neg c, e]
+  · rw [dite_eq_right c, e]
     exact refuse hh' _ _ hf (by omega)
-  · rw [dif_pos c, e]
+  · rw [dite_eq_left c, e]
     dsimp only
     simp only [Bool.decide_and, Bool.and_eq_true, decide_eq_true_eq] at t
     have low := sr.low
@@ -295,9 +295,9 @@ theorem allocatePages_shows (g : Good (room w) s) (hh : Holds m s) {kind_ mode a
   dsimp only
   cases ended : s.ended
   case true =>
-    rw [if_neg (by rw [live_word h4, ended]; decide), if_pos rfl]
+    rw [ite_eq_right (by rw [live_word h4, ended]; decide), ite_eq_left rfl]
     exact refuse h1 .ended 4 rfl (by simp)
-  rw [if_pos ((live_word h4).mpr ended), if_neg Bool.false_ne_true, askable_eq hf hk]
+  rw [ite_eq_left ((live_word h4).mpr ended), ite_eq_right Bool.false_ne_true, askable_eq hf hk]
   have c0 : count ≠ 0 ↔ count.toNat ≠ 0 := by rw [ne_eq, ← UInt64.toNat_inj]; rfl
   simp only [c0]
   have hm : mode ≤ 2 := by
@@ -307,8 +307,8 @@ theorem allocatePages_shows (g : Good (room w) s) (hh : Holds m s) {kind_ mode a
     | exactly => obtain ⟨rfl, -⟩ := hp; decide
   simp only [hm, and_true]
   by_cases c : Spec.MemoryMap.askable kind = true ∧ count.toNat ≠ 0
-  case neg => rw [if_neg c, if_neg c]; exact refuse h1 .invalidParameter 1 rfl (by simp)
-  rw [if_pos c, if_pos c]
+  case neg => rw [ite_eq_right c, ite_eq_right c]; exact refuse h1 .invalidParameter 1 rfl (by simp)
+  rw [ite_eq_left c, ite_eq_left c]
   have fail : (if mode = 2 then (3 : UInt64) else 2) = status (missing place) := by
     cases place with
     | any => cases hp; rfl
@@ -318,15 +318,15 @@ theorem allocatePages_shows (g : Good (room w) s) (hh : Holds m s) {kind_ mode a
   have hn : Named kind := .inr c.1
   have gr := grain_eq hn hk
   by_cases b : count.toNat ≤ 2 ^ 52
-  · rw [if_pos (by rw [UInt64.le_iff_toNat_le]; exact b)]
+  · rw [ite_eq_left (by rw [UInt64.le_iff_toNat_le]; exact b)]
     refine Answers.cleared (give_shows (whose := .pages) (owner_ := 2) g h1 hk hn rfl hp (up_eq rfl gr (grain_cases kind) b) ?_
       (Nat.lt_of_lt_of_le (Nat.pos_of_ne_zero c.2) (up_right (grain_cases kind)).1) rfl
       (pages_sound c.1 c.2))
     by_cases o : Spec.MemoryMap.grain kind = 1
-    · rw [if_pos o, if_pos (UInt64.toNat_inj.mp (by rw [gr, o]; rfl))]; rfl
-    · rw [if_neg o, if_neg fun x => o (by rw [← gr, x]; rfl)]
+    · rw [ite_eq_left o, ite_eq_left (UInt64.toNat_inj.mp (by rw [gr, o]; rfl))]; rfl
+    · rw [ite_eq_right o, ite_eq_right fun x => o (by rw [← gr, x]; rfl)]
   · -- No run is that long.
-    rw [if_neg (by rw [UInt64.le_iff_toNat_le]; exact b)]
+    rw [ite_eq_right (by rw [UInt64.le_iff_toNat_le]; exact b)]
     have : Spec.MemoryMap.last (fun r => decide (r.owner = .free ∧ Spec.MemoryMap.spot place r
         (Spec.MemoryMap.up count.toNat (Spec.MemoryMap.grain kind)) (Spec.MemoryMap.grain kind) ≠ 0))
         s.runs = none := by
@@ -353,12 +353,12 @@ theorem allocatePool_shows (g : Good (room w) s) (hh : Holds m s) {kind_ bytes :
   dsimp only
   cases ended : s.ended
   case true =>
-    rw [if_neg (by rw [live_word h4, ended]; decide), if_pos rfl]
+    rw [ite_eq_right (by rw [live_word h4, ended]; decide), ite_eq_left rfl]
     exact refuse h1 .ended 4 rfl (by simp)
-  rw [if_pos ((live_word h4).mpr ended), if_neg Bool.false_ne_true, askable_eq hf hk]
+  rw [ite_eq_left ((live_word h4).mpr ended), ite_eq_right Bool.false_ne_true, askable_eq hf hk]
   by_cases c : Spec.MemoryMap.askable kind = true
-  case neg => rw [if_neg c, if_neg c]; exact refuse h1 .invalidParameter 1 rfl (by simp)
-  rw [if_pos c, if_pos c]
+  case neg => rw [ite_eq_right c, ite_eq_right c]; exact refuse h1 .invalidParameter 1 rfl (by simp)
+  rw [ite_eq_left c, ite_eq_left c]
   have hn : Named kind := .inr c
   have gr := grain_eq hn hk
   have es : (if bytes = 0 then (1 : UInt64) else bytes).toNat = max bytes.toNat 1 := by
@@ -403,17 +403,17 @@ theorem freePages_shows (g : Good (room w) s) (hh : Holds m s) (address count : 
   dsimp only
   cases ended : s.ended
   case true =>
-    rw [if_neg (by rw [live_word h4, ended]; decide), if_pos rfl]
+    rw [ite_eq_right (by rw [live_word h4, ended]; decide), ite_eq_left rfl]
     exact refuse h1 .ended 4 rfl (by simp)
-  rw [if_pos ((live_word h4).mpr ended), if_neg Bool.false_ne_true]
+  rw [ite_eq_left ((live_word h4).mpr ended), ite_eq_right Bool.false_ne_true]
   have ec : (address % 4096 = 0 ∧ count ≠ 0) ↔ (address.toNat % 4096 = 0 ∧ count.toNat ≠ 0) := by
     simp only [ne_eq, ← UInt64.toNat_inj, UInt64.toNat_mod, UInt64.toNat_ofNat, Nat.reducePow,
       Nat.reduceMod]
   by_cases c : address.toNat % 4096 = 0 ∧ count.toNat ≠ 0
   case neg =>
-    rw [if_neg c, if_neg fun x => c (ec.mp x)]
+    rw [ite_eq_right c, ite_eq_right fun x => c (ec.mp x)]
     exact refuse h1 .invalidParameter 1 rfl (by simp)
-  rw [if_pos c, if_pos (ec.mpr c)]
+  rw [ite_eq_left c, ite_eq_left (ec.mpr c)]
   have ep : (address / 4096).toNat = address.toNat / 4096 := by simp [UInt64.toNat_div]
   generalize address / 4096 = page at *
   have tests : Tests s.runs
@@ -425,9 +425,10 @@ theorem freePages_shows (g : Good (room w) s) (hh : Holds m s) (address count : 
     simp only [Run.stop, small] at low
     dsimp only
     rw [owner_test sr.named h2 .pages 2 rfl]
-    simp only [Bool.decide_and, UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt, UInt64.toNat_add,
-      h0, h1, ep, Run.stop, Bool.and_assoc]
+    rw [Bool.and_assoc, Bool.decide_and, Bool.decide_and]
+    simp only [UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt, UInt64.toNat_add, h0, h1, ep]
     rw [Nat.mod_eq_of_lt (by omega)]
+    rfl
   have l := last_did h1 fits tests
   have hh' := l.holds h1
   have rd := l.rounds
@@ -435,9 +436,9 @@ theorem freePages_shows (g : Good (room w) s) (hh : Holds m s) (address count : 
   generalize last _ _ = m' at *
   unfold callRounds
   rcases found_at g hh' l with ⟨e, c'⟩ | ⟨pre, post, r, e, el, t, sr, hi, c', x0, x1, x2, x3⟩
-  · rw [dif_neg c', e]
+  · rw [dite_eq_right c', e]
     exact refuse hh' .notFound 3 rfl (by omega)
-  rw [dif_pos c', e]
+  rw [dite_eq_left c', e]
   dsimp only
   simp only [Bool.decide_and, Bool.and_eq_true, decide_eq_true_eq] at t
   have low := sr.low
@@ -447,25 +448,25 @@ theorem freePages_shows (g : Good (room w) s) (hh : Holds m s) (address count : 
   generalize part m' (word m' 5 - 1) 3 c' = a at *
   have ea : a = 0 ↔ r.asked = 0 := by rw [← UInt64.toNat_inj, x3]; rfl
   by_cases a0 : r.asked = 0
-  · rw [if_pos (ea.mpr a0), if_pos a0]
+  · rw [ite_eq_left (ea.mpr a0), ite_eq_left a0]
     have en : count ≤ f + n - page ↔ address.toNat / 4096 + count.toNat ≤ r.stop := by
       simp only [UInt64.le_iff_toNat_le, UInt64.toNat_sub, UInt64.toNat_add, x0, x1, ep, Run.stop]
       omega
     by_cases y : address.toNat / 4096 + count.toNat ≤ r.stop
-    · rw [if_pos (en.mpr y), if_pos y]
+    · rw [ite_eq_left (en.mpr y), ite_eq_left y]
       refine (free_shows g hh' el hi ep rfl (by omega) ⟨t.2.1, y, .inl a0⟩ fun k => ?_).after rd
         (by omega)
       have := (sr.large t.1 (by rw [runtime_grain k]; decide)).1; omega
-    · rw [if_neg fun x => y (en.mp x), if_neg y]
+    · rw [ite_eq_right fun x => y (en.mp x), ite_eq_right y]
       exact refuse hh' .notFound 3 rfl (by omega)
-  · rw [if_neg fun x => a0 (ea.mp x), if_neg a0]
+  · rw [ite_eq_right fun x => a0 (ea.mp x), ite_eq_right a0]
     have ew : (page = f ∧ count = a) ↔ (address.toNat / 4096 = r.first ∧ count.toNat = r.asked) := by
       rw [← UInt64.toNat_inj, ← UInt64.toNat_inj, x0, x3, ep]
     by_cases y : address.toNat / 4096 = r.first ∧ count.toNat = r.asked
-    · rw [if_pos (ew.mpr y), if_pos y]
+    · rw [ite_eq_left (ew.mpr y), ite_eq_left y]
       exact (free_shows g hh' el hi x0 x1 sr.full
         ⟨Nat.le_refl _, Nat.le_refl _, .inr ⟨rfl, rfl⟩⟩ fun _ => ⟨rfl, rfl⟩).after rd (by omega)
-    · rw [if_neg fun x => y (ew.mp x), if_neg y]
+    · rw [ite_eq_right fun x => y (ew.mp x), ite_eq_right y]
       exact refuse hh' .invalidParameter 1 rfl (by omega)
 
 theorem freePool_shows (g : Good (room w) s) (hh : Holds m s) (address : UInt64) :
@@ -477,9 +478,9 @@ theorem freePool_shows (g : Good (room w) s) (hh : Holds m s) (address : UInt64)
   dsimp only
   cases ended : s.ended
   case true =>
-    rw [if_neg (by rw [live_word h4, ended]; decide), if_pos rfl]
+    rw [ite_eq_right (by rw [live_word h4, ended]; decide), ite_eq_left rfl]
     exact refuse h1 .ended 4 rfl (by simp)
-  rw [if_pos ((live_word h4).mpr ended), if_neg Bool.false_ne_true]
+  rw [ite_eq_left ((live_word h4).mpr ended), ite_eq_right Bool.false_ne_true]
   have tests : Tests s.runs
       (fun first _ tag _ => owner tag == 3 && first * 4096 == address)
       (fun r => r.owner = .block ∧ 4096 * r.first = address.toNat) := by
@@ -501,9 +502,9 @@ theorem freePool_shows (g : Good (room w) s) (hh : Holds m s) (address : UInt64)
   generalize last _ _ = m' at *
   unfold callRounds
   rcases found_at g hh' l with ⟨e, c'⟩ | ⟨pre, post, r, e, el, t, sr, hi, c', x0, x1, x2, x3⟩
-  · rw [dif_neg c', e]
+  · rw [dite_eq_right c', e]
     exact refuse hh' .invalidParameter 1 rfl (by omega)
-  rw [dif_pos c', e]
+  rw [dite_eq_left c', e]
   exact (free_shows g hh' el hi x0 x1 sr.full
     ⟨Nat.le_refl _, Nat.le_refl _, .inr ⟨rfl, rfl⟩⟩ fun _ => ⟨rfl, rfl⟩).after rd (by omega)
 
@@ -516,17 +517,17 @@ theorem exit_shows (hh : Holds m s) (key : UInt64) :
   dsimp only
   cases ended : s.ended
   case true =>
-    rw [if_neg (by rw [live_word h4, ended]; decide), if_pos rfl]
+    rw [ite_eq_right (by rw [live_word h4, ended]; decide), ite_eq_left rfl]
     exact refuse h1 .ended 4 rfl (by simp)
-  rw [if_pos ((live_word h4).mpr ended), if_neg Bool.false_ne_true]
+  rw [ite_eq_left ((live_word h4).mpr ended), ite_eq_right Bool.false_ne_true]
   have e : key = word (put m 1 0) 3 ↔ key.toNat = s.key := by
     rw [← UInt64.toNat_inj, Mem.word_eq]
     exact Iff.of_eq (congrArg (key.toNat = ·) h1.key)
   by_cases c : key.toNat = s.key
-  · rw [if_pos (e.mpr c), if_pos c]
+  · rw [ite_eq_left (e.mpr c), ite_eq_left c]
     exact ⟨⟨by simpa using h1.count, by simpa using h1.key, by simp,
       (h1.lays.put _ _ _).put _ _ _⟩, by simp [Replies], by simp⟩
-  · rw [if_neg fun x => c (e.mp x), if_neg c]
+  · rw [ite_eq_right fun x => c (e.mp x), ite_eq_right c]
     exact refuse h1 .invalidParameter 1 rfl (by simp)
 
 end LeanBoot.Core.MemoryMap

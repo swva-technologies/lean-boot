@@ -167,8 +167,8 @@ theorem Even.fill (e : Even l access) (s : Shaped l) {first last : Nat} (a : Acc
   have q := e r h i hi u p h1 h2
   dsimp only
   by_cases g : first ≤ p ∧ p < last
-  · rw [if_pos g, if_pos (by omega)]
-  · rw [if_neg g, if_neg (by omega), q]
+  · rw [ite_eq_left g, ite_eq_left (by omega)]
+  · rw [ite_eq_right g, ite_eq_right (by omega), q]
 
 /-! ## Giving tables -/
 
@@ -271,10 +271,10 @@ theorem cut_again {edge : Nat} (c : Cut (whole regions) edge) :
   split
   next => rfl
   next n =>
-    have x : give room regions (edge / 2 ^ 18 * 2 ^ 18, 512) = (regions, true) := if_pos (a n)
+    have x : give room regions (edge / 2 ^ 18 * 2 ^ 18, 512) = (regions, true) := ite_eq_left (a n)
     rw [x]
     split
     next => rfl
-    next n' => exact if_pos (b n')
+    next n' => exact ite_eq_left (b n')
 
 end LeanBoot.Spec.Mapping

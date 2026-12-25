@@ -97,19 +97,19 @@ theorem note_known {most : Nat} (hf : Fits n h) (k : Known t h m node most)
     intro no
     refine ⟨fun j hj => ?_, k.start, k.length, k.small, short⟩
     rw [value_append]
-    simp only [no j hj, Bool.false_eq_true, if_false, Option.or_none]
+    simp only [no j hj, Bool.false_eq_true, ite_false, Option.or_none]
     exact k.slots j hj
   unfold note
   have le3 : m.word 2 ≤ 3 := by rw [UInt64.le_iff_toNat_le, Mem.word_eq]; exact hd
   simp only [le3, true_and]
   by_cases c : name ≤ size
   case neg =>
-    rw [if_neg c]
+    rw [ite_eq_right c]
     refine same fun j hj => ?_
     have : ¬ name.toNat ≤ h.strings.length := by
       rwa [UInt64.le_iff_toNat_le, hz] at c
     simp [named, this]
-  rw [if_pos c]
+  rw [ite_eq_left c]
   rw [UInt64.le_iff_toNat_le, hz] at c
   have ep : (strings + name).toNat = h.strings.start + name.toNat := by
     rw [UInt64.toNat_add, hs]; omega
@@ -124,11 +124,11 @@ theorem note_known {most : Nat} (hf : Fits n h) (k : Known t h m node most)
   unfold keep
   by_cases c2 : x < 11
   case neg =>
-    rw [dif_neg c2]
+    rw [dite_eq_right c2]
     refine same fun j hj => ?_
     have : ¬ x.toNat < 11 := fun e => c2 (UInt64.lt_iff_toNat_lt.mpr e)
     rw [ke' j hj, decide_eq_false_iff_not]; omega
-  rw [dif_pos c2]
+  rw [dite_eq_left c2]
   have x11 : x.toNat < 11 := UInt64.lt_iff_toNat_lt.mp c2
   have ex : (16 + x).toNat = 16 + x.toNat := by
     simp only [UInt64.toNat_add, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega
@@ -137,27 +137,27 @@ theorem note_known {most : Nat} (hf : Fits n h) (k : Known t h m node most)
   match o with
   | some o =>
     dsimp only
-    rw [if_neg old.ne_zero]
+    rw [ite_eq_right old.ne_zero]
     refine ⟨fun j hj => ?_, k.start, k.length, k.small, short⟩
     rw [value_append]
     simp only [ke' j hj, decide_eq_true_eq]
     by_cases e : x.toNat = j
     · subst e; rw [ev, Option.some_or, ← ev]; exact k.slots x.toNat hj
-    · rw [if_neg e, Option.or_none]; exact k.slots j hj
+    · rw [ite_eq_right e, Option.or_none]; exact k.slots j hj
   | none =>
     have old : value m x _ = 0 := old
     dsimp only
-    rw [if_pos old]
+    rw [ite_eq_left old]
     refine ⟨fun j hj => ?_, ?_, ?_, k.small, short⟩
     · rw [value_append, Mem.read_put, ex]
       simp only [ke' j hj, decide_eq_true_eq]
       by_cases e : x.toNat = j
       · subst e
-        rw [if_pos rfl, if_pos rfl, ev, Option.none_or]
+        rw [ite_eq_left rfl, ite_eq_left rfl, ev, Option.none_or]
         exact pack_eq _ _ _ ha hb h0 (by omega) (by omega)
-      · rw [if_neg (by omega), if_neg e, Option.or_none]; exact k.slots j hj
-    · rw [Mem.read_put, if_neg (by omega)]; exact k.start
-    · rw [Mem.read_put, if_neg (by omega)]; exact k.length
+      · rw [ite_eq_right (by omega), ite_eq_right e, Option.or_none]; exact k.slots j hj
+    · rw [Mem.read_put, ite_eq_right (by omega)]; exact k.start
+    · rw [Mem.read_put, ite_eq_right (by omega)]; exact k.length
 
 theorem note_quiet (strings size name start length : UInt64) :
     Quiet [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26] m
@@ -193,12 +193,12 @@ theorem settle_did {o : List Node} {reading : Bool} {most : Nat} {found : List F
   simp only [Mem.word_eq, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, hr]
   cases reading with
   | false =>
-    simp only [Bool.false_eq_true, if_false, if_true] at hs ⊢
+    simp only [Bool.false_eq_true, ite_false, ite_true] at hs ⊢
     exact ⟨nothing_did hh _ _ (by simp),
       hs.keeps ((Keeps.refl [0] m).put 0 0 (by decide) (by simp)) (by simp)⟩
   | true =>
-    simp only [if_true] at hs ⊢
-    rw [if_neg (by decide)]
+    simp only [ite_true] at hs ⊢
+    rw [ite_eq_right (by decide)]
     have dep : ∀ k : UInt64, (m.read 2 = k) = (o.length = k.toNat) := by
       intro k; rw [← UInt64.toNat_inj, hd]
     simp only [dep, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
@@ -207,7 +207,7 @@ theorem settle_did {o : List Node} {reading : Bool} {most : Nat} {found : List F
       exact ⟨nothing_did hh _ _ (by simp), trivial⟩
     | [r], hk =>
       have k := hk r [] rfl (by simp)
-      simp only [List.length_cons, List.length_nil, Nat.reduceAdd, if_true]
+      simp only [List.length_cons, List.length_nil, Nat.reduceAdd, ite_true]
       refine ⟨⟨⟨by simp, (hh.put _ _ _ (by simp)).put _ _ _ (by simp)⟩,
         ((Keeps.refl _ m).put _ _ _ (by simp)).put _ _ _ (by simp), by simp⟩, ?_⟩
       show Cells _ _
@@ -221,8 +221,8 @@ theorem settle_did {o : List Node} {reading : Bool} {most : Nat} {found : List F
           simp only [UInt64.toNat_add, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, k.length]
           omega
         rw [is_reserved_memory _ _ _ (by have := k.small; rw [k.start]; omega), span, k.start, e5]
-      simp only [List.length_cons, List.length_nil, Nat.reduceAdd, Nat.reduceEqDiff, if_false,
-        if_true, same]
+      simp only [List.length_cons, List.length_nil, Nat.reduceAdd, Nat.reduceEqDiff, ite_false,
+        ite_true, same]
       have q : Quiet [7, 8] m ((m.put 7 (cells t m)).put 8 (if isReserved t a then 1 else 0)) 0 :=
         ((Quiet.refl _ m).put _ _ _ (by simp) (by simp)).put _ _ _ (by simp) (by simp)
       have e8 : ((m.put 7 (cells t m)).put 8 (if isReserved t a then 1 else 0)).read 8 =
@@ -246,7 +246,7 @@ theorem settle_did {o : List Node} {reading : Bool} {most : Nat} {found : List F
       have k := hk a [b, r] rfl (by simp)
       have hs : Settled t h m [b, r] := hs
       obtain ⟨_, h7, h8⟩ := id hs
-      simp only [List.length_cons, List.length_nil, Nat.reduceAdd, Nat.reduceEqDiff, if_false,
+      simp only [List.length_cons, List.length_nil, Nat.reduceAdd, Nat.reduceEqDiff, ite_false,
         true_and]
       have one : (m.read 8 = 1) = (isReserved t b = true) := by
         rw [h8]; cases isReserved t b <;> simp
@@ -258,16 +258,16 @@ theorem settle_did {o : List Node} {reading : Bool} {most : Nat} {found : List F
       unfold Spec.DeviceTree.describe
       by_cases c : isReserved t b = true
       · dsimp only
-        rw [if_pos c, if_pos c]
+        rw [ite_eq_left c, ite_eq_left c]
         exact out (reserve_did k hh h0 h7)
       · dsimp only
-        rw [if_neg c, if_neg c]
+        rw [ite_eq_right c, ite_eq_right c]
         exact out (nothing_did hh _ _ (by simp))
     | a :: b :: c :: d :: rest, hk =>
       have ne : ∀ k ≤ 3, ((a :: b :: c :: d :: rest).length = k) = False := by
         intro k hk; simp; omega
       have hs : Settled t h m (b :: c :: d :: rest) := hs
-      simp only [ne 1 (by omega), ne 2 (by omega), ne 3 (by omega), if_false, false_and]
+      simp only [ne 1 (by omega), ne 2 (by omega), ne 3 (by omega), ite_false, false_and]
       exact ⟨nothing_did hh _ _ (by simp),
         Settled.keeps (o := a :: b :: c :: d :: rest)
           ((Keeps.refl [0] m).put 0 0 (by decide) (by simp)) (by simp) hs⟩
@@ -304,7 +304,7 @@ theorem push_did (name length : UInt64) {depth : Nat} (hd : (m.read 2).toNat = d
     rw [UInt64.lt_iff_toNat_lt, Mem.word_eq, ← hd]; rfl
   unfold push
   by_cases c : depth < 3
-  · simp only [lt, if_pos c]
+  · simp only [lt, ite_eq_left c]
     refine ⟨?_, by simp, by simpa using e2, by simp, fun _ => ?_⟩
     · iterate 11 refine Quiet.put ?_ _ _ _ (by simp) (by simp)
       exact q
@@ -313,7 +313,7 @@ theorem push_did (name length : UInt64) {depth : Nat} (hd : (m.read 2).toNat = d
         j = 10 := by omega
       show _ = _
       rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp
-  · simp only [lt, if_neg c]
+  · simp only [lt, ite_eq_right c]
     exact ⟨q, by simp, by simpa using e2, by simp, fun x => absurd x c⟩
 
 /-! ## The end of a name -/
@@ -352,10 +352,10 @@ theorem firstZero_eq (p stop : UInt64) (hp : p.toNat ≤ stop.toNat) (hs : stop.
   · rintro left x m' ⟨h1, h2, h3, q, h4⟩
     simp only [at_zero]
     by_cases c : t.view.byte x.toNat = 0
-    · simp only [c, if_true]
+    · simp only [c, ite_true]
       rw [some_ x.toNat h2 (by omega) c h3]
       exact ⟨q.tick.put _ _ _ (by simp) (by simp), by simp, h2, by omega, c, h3⟩
-    · simp only [c, if_false]
+    · simp only [c, ite_false]
       have e : (x + 1).toNat = x.toNat + 1 := by
         simp only [UInt64.toNat_add, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega
       refine ⟨by omega, by omega, fun i hi hj => ?_, ?_, h4⟩

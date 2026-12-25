@@ -90,7 +90,7 @@ theorem change_did (h : Good room s) {good : Run → Bool} (hl : last good s.run
 theorem change_room (h1 : s.key + 1 < 2 ^ 64) (h2 : s.runs.length + 2 ≤ room) :
     ∃ s', s.change room i r new reply = (s', reply) := by
   unfold State.change
-  refine ⟨_, if_pos ⟨h1, ?_⟩⟩
+  refine ⟨_, ite_eq_left ⟨h1, ?_⟩⟩
   have : (before r new).length ≤ 1 := by unfold before; split <;> simp
   have : (after r new).length ≤ 1 := by unfold after; split <;> simp
   omega
@@ -110,7 +110,7 @@ theorem under_spot {n g : Nat} {top : Nat} (h : spot.under r n g top ≠ 0) :
   simp only at *
   split at h
   next c =>
-    rw [if_pos c]
+    rw [ite_eq_left c]
     refine ⟨c.2, ?_, Nat.mul_mod_left _ _⟩
     have := Nat.div_mul_le_self (top - n) g
     omega
@@ -130,8 +130,8 @@ theorem spot_right {place : Place} {n g : Nat} (h : spot place r n g ≠ 0) :
     simp only [spot, Wanted] at *
     by_cases c : address % 4096 = 0 ∧ address / 4096 % g = 0 ∧ r.first ≤ address / 4096 ∧
         address / 4096 + n ≤ r.stop
-    · rw [if_pos c]; exact ⟨c.2.2.1, c.2.2.2, c.2.1, by omega⟩
-    · exact absurd (if_neg c) h
+    · rw [ite_eq_left c]; exact ⟨c.2.2.1, c.2.2.2, c.2.1, by omega⟩
+    · exact absurd (ite_eq_right c) h
 
 theorem grain_cases (k : Kind) : grain k = 1 ∨ grain k = 16 := by unfold grain; split <;> simp
 
@@ -189,10 +189,10 @@ theorem pages_sound {kind : Kind} {count : Nat} (ha : askable kind = true) (hc :
     Sound ⟨first, up count (grain kind), kind, .pages, if grain kind = 1 then 0 else count⟩ := by
   have hk := askable_not_free ha
   have u := up_right (n := count) (grain_cases kind)
-  refine ⟨by simp only; omega, h2, .inr ha, by simp [hk], by simp, fun _ g => if_pos g, fun _ g => ?_,
+  refine ⟨by simp only; omega, h2, .inr ha, by simp [hk], by simp, fun _ g => ite_eq_left g, fun _ g => ?_,
     by simp, fun k => ?_⟩
-  · simp only at g ⊢; rw [if_neg g]; omega
-  · rw [runtime_grain k] at h1; exact ⟨h1, by have := u.2; rwa [runtime_grain k] at this ⊢⟩
+  · simp only at g ⊢; rw [ite_eq_right g]; omega
+  · rw [runtime_grain k] at h1; exact ⟨h1, by have := u.2; rw [runtime_grain k] at this ⊢; exact this⟩
 
 /-- So is a block. -/
 theorem block_sound {kind : Kind} {size : Nat} (ha : askable kind = true) (hc : 0 < size) (first : Nat)
@@ -203,7 +203,7 @@ theorem block_sound {kind : Kind} {size : Nat} (ha : askable kind = true) (hc : 
   have hk := askable_not_free ha
   refine ⟨by simp only; omega, h2, .inr ha, by simp [hk], by simp, by simp, by simp,
     fun _ => ⟨hc, by simp only; omega, Nat.pos_of_ne_zero h0⟩, fun k => ?_⟩
-  rw [runtime_grain k] at h1; exact ⟨h1, by have := u.2; rwa [runtime_grain k] at this ⊢⟩
+  rw [runtime_grain k] at h1; exact ⟨h1, by have := u.2; rw [runtime_grain k] at this ⊢; exact this⟩
 
 /-! ## Taking back -/
 
@@ -219,13 +219,13 @@ inductive Did (room : Nat) (s : State) (call : Call) : State → Reply → Prop 
   /-- It gave out pages. -/
   | pages (kind : Kind) (place : Place) (count first : Nat) (s' : State)
       (e : call = .allocatePages kind place count) (live : s.ended = false) (some_ : 0 < count)
-      (given : Given room s s'
+      (taken : Given room s s'
         ⟨first, up count (grain kind), kind, .pages, if grain kind = 1 then 0 else count⟩)
       (placed : Wanted first (up count (grain kind)) place) : Did room s call s' (.block (4096 * first))
   /-- It gave out a block. -/
   | block (kind : Kind) (bytes first : Nat) (s' : State) (e : call = .allocatePool kind bytes)
       (live : s.ended = false)
-      (given : Given room s s' ⟨first, up ((max bytes 1 - 1) / 4096 + 1) (grain kind), kind, .block,
+      (taken : Given room s s' ⟨first, up ((max bytes 1 - 1) / 4096 + 1) (grain kind), kind, .block,
         max bytes 1⟩) : Did room s call s' (.block (4096 * first))
   /-- It freed pages: those it was asked to, and the rest of their last 64 KiB frame if they
   are of a large kind. -/

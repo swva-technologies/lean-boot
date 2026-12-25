@@ -71,11 +71,11 @@ theorem sections_did (a : Asked) {table count headers : UInt64}
     split at d
     · next p ep =>
       rw [ep] at step
-      rw [if_pos d.2]
+      rw [ite_eq_left d.2]
       exact ⟨by omega, k1, by omega, _, by rw [x1]; exact step, d⟩
     · next why ep =>
       rw [ep] at step
-      rw [if_neg (d ▸ status_ne why)]
+      rw [ite_eq_right (d ▸ status_ne why)]
       refine ⟨?_, k1, by omega⟩
       rw [Spec.Loader.parts_error (why := why) step (by omega)]
       exact d
@@ -116,7 +116,7 @@ theorem Sane.zero (size : Nat) : Sane size ⟨0, 0, 0, 0⟩ :=
 
 theorem outcome_error {why : Refusal} (h : m.read 0 = status why) : outcome m = .error why := by
   unfold outcome
-  rw [h, if_neg (status_ne why)]
+  rw [h, ite_eq_right (status_ne why)]
   cases why <;> rfl
 
 theorem refused {size : Nat} {why : Refusal} {v : UInt64} (hv : v = status why)
@@ -154,12 +154,12 @@ theorem settle_did (a : Asked) {count : UInt64} {size pages : Nat} {m0 : Mem w}
   cases x with
   | error why =>
     have h : m.read 0 = status why := h
-    rw [if_neg (h ▸ status_ne why)]
+    rw [ite_eq_right (h ▸ status_ne why)]
     exact ⟨outcome_error h, c ▸ Sane.zero _, fun _ => c, p, r⟩
   | ok ps =>
     obtain ⟨read, z⟩ := h
     obtain ⟨len, laid⟩ := good ps rfl
-    rw [if_pos z]
+    rw [ite_eq_left z]
     have four : a.entry % 4 = 0 ↔ a.entry.toNat % 4 = 0 := by
       rw [← UInt64.toNat_inj]
       simp only [UInt64.toNat_mod, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
@@ -172,7 +172,7 @@ theorem settle_did (a : Asked) {count : UInt64} {size pages : Nat} {m0 : Mem w}
     have both : (a.entry % 4 = 0 ∧ m.read 11 = 1) ↔
         (a.entry.toNat % 4 = 0 ∧ ps.any (·.runs a.entry.toNat) = true) := and_congr four starts
     by_cases ok : a.entry % 4 = 0 ∧ m.read 11 = 1
-    · rw [if_pos ok, if_pos (both.mp ok)]
+    · rw [ite_eq_left ok, ite_eq_left (both.mp ok)]
       have c1 : (count + 1).toNat = ps.length := by
         rw [len]
         simp only [UInt64.toNat_add, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega
@@ -185,30 +185,30 @@ theorem settle_did (a : Asked) {count : UInt64} {size pages : Nat} {m0 : Mem w}
         rw [show partAt m' = partAt m from funext (partAt_same same)]
         exact read.all
       by_cases l : a.length = 0
-      · rw [if_pos l]
+      · rw [ite_eq_left l]
         have l' : a.length.toNat = 0 := by rw [l]; rfl
-        simp only [Spec.Loader.table, if_pos l']
+        simp only [Spec.Loader.table, ite_eq_left l']
         refine ⟨?_, cur ▸ Sane.zero _, fun _ => cur, by simpa using p, r⟩
         unfold outcome
-        rw [if_pos (by simpa using z), cur]
+        rw [ite_eq_left (by simpa using z), cur]
         simp only [Mem.read_put, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-          Nat.reduceEqDiff, if_false, if_true]
-        rw [c1, parts_ _ fun j hj => by rw [Mem.read_put]; exact if_neg (by
+          Nat.reduceEqDiff, ite_false, ite_true]
+        rw [c1, parts_ _ fun j hj => by rw [Mem.read_put]; exact ite_eq_right (by
           simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega), e]
-      · rw [if_neg l]
+      · rw [ite_eq_right l]
         have l' : a.length.toNat ≠ 0 := fun x => l (UInt64.toNat_inj.mp (x.trans rfl))
-        simp only [Spec.Loader.table, if_neg l']
+        simp only [Spec.Loader.table, ite_eq_right l']
         have t12 := read.table
         cases pl : Spec.Loader.place ps a.address.toNat a.length.toNat with
         | none =>
           rw [pl] at t12
-          rw [if_pos (UInt64.toNat_inj.mp (t12.trans rfl))]
+          rw [ite_eq_left (UInt64.toNat_inj.mp (t12.trans rfl))]
           exact refused (why := .malformed) rfl cur (by simpa using p) r
         | some at_ =>
           rw [pl] at t12
           have t12 : (m.read 12).toNat = at_ + 1 := t12
           have ne : m.read 12 ≠ 0 := fun x => by rw [x] at t12; simp at t12
-          rw [if_neg ne]
+          rw [ite_eq_right ne]
           obtain ⟨s1, s2, s3⟩ := a.small
           obtain ⟨p1, p2⟩ := Spec.Loader.place_ok
             (fun q hq => ⟨(laid.each q hq).1, (laid.each q hq).2.1⟩) pl
@@ -224,13 +224,13 @@ theorem settle_did (a : Asked) {count : UInt64} {size pages : Nat} {m0 : Mem w}
           refine ⟨?_, cur ▸ ⟨Nat.le_refl _, Nat.le_add_right .., by simp, p1, by
             simp only; omega, by simp⟩, fun x => absurd (by simpa using z) x, by simpa using p, r⟩
           unfold outcome
-          rw [if_pos (by simpa using z), cur]
+          rw [ite_eq_left (by simpa using z), cur]
           simp only [Mem.read_put, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-            Nat.reduceEqDiff, if_false, if_true]
+            Nat.reduceEqDiff, ite_false, ite_true]
           rw [c1, parts_ _ fun j hj => by
             simp only [Mem.read_put, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
-            repeat rw [if_neg (by omega)], e]
-    · rw [if_neg ok, if_neg fun x => ok (both.mpr x)]
+            repeat rw [ite_eq_right (by omega)], e]
+    · rw [ite_eq_right ok, ite_eq_right fun x => ok (both.mpr x)]
       exact refused (why := .malformed) rfl c p r
 
 theorem clear_did (m : Mem w) : cursor (clear m) = ⟨0, 0, 0, 0⟩ ∧ (clear m).read 0 = 0 ∧
@@ -280,7 +280,7 @@ theorem body_did {optional table count size headers : UInt64} (m0 : Mem w)
   simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod] at n16 n24 n28 n108 n152 n156 n68
   have slot0 : 0 < slots w := by rw [slot_lt m]; simp; omega
   unfold body
-  rw [dif_pos slot0]
+  rw [dite_eq_left slot0]
   dsimp only
   generalize load t (optional + 16) = entry at n16
   generalize load t (optional + 24) = low at n24
@@ -327,7 +327,7 @@ theorem body_did {optional table count size headers : UInt64} (m0 : Mem w)
   obtain ⟨read, kept, zero, rounds⟩ := add_did (h := slot0) (m := m1) a (ps := [])
     ⟨fun i h => absurd h (Nat.not_lt_zero i), by simp [Spec.Loader.stop, ← hm, z10],
       by simpa [← hm] using z11, by simp [← hm, z12, Spec.Loader.place]⟩
-    (i := 0) (place := 0) (given := headers) (first := 0) (pages := up headers) (access := 0) rfl
+    (i := 0) (place := 0) (held := headers) (first := 0) (pages := up headers) (access := 0) rfl
     (p := ⟨⟨0, headers.toNat⟩, 0, Spec.Loader.up headers.toNat, .constants⟩)
     ⟨by simp, hh, by simp, by simp only [Spec.Loader.up]; omega⟩ rfl rfl rfl hu' (by decide) rfl
   generalize add m1 0 0 headers 0 (up headers) 0 a.entry a.address a.length slot0 = m2
@@ -452,20 +452,20 @@ theorem open_did (m : Mem w) : Opened m (openProgram t m) t.view.size
   rw [← h0, ← hs, ← h4, ← h6, ← h20, ← h22, ← ho, ← h56, ← h60, ← h68, ← h108]
   by_cases c0 : mz ≠ 0x5a4d ∨ pe ≠ 0x4550 ∨ machine ≠ 0xaa64 ∨ magic ≠ 0x20b ∨ flags % 2 = 1 ∨
       (subsystem ≠ 10 ∧ subsystem ≠ 11)
-  · rw [if_pos c0, if_pos (foreign.mp c0)]
+  · rw [ite_eq_left c0, ite_eq_left (foreign.mp c0)]
     exact refused (why := .foreign) rfl c (by simp [z1]) (by omega)
-  rw [if_neg c0, if_neg fun x => c0 (foreign.mpr x)]
+  rw [ite_eq_right c0, ite_eq_right fun x => c0 (foreign.mpr x)]
   by_cases c1 : optionalSize < 112 ∨ (5 < many ∧ optionalSize < 160) ∨
       headers < optional + optionalSize + 40 * count ∨ n < headers ∨ up size < up headers
-  · rw [if_pos c1, if_pos (malformed.mp c1)]
+  · rw [ite_eq_left c1, ite_eq_left (malformed.mp c1)]
     exact refused (why := .malformed) rfl c (by simp [z1]) (by omega)
-  rw [if_neg c1, if_neg fun x => c1 (malformed.mpr x)]
+  rw [ite_eq_right c1, ite_eq_right fun x => c1 (malformed.mpr x)]
   have ok := (not_congr malformed).mp c1
   simp only [not_or, Nat.not_lt] at ok
   by_cases c2 : slots w < count + 1
-  · rw [if_pos c2, if_pos (over.mp c2)]
+  · rw [ite_eq_left c2, ite_eq_left (over.mp c2)]
     exact refused (why := .tooMany) rfl c (by simp [z1]) (by omega)
-  rw [if_neg c2, if_neg fun x => c2 (over.mpr x)]
+  rw [ite_eq_right c2, ite_eq_right fun x => c2 (over.mpr x)]
   have fits := (not_congr over).mp c2
   have := body_did t (m := clear m) (optional := optional) (table := optional + optionalSize)
     (count := count) (size := size) (headers := headers) m (by omega) (by omega) l6 l56 l60

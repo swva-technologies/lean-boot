@@ -118,7 +118,7 @@ theorem add_did (h : Good room s) (q : Quiet s) (range : Span) :
         replace c2 : ∀ r, s.runs[i - 1]? = some r → i ≠ 0 → r.stop ≤ pages.start :=
           fun r e x => by simpa [e] using c2 x
         replace c3 : ∀ r, s.runs[i]? = some r → pages.start + pages.length ≤ r.first :=
-          fun r e => by simpa [e, Run.stop] using c3
+          fun r e => Nat.not_lt.mp fun lt => c3 (by rw [e]; exact decide_eq_true lt)
         -- The map falls in two, and the new run goes between.
         obtain ⟨pre, post, e, hp, h1, h2⟩ : ∃ pre post, s.runs = pre ++ post ∧ pre.length = i ∧
             (∀ x ∈ pre, x.stop ≤ pages.start) ∧
@@ -296,7 +296,7 @@ theorem take_did (h : Good room s) (q : Quiet s) (range : Span) (kind : Kind) :
     next e =>
       intro _
       refine ⟨h, q, fun _ => Iff.rfl, fun p => ⟨fun x => ⟨x, ?_⟩, And.left⟩, rfl⟩
-      simp only [around, e, if_true]; omega
+      simp only [around, e, ite_true]; omega
     next => exact takeDown_did c.1 (by simpa using c.2) _ h q
 
 /-! ## The whole start -/
@@ -329,7 +329,7 @@ theorem setUp_did (rams : List Span) (takes : List (Span × Kind))
     (h : (setUp (add room) (take room) rams takes).2 = .done) :
     Begun room (setUp (add room) (take room) rams takes).1 rams (takes.map (·.1)) := by
   unfold setUp at *
-  have h1 := fold_refused _ (fun x a y => if_neg y) _ h
+  have h1 := fold_refused _ (fun x a y => ite_eq_right y) _ h
   -- All of the RAM.
   have rams_ : ∀ (l done_ : List Span) (x : State × Reply),
       (l.foldl (fun x range => if x.2 = .done then add room x.1 range else x) x).2 = .done →
@@ -341,9 +341,9 @@ theorem setUp_did (rams : List Span) (takes : List (Span × Kind))
     | nil => intro d x _ b; simpa using b
     | cons a l ih =>
       intro d x hx b
-      have x0 : x.2 = .done := fold_refused _ (fun x a y => if_neg y) (a :: l) hx
-      simp only [List.foldl_cons, if_pos x0] at hx ⊢
-      have x1 := fold_refused _ (fun x a y => if_neg y) l hx
+      have x0 : x.2 = .done := fold_refused _ (fun x a y => ite_eq_right y) (a :: l) hx
+      simp only [List.foldl_cons, ite_eq_left x0] at hx ⊢
+      have x1 := fold_refused _ (fun x a y => ite_eq_right y) l hx
       have t := add_did b.good b.quiet a x1
       have := ih (d ++ [a]) _ hx ⟨t.good, t.quiet, fun p => ?_, fun p => ?_, t.ended.trans b.ended⟩
       · simpa using this
@@ -364,9 +364,9 @@ theorem setUp_did (rams : List Span) (takes : List (Span × Kind))
     | nil => intro d x _ b; simpa using b
     | cons a l ih =>
       intro d x hx b
-      have x0 : x.2 = .done := fold_refused _ (fun x a y => if_neg y) (a :: l) hx
-      simp only [List.foldl_cons, if_pos x0] at hx ⊢
-      have x1 := fold_refused _ (fun x a y => if_neg y) l hx
+      have x0 : x.2 = .done := fold_refused _ (fun x a y => ite_eq_right y) (a :: l) hx
+      simp only [List.foldl_cons, ite_eq_left x0] at hx ⊢
+      have x1 := fold_refused _ (fun x a y => ite_eq_right y) l hx
       have t := take_did b.good b.quiet a.1 a.2 x1
       have := ih (d ++ [a.1]) _ hx ⟨t.good, t.quiet, fun p => (t.covers p).trans (b.covers p),
         fun p => ?_, t.ended.trans b.ended⟩

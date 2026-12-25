@@ -86,11 +86,11 @@ theorem placed_did (s : Slots t h m node) {found : List Finding} {f : Finding}
   match v, cells with
   | none, _ =>
     obtain rfl : x = 0 := hv'
-    simp only [if_true]
+    simp only [ite_true]
     exact ⟨⟨by simp, hh.put _ _ _ (by simp)⟩, (Keeps.refl _ m).put _ _ _ (by simp), by simp⟩
   | some v, none =>
     obtain rfl : c = 0 := hc
-    simp only [hv'.ne_zero, if_false, if_true]
+    simp only [hv'.ne_zero, ite_false, ite_true]
     exact ⟨h0, Keeps.refl _ m, by omega⟩
   | some v, some (a, z) =>
     have hl := hv'.length
@@ -112,7 +112,7 @@ theorem placed_did (s : Slots t h m node) {found : List Finding} {f : Finding}
     have iz : (c % 4 = 1) = (z = 1) := by rw [← UInt64.toNat_inj, ez]; rfl
     have ea4 : (c / 4 * 4).toNat = 4 * a := by
       simp only [UInt64.toNat_mul, ea, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega
-    simp only [hv'.ne_zero, c0, if_false, ia, iz]
+    simp only [hv'.ne_zero, c0, ite_false, ia, iz]
     generalize (c / 4 + c % 4) * 4 = size at es
     generalize hS : 4 * (a + z) = S at es
     have S8 : 8 ≤ S := by omega
@@ -129,9 +129,9 @@ theorem placed_did (s : Slots t h m node) {found : List Finding} {f : Finding}
     simp only [whole]
     by_cases hw : v.length % S = 0
     rotate_left
-    · simp only [hw, if_false]
+    · simp only [hw, ite_false]
       exact ⟨h0, Keeps.refl _ m, by omega⟩
-    simp only [hw, if_true]
+    simp only [hw, ite_true]
     have hlen : v.length = v.length / S * S := by
       have := Nat.div_add_mod v.length S
       rw [Nat.mul_comm] at this
@@ -160,11 +160,11 @@ theorem placed_did (s : Slots t h m node) {found : List Finding} {f : Finding}
         · rintro rfl; omega
       simp only [at_end]
       by_cases last : i = q
-      · simp only [last, if_true]
+      · simp only [last, ite_true]
         rw [ans, last, List.drop_eq_nil_of_le (by simp)]
         exact ⟨⟨by simp, hh'.tick.put _ _ _ (by simp)⟩, Keeps.put (b := m'.tick) hk _ _ _ (by simp),
           by simp; omega⟩
-      simp only [last, if_false]
+      simp only [last, ite_false]
       have hiq : (i + 1) * S ≤ q * S := Nat.mul_le_mul_right _ (by omega)
       rw [Nat.add_mul, Nat.one_mul] at hiq
       have ep : (p + c / 4 * 4).toNat = v.start + i * S + 4 * a := by
@@ -197,18 +197,18 @@ theorem placed_did (s : Slots t h m node) {found : List Finding} {f : Finding}
       by_cases z0 : m2.read 0 = 0
       · obtain ⟨found2, rfl, hh2⟩ := sh.zero z0
         have hn := next_eq _ _ mk.kind
-        simp only [z0, if_true]
+        simp only [z0, ite_true]
         cases ek : f'.kind.next? with
         | none =>
           have : next (m2.read 9) = 0 := UInt64.toNat_inj.mp (by rw [hn, ek]; rfl)
-          simp only [this, if_true]
+          simp only [this, ite_true]
           rw [ans]; simp only [ek]
           exact ⟨⟨z0, hh2⟩, k1, by omega⟩
         | some k =>
           have hn : (next (m2.read 9)).toNat = code k := by rw [hn, ek]; rfl
           have : next (m2.read 9) ≠ 0 := by
             intro e0; rw [e0] at hn; have := code_pos k; simp at hn; omega
-          simp only [this, if_false]
+          simp only [this, ite_false]
           simp only [ek] at ans
           refine ⟨i + 1, { f' with kind := k }, found2, by omega, by omega, ?_, ?_, ?_, by simp, ?_,
             ?_, ans⟩
@@ -218,7 +218,7 @@ theorem placed_did (s : Slots t h m node) {found : List Finding} {f : Finding}
           · exact (k1.put _ _ _ (by simp)).put _ _ _ (by simp)
           · simpa using hr'
       · obtain ⟨e2, rfl⟩ := sh.nonzero z0
-        simp only [z0, if_false]
+        simp only [z0, ite_false]
         rw [ans]
         exact ⟨sh, k1, by omega⟩
     · rintro x m' ⟨i, f', found', e, hi, _⟩; omega
@@ -252,12 +252,12 @@ theorem reservations_did {found : List Finding} (hh : Holds m found) (h0 : m.rea
     rw [Spec.DeviceTree.reservations] at e
     simp only [lt]
     by_cases c : total.toNat < p'.toNat + 16
-    · rw [if_pos c] at e
-      simp only [if_pos c]
+    · rw [ite_eq_left c] at e
+      simp only [ite_eq_left c]
       subst e
       exact ⟨h0', hk, by simp only [Mem.rounds_tick]; omega⟩
-    rw [if_neg c] at e
-    simp only [if_neg c]
+    rw [ite_eq_right c] at e
+    simp only [ite_eq_right c]
     have a1 := double_eq (t := t) p' (by omega)
     have a2 := double_eq (t := t) (p' + 8) (by omega)
     rw [e8] at a2
@@ -268,13 +268,13 @@ theorem reservations_did {found : List Finding} (hh : Holds m found) (h0 : m.rea
       simp [← UInt64.toNat_inj]
     simp only [z]
     by_cases c2 : A.toNat = 0 ∧ Z.toNat = 0
-    · rw [if_pos c2] at e
-      simp only [if_pos c2]
+    · rw [ite_eq_left c2] at e
+      simp only [ite_eq_left c2]
       subst e
       exact ⟨⟨by simp, hh'.tick.put _ _ _ (by simp)⟩, Keeps.put (b := m'.tick) hk _ _ _ (by simp),
         by simp; omega⟩
-    rw [if_neg c2] at e
-    simp only [if_neg c2]
+    rw [ite_eq_right c2] at e
+    simp only [ite_eq_right c2]
     have ft : Making m'.tick { kind := .reserved } := hf'.keeps (Keeps.refl _ m')
     have d : Did [0, 1] m'.tick (place m'.tick A Z)
         (Spec.DeviceTree.place (roomIn w) found'
@@ -291,12 +291,12 @@ theorem reservations_did {found : List Finding} (hh : Holds m found) (h0 : m.rea
     by_cases z0 : m2.read 0 = 0
     · obtain ⟨found2, rfl, hh2⟩ := sh.zero z0
       rw [hp2] at e
-      simp only [z0, if_true]
+      simp only [z0, ite_true]
       exact ⟨found2, i + 1, by omega, Or.inr (by omega), hh2.put _ _ _ (by simp), by simp,
         k1.put _ _ _ (by simp), by rw [Mem.rounds_put]; exact hr', by rw [e16]; exact e⟩
     · obtain ⟨e2, rfl⟩ := sh.nonzero z0
       rw [hp2] at e
-      simp only [z0, if_false]
+      simp only [z0, ite_false]
       subst e
       exact ⟨sh, k1, by omega⟩
   · rintro x m' ⟨found', i, hi, hb, hh', h0', hk, hr, e⟩

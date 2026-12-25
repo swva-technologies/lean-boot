@@ -55,9 +55,9 @@ theorem read_did : Shows (DeviceTree.read n w t m) (Spec.DeviceTree.read t.view 
   have small : (40 ≤ n) = (40 ≤ n.toNat) := by rw [UInt64.le_iff_toNat_le]; rfl
   by_cases c : 40 ≤ n.toNat
   case neg =>
-    rw [if_neg (by rw [small]; exact fun x => c x.1)]
+    rw [ite_eq_right (by rw [small]; exact fun x => c x.1)]
     have x : t.view.size < 40 := by show n.toNat < 40; omega
-    exact refused (by unfold header?; rw [if_pos x])
+    exact refused (by unfold header?; rw [ite_eq_left x])
   have hT := (size_eq (double t 0))
   rw [double_eq 0 (by simp; omega)] at hT
   simp only [UInt64.toNat_zero, (split_big t.view).1, (split_big t.view).2] at hT
@@ -84,23 +84,23 @@ theorem read_did : Shows (DeviceTree.read n w t m) (Spec.DeviceTree.read t.view 
   have vs : t.view.size = n.toNat := rfl
   unfold header? size?
   have nb : ¬ t.view.size < 40 := by omega
-  rw [if_neg nb]
+  rw [ite_eq_right nb]
   by_cases s : t.view.big 0 4 = 0xd00dfeed ∧ 40 ≤ t.view.big 4 4 ∧ t.view.big 4 4 ≤ 2097152
   case neg =>
-    rw [if_neg s] at hT
-    rw [if_neg (by omega)]
+    rw [ite_eq_right s] at hT
+    rw [ite_eq_right (by omega)]
     exact refused (by simp [s])
-  rw [if_pos s] at hT
-  rw [show (2 : Nat) ^ 21 = 2097152 by decide, if_pos s]
+  rw [ite_eq_left s] at hT
+  rw [show (2 : Nat) ^ 21 = 2097152 by decide, ite_eq_left s]
   simp only [Span.Inside, vs]
   by_cases d : t.view.big 4 4 ≤ n.toNat ∧ 17 ≤ t.view.big 20 4 ∧ t.view.big 24 4 ≤ 17 ∧
       t.view.big 16 4 % 8 = 0 ∧ t.view.big 8 4 % 4 = 0 ∧ 40 ≤ t.view.big 8 4 ∧
       t.view.big 8 4 + t.view.big 36 4 ≤ t.view.big 4 4 ∧
       t.view.big 12 4 + t.view.big 32 4 ≤ t.view.big 4 4
   case neg =>
-    rw [if_neg (by rw [hT]; exact fun x => d ⟨x.2.2.1, x.2.2.2⟩), if_neg d]
+    rw [ite_eq_right (by rw [hT]; exact fun x => d ⟨x.2.2.1, x.2.2.2⟩), ite_eq_right d]
     exact refused rfl
-  rw [if_pos (by rw [hT]; exact ⟨c, by omega, d⟩), if_pos d]
+  rw [ite_eq_left (by rw [hT]; exact ⟨c, by omega, d⟩), ite_eq_left d]
   dsimp only
   have hf : Fits n ⟨t.view.big 16 4, t.view.big 4 4, ⟨t.view.big 8 4, t.view.big 36 4⟩,
       ⟨t.view.big 12 4, t.view.big 32 4⟩⟩ :=
@@ -123,10 +123,10 @@ theorem read_did : Shows (DeviceTree.read n w t m) (Spec.DeviceTree.read t.view 
   by_cases z : m1.read 0 = 0
   case neg =>
     obtain ⟨e, rfl⟩ := sh.nonzero z
-    rw [if_neg (by simpa [← UInt64.toNat_inj] using z)]
+    rw [ite_eq_right (by simpa [← UInt64.toNat_inj] using z)]
     exact ⟨sh, by unfold mostRounds; omega⟩
   obtain ⟨found, rfl, hh⟩ := sh.zero z
-  rw [if_pos (by rw [z]; rfl)]
+  rw [ite_eq_left (by rw [z]; rfl)]
   have wk := walk_did (t := t) (m := put (put (put m1 0 1) 2 0) 3 0) (found := found) hf
     (strings := t.cell 12) (size := t.cell 32) (stop := t.cell 8 + t.cell 36) (p := t.cell 8)
     h12 h32 a1 h8 ⟨by simp, ((hh.put _ _ _ (by simp)).put _ _ _ (by simp)).put _ _ _ (by simp),
@@ -172,7 +172,7 @@ theorem answer_eq {a : Answer} (s : Shows m a) : answer m = a := by
   | .error .full => simp only [Shows] at s; simp [s]
   | .ok found =>
     obtain ⟨z, hh⟩ := s
-    rw [if_pos z]
+    rw [ite_eq_left z]
     congr 1
     apply List.ext_getElem (by simp [hh.count])
     intro i h1 h2
@@ -310,7 +310,7 @@ theorem find_safe {q : Question} {tree : Bytes} {f : LeanBoot.DeviceTree.Found}
           LeanBoot.DeviceTree.statedSize tree := by
         have h0 : 40 ≤ tree.size := h0
         simp only [LeanBoot.DeviceTree.statedSize, Bytes.big, bytes]
-        rw [if_pos (by omega), if_pos (by omega), if_pos (by omega), if_pos (by omega)]
+        rw [ite_eq_left (by omega), ite_eq_left (by omega), ite_eq_left (by omega), ite_eq_left (by omega)]
       rw [es] at h1 h2 h3
       refine ⟨findings, rfl, h1, h2, fun g hg => ?_⟩
       have h1 : LeanBoot.DeviceTree.statedSize tree ≤ tree.size := h1
@@ -319,12 +319,12 @@ theorem find_safe {q : Question} {tree : Bytes} {f : LeanBoot.DeviceTree.Found}
       · have := x.zero
         have := x.inside
         simp only [bytes] at *
-        rwa [if_pos (by omega)] at *
+        rw [ite_eq_left (by omega)] at *; assumption
       · have h := x.none_before p hp
         have := x.inside
         have := hp.2
         simp only [bytes] at h
-        rwa [if_pos (by omega)] at h
+        rwa [ite_eq_left (by omega)] at h
 
 theorem find_kept : LeanBoot.DeviceTree.Promise find where
   strings_inside q tree f e s hs := by

@@ -77,14 +77,14 @@ theorem ram_did (i : Inv m base s) (q : Safe s) (start length : UInt64) :
   dsimp only
   generalize begin m = m0 at r z ⊢
   by_cases l0 : length = 0
-  · rw [if_pos l0, if_pos (zero_iff.mp l0)]
+  · rw [ite_eq_left l0, ite_eq_left (zero_iff.mp l0)]
     exact (did_same (a := .done) i r z).le (Nat.zero_le _)
-  rw [if_neg l0, if_neg (mt zero_iff.mpr l0)]
+  rw [ite_eq_right l0, ite_eq_right (mt zero_iff.mpr l0)]
   obtain ⟨wr, fn⟩ := final_nat (start := start) l0
   by_cases o : final start length < start
-  · rw [if_pos o, if_pos (wr.mp o)]
+  · rw [ite_eq_left o, ite_eq_left (wr.mp o)]
     exact (did_refuse i r .range).le (Nat.zero_le _)
-  rw [if_neg o, if_neg (mt wr.mpr o)]
+  rw [ite_eq_right o, ite_eq_right (mt wr.mpr o)]
   replace fn := fn o
   generalize final start length = f at fn ⊢
   have len := mt zero_iff.mpr l0
@@ -94,8 +94,8 @@ theorem ram_did (i : Inv m base s) (q : Safe s) (start length : UInt64) :
   have lt := w.toNat_lt
   by_cases full : s.ram.length < 256
   · have hn : n.toNat < 256 := by omega
-    rw [dif_pos ⟨UInt64.le_iff_toNat_le.mpr hw, UInt64.lt_iff_toNat_lt.mpr hn⟩,
-      if_neg (show ¬ ranges ≤ s.ram.length by unfold ranges; omega)]
+    rw [dite_eq_left ⟨UInt64.le_iff_toNat_le.mpr hw, UInt64.lt_iff_toNat_lt.mpr hn⟩,
+      ite_eq_right (show ¬ ranges ≤ s.ram.length by unfold ranges; omega)]
     obtain ⟨a1, a2⟩ := ram_nat (j := n) hn
     have n1 : (n + 1).toNat = n.toNat + 1 := succ_nat hn (by decide)
     generalize e2 : keep m0 n _ _ _ = m2
@@ -104,12 +104,12 @@ theorem ram_did (i : Inv m base s) (q : Safe s) (start length : UInt64) :
       intro j
       rw [← e2, keep, Mem.read_put, Mem.read_set, Mem.read_set, a1, a2]; rfl
     have rk : ∀ j, j ≠ 5 → j < 1024 + 2 * n.toNat ∨ 1536 ≤ j → m2.read j = m0.read j :=
-      fun j h h' => by rw [rd, if_neg h, if_neg (by omega), if_neg (by omega)]
-    have r5 : m2.read 5 = n + 1 := (rd 5).trans (if_pos rfl)
+      fun j h h' => by rw [rd, ite_eq_right h, ite_eq_right (by omega), ite_eq_right (by omega)]
+    have r5 : m2.read 5 = n + 1 := (rd 5).trans (ite_eq_left rfl)
     have r6 : m2.read (1024 + 2 * n.toNat) = start / 4096 := by
-      rw [rd, if_neg (by omega), if_neg (by omega), if_pos rfl]
+      rw [rd, ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left rfl]
     have r7 : m2.read (1024 + 2 * n.toNat + 1) = f / 4096 + 1 := by
-      rw [rd, if_neg (by omega), if_pos rfl]
+      rw [rd, ite_eq_right (by omega), ite_eq_left rfl]
     have r2 : Ready m m2 base s
         { s with ram := s.ram ++ [touched start.toNat length.toNat] } 0 := {
       told := {
@@ -149,7 +149,7 @@ theorem ram_did (i : Inv m base s) (q : Safe s) (start length : UInt64) :
     clear e2 rd rk r5 r6 r7
     have st : word m2 4 = 0 ↔ s.stage = .telling := stage_iff r2.told .telling
     by_cases t : s.stage = .telling
-    · rw [if_pos (st.mpr t), if_neg (show ¬ s.stage ≠ .telling from fun h => h t)]
+    · rw [ite_eq_left (st.mpr t), ite_eq_right (show ¬ s.stage ≠ .telling from fun h => h t)]
       have lo : (start / 4096 + if start % 4096 = 0 then 0 else 1).toNat =
           (inside start.toNat length.toNat).1 := by
         have := start.toNat_lt
@@ -167,16 +167,16 @@ theorem ram_did (i : Inv m base s) (q : Safe s) (start length : UInt64) :
       generalize (start / 4096 + if start % 4096 = 0 then 0 else 1) = a at lo ⊢
       generalize (f / 4096 + if f % 4096 = 4095 then 1 else 0) = b at hi ⊢
       by_cases y : limit < (inside start.toNat length.toNat).2
-      · rw [if_pos (limit_nat.1.mpr (by omega)), if_pos y]
+      · rw [ite_eq_left (limit_nat.1.mpr (by omega)), ite_eq_left y]
         exact (did_refuse i r2 .range).le (Nat.zero_le _)
-      · rw [if_neg (mt limit_nat.1.mp (by omega)), if_neg y, ← lo, ← hi]
+      · rw [ite_eq_right (mt limit_nat.1.mp (by omega)), ite_eq_right y, ← lo, ← hi]
         refine (change_did i r2 z2 (fun _ => ?_) .data (by unfold limit at y; omega)
           fun p _ _ => .inr (.inr ⟨fun h => absurd h (q.quiet (.inl t) p), nofun⟩)).le (by omega)
         exact r2.find i (.inl (by dsimp only; rw [t]; decide))
-    · rw [if_neg (mt st.mp t), if_pos t]
+    · rw [ite_eq_right (mt st.mp t), ite_eq_left t]
       exact (did_refuse i r2 .order).le (Nat.zero_le _)
-  · rw [dif_neg (fun h => by have := UInt64.lt_iff_toNat_lt.mp h.2; rw [c] at this; exact full this),
-      if_pos (show ranges ≤ s.ram.length by unfold ranges; omega)]
+  · rw [dite_eq_right (fun h => by have := UInt64.lt_iff_toNat_lt.mp h.2; rw [c] at this; exact full this),
+      ite_eq_left (show ranges ≤ s.ram.length by unfold ranges; omega)]
     have r2 : Ready m (put m0 4 3) base s { s with stage := .closed } 0 := {
       told := {
         place := by rw [Mem.read_put]; exact r.told.place
@@ -185,15 +185,15 @@ theorem ram_did (i : Inv m base s) (q : Safe s) (start length : UInt64) :
         fits := r.told.fits
         ram := fun j x h => by
           unfold ramOf
-          rw [Mem.read_put, Mem.read_put, if_neg (by rw [show UInt64.toNat 4 = 4 from rfl]; omega),
-            if_neg (by rw [show UInt64.toNat 4 = 4 from rfl]; omega)]
+          rw [Mem.read_put, Mem.read_put, ite_eq_right (by rw [show UInt64.toNat 4 = 4 from rfl]; omega),
+            ite_eq_right (by rw [show UInt64.toNat 4 = 4 from rfl]; omega)]
           exact r.told.ram j x h
         parts := by simp only [Mem.read_put]; exact r.told.parts }
       regions := rfl
       access := rfl
       stage := ⟨fun h => absurd rfl h, rfl⟩
       words := fun j h => by
-        rw [Mem.read_put, if_neg (by rw [show UInt64.toNat 4 = 4 from rfl]; omega)]
+        rw [Mem.read_put, ite_eq_right (by rw [show UInt64.toNat 4 = 4 from rfl]; omega)]
         exact r.words j h
       old := by rw [Mem.read_put]; exact r.old
       rounds := r.rounds }
@@ -210,21 +210,21 @@ theorem hide_did (i : Inv m base s) (start length : UInt64) :
   dsimp only
   generalize begin m = m0 at r z ⊢
   by_cases l0 : length = 0
-  · rw [if_pos l0, if_pos (zero_iff.mp l0)]
+  · rw [ite_eq_left l0, ite_eq_left (zero_iff.mp l0)]
     exact (did_same (a := .done) i r z).le (Nat.zero_le _)
-  rw [if_neg l0, if_neg (mt zero_iff.mpr l0)]
+  rw [ite_eq_right l0, ite_eq_right (mt zero_iff.mpr l0)]
   obtain ⟨wr, fn⟩ := final_nat (start := start) l0
   by_cases o : final start length < start
-  · rw [if_pos o, if_pos (wr.mp o)]
+  · rw [ite_eq_left o, ite_eq_left (wr.mp o)]
     exact (did_refuse i r .range).le (Nat.zero_le _)
-  rw [if_neg o, if_neg (mt wr.mpr o)]
+  rw [ite_eq_right o, ite_eq_right (mt wr.mpr o)]
   replace fn := fn o
   generalize final start length = f at fn ⊢
   have st := stage_late r.told
   by_cases t : s.stage = .ready ∨ s.stage = .closed
-  · rw [if_pos (st.mpr t), if_pos t]
+  · rw [ite_eq_left (st.mpr t), ite_eq_left t]
     exact (did_refuse i r .order).le (Nat.zero_le _)
-  rw [if_neg (mt st.mp t), if_neg t]
+  rw [ite_eq_right (mt st.mp t), ite_eq_right t]
   have four : UInt64.toNat 4 = 4 := rfl
   have r2 : Ready m (put m0 4 1) base s { s with stage := .hiding } 0 := {
     told := {
@@ -234,14 +234,14 @@ theorem hide_did (i : Inv m base s) (start length : UInt64) :
       fits := r.told.fits
       ram := fun j x h => by
         unfold ramOf
-        rw [Mem.read_put, Mem.read_put, if_neg (by rw [four]; omega), if_neg (by rw [four]; omega)]
+        rw [Mem.read_put, Mem.read_put, ite_eq_right (by rw [four]; omega), ite_eq_right (by rw [four]; omega)]
         exact r.told.ram j x h
       parts := by simp only [Mem.read_put]; exact r.told.parts }
     regions := rfl
     access := rfl
     stage := ⟨fun _ h => t (.inr h), rfl⟩
     words := fun j h => by
-      rw [Mem.read_put, if_neg (by rw [four]; omega)]; exact r.words j h
+      rw [Mem.read_put, ite_eq_right (by rw [four]; omega)]; exact r.words j h
     old := by rw [Mem.read_put]; exact r.old
     rounds := r.rounds }
   have z2 : (put m0 4 1).read 0 = 0 := by rw [Mem.read_put]; exact z
@@ -253,8 +253,8 @@ theorem hide_did (i : Inv m base s) (start length : UInt64) :
     rw [← fn]
     dsimp only
     by_cases y : f / 4096 + 1 ≤ 134217728
-    · rw [if_pos y]; have := l.mp y; omega
-    · rw [if_neg y]; have := mt l.mpr y; show limit = _; omega
+    · rw [ite_eq_left y]; have := l.mp y; omega
+    · rw [ite_eq_right y]; have := mt l.mpr y; show limit = _; omega
   have lo : (start / 4096).toNat = (touched start.toNat length.toNat).1 := page_nat
   rw [← hi, ← lo]
   refine (change_did i r2 z2 (fun _ => r2.find i (.inl (show Stage.hiding ≠ .closed by decide))) .nothing ?_
@@ -278,39 +278,39 @@ theorem fit_did {n : Nat} (i : Inv m base s) (r : Ready m m1 base s s n) (z : m1
         answerNum (s.fit start.toNat length.toNat least.toNat align.toNat) := by
   have no : ∀ a, Ready m (put m1 0 (answerNum a)) base s s (n + 256) ∧
       (put m1 0 (answerNum a)).read 0 = answerNum a := fun a =>
-    ⟨(r.answer _).le (by omega), by rw [Mem.read_put]; exact if_pos rfl⟩
+    ⟨(r.answer _).le (by omega), by rw [Mem.read_put]; exact ite_eq_left rfl⟩
   unfold fit State.fit
   dsimp only
   by_cases l0 : length = 0
-  · rw [if_pos l0, if_pos (.inl (zero_iff.mp l0))]; exact no .unfit
-  rw [if_neg l0]
+  · rw [ite_eq_left l0, ite_eq_left (.inl (zero_iff.mp l0))]; exact no .unfit
+  rw [ite_eq_right l0]
   by_cases l1 : length < least
-  · rw [if_pos l1, if_pos (.inr (.inl (UInt64.lt_iff_toNat_lt.mp l1)))]; exact no .unfit
-  rw [if_neg l1]
+  · rw [ite_eq_left l1, ite_eq_left (.inr (.inl (UInt64.lt_iff_toNat_lt.mp l1)))]; exact no .unfit
+  rw [ite_eq_right l1]
   have al : start % align = 0 ↔ start.toNat % align.toNat = 0 := by
     rw [zero_iff, UInt64.toNat_mod]
   by_cases l2 : start % align = 0
   rotate_left
-  · rw [if_neg l2, if_pos (.inr (.inr (mt al.mpr l2)))]; exact no .unfit
+  · rw [ite_eq_right l2, ite_eq_left (.inr (.inr (mt al.mpr l2)))]; exact no .unfit
   have fine : ¬ (length.toNat = 0 ∨ length.toNat < least.toNat ∨
       start.toNat % align.toNat ≠ 0) := by
     rintro (h | h | h)
     · exact l0 (zero_iff.mpr h)
     · exact l1 (UInt64.lt_iff_toNat_lt.mpr h)
     · exact h (al.mp l2)
-  rw [if_pos l2, if_neg fine]
+  rw [ite_eq_left l2, ite_eq_right fine]
   obtain ⟨wr, fn⟩ := final_nat (start := start) l0
   by_cases o : final start length < start
-  · rw [if_pos o, if_pos (wr.mp o)]; exact no .range
-  rw [if_neg o, if_neg (mt wr.mpr o)]
+  · rw [ite_eq_left o, ite_eq_left (wr.mp o)]; exact no .range
+  rw [ite_eq_right o, ite_eq_right (mt wr.mpr o)]
   replace fn := fn o
   generalize final start length = f at fn ⊢
   have e : ((start / 4096).toNat, (f / 4096 + 1).toNat) = touched start.toNat length.toNat := by
     rw [page_nat, past_nat, fn]; rfl
   rw [overlap r.told, e]
   by_cases y : meet (touched start.toNat length.toNat) (s.layout.first, s.layout.last) = true
-  · rw [if_pos y, y, Bool.true_or, if_pos rfl]; exact no .inRam
-  rw [if_neg y, Bool.eq_false_iff.mpr y, Bool.false_or]
+  · rw [ite_eq_left y, y, Bool.true_or, ite_eq_left rfl]; exact no .inRam
+  rw [ite_eq_right y, Bool.eq_false_iff.mpr y, Bool.false_or]
   obtain ⟨k, rn, a⟩ := meets_did (m := m1) i.tables.enough
     (by rw [r.told.count]; exact r.told.fits) (start / 4096) (f / 4096 + 1)
   rw [e, r.told.count] at a
@@ -330,10 +330,10 @@ theorem fit_did {n : Nat} (i : Inv m base s) (r : Ready m m1 base s s n) (z : m1
       rw [r.told.ram j _ hj] at this
       rw [this]; decide
   by_cases u : (meets m1 (start / 4096) (f / 4096 + 1)).read 14 = 0
-  · rw [if_pos u, an.mpr u, if_neg (by decide)]
+  · rw [ite_eq_left u, an.mpr u, ite_eq_right (by decide)]
     exact ⟨r2, (k 0 (by decide)).trans z⟩
-  · rw [if_neg u, eq_true_of_ne_false (mt an.mp u), if_pos rfl]
-    exact ⟨r2.answer _, by rw [Mem.read_put]; exact if_pos rfl⟩
+  · rw [ite_eq_right u, Bool.eq_true_of_ne_false (mt an.mp u), ite_eq_left rfl]
+    exact ⟨r2.answer _, by rw [Mem.read_put]; exact ite_eq_left rfl⟩
 
 theorem answer_done {a : Answer} : answerNum a = 0 ↔ a = .done :=
   ⟨fun h => answerNum_inj h, fun h => by rw [h]; rfl⟩
@@ -355,11 +355,11 @@ theorem apart_did (i : Inv m base s) (start length least align : UInt64) :
   generalize begin m = m0 at r z ⊢
   have st : word m0 4 = 3 ↔ s.stage = .closed := stage_iff r.told .closed
   by_cases t : s.stage = .closed
-  · rw [if_pos (st.mpr t)]
+  · rw [ite_eq_left (st.mpr t)]
     refine ⟨(r.answer _).le (by omega), ?_⟩
     rw [Mem.read_put]
     simp [t]
-  · rw [if_neg (mt st.mp t)]
+  · rw [ite_eq_right (mt st.mp t)]
     obtain ⟨a, b⟩ := fit_did i r z start length least align
     refine ⟨a.le (by omega), ?_⟩
     rw [b, answer_done]
@@ -376,19 +376,19 @@ theorem device_did (i : Inv m base s) (q : Safe s) (start length least align : U
   have st : word m0 4 = 2 ↔ s.stage = .ready := stage_iff r.told .ready
   by_cases t : s.stage = .ready
   rotate_left
-  · rw [if_neg (mt st.mp t), if_pos t]
+  · rw [ite_eq_right (mt st.mp t), ite_eq_left t]
     exact (did_refuse i r .order).le (Nat.zero_le _)
-  rw [if_pos (st.mpr t), if_neg (show ¬ s.stage ≠ .ready from fun h => h t)]
+  rw [ite_eq_left (st.mpr t), ite_eq_right (show ¬ s.stage ≠ .ready from fun h => h t)]
   obtain ⟨r2, a⟩ := fit_did i r z start length least align
   generalize fit m0 start length least align = m2 at r2 a ⊢
   rw [Mem.word_eq, nat0]
   by_cases d : s.fit start.toNat length.toNat least.toNat align.toNat = .done
   rotate_left
-  · rw [if_neg (by rw [a]; exact mt answer_done.mp d), if_pos d]
+  · rw [ite_eq_right (by rw [a]; exact mt answer_done.mp d), ite_eq_left d]
     exact (did_same i r2 a).le (by omega)
   rw [d] at a
-  rw [if_pos (show m2.read 0 = 0 from a),
-    if_neg (show ¬ s.fit start.toNat length.toNat least.toNat align.toNat ≠ .done from
+  rw [ite_eq_left (show m2.read 0 = 0 from a),
+    ite_eq_right (show ¬ s.fit start.toNat length.toNat least.toNat align.toNat ≠ .done from
       fun h => h d)]
   unfold State.fit at d
   split at d
@@ -409,9 +409,9 @@ theorem device_did (i : Inv m base s) (q : Safe s) (start length least align : U
     rw [past_nat, fn]; rfl
   rw [← e2]
   by_cases y : limit < (f / 4096 + 1).toNat
-  · rw [if_pos (limit_nat.1.mpr y), if_pos y]
+  · rw [ite_eq_left (limit_nat.1.mpr y), ite_eq_left y]
     exact (did_refuse i r2 .range).le (by omega)
-  rw [if_neg (mt limit_nat.1.mp y), if_neg y, ← e1]
+  rw [ite_eq_right (mt limit_nat.1.mp y), ite_eq_right y, ← e1]
   refine (change_did i r2 a (fun _ => r2.find i (.inl (by rw [t]; decide))) .device
     (by unfold limit at y; omega) fun p h1 h2 => ?_).le (by omega)
   by_cases v : s.access p = .nothing
@@ -448,15 +448,15 @@ theorem usable_did (i : Inv m base s) (start length : UInt64) (need : Need) :
   generalize begin m = m0 at r z ⊢
   have no : (put m0 0 8).read 0 ≠ 0 := by rw [Mem.read_put]; exact (by decide : (8 : UInt64) ≠ 0)
   by_cases l0 : length = 0
-  · rw [if_pos l0]
+  · rw [ite_eq_left l0]
     refine ⟨r.le (Nat.zero_le _), ?_⟩
     simp [z, zero_iff.mp l0]
-  rw [if_neg l0]
+  rw [ite_eq_right l0]
   have len := mt zero_iff.mpr l0
   obtain ⟨wr, fn⟩ := final_nat (start := start) l0
   by_cases o : final start length < start
   · have := wr.mp o
-    rw [if_pos (by simp [o])]
+    rw [ite_eq_left (by simp [o])]
     refine ⟨(r.answer _).le (Nat.zero_le _), ⟨fun h => absurd h no, fun h => ?_⟩⟩
     simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h; omega
   have o' := mt wr.mpr o
@@ -467,19 +467,19 @@ theorem usable_did (i : Inv m base s) (start length : UInt64) (need : Need) :
     rw [past_nat, fn]; rfl
   rw [← e2, ← e1]
   by_cases y : limit < (f / 4096 + 1).toNat
-  · rw [if_pos (by simp only [Bool.or_eq_true, decide_eq_true_eq]; exact .inr (limit_nat.1.mpr y))]
+  · rw [ite_eq_left (by simp only [Bool.or_eq_true, decide_eq_true_eq]; exact .inr (limit_nat.1.mpr y))]
     refine ⟨(r.answer _).le (Nat.zero_le _), ⟨fun h => absurd h no, fun h => ?_⟩⟩
     simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h; omega
-  rw [if_neg (by
+  rw [ite_eq_right (by
     simp only [Bool.or_eq_true, decide_eq_true_eq]
     exact fun h => h.elim o (mt limit_nat.1.mp y))]
   obtain ⟨r2, k, a⟩ := suits_every i r (first := start / 4096) (last := f / 4096 + 1)
     (by unfold limit at y; omega) need
   rw [Mem.word_eq, nat14]
   by_cases u : (every m0 (start / 4096) (f / 4096 + 1) (needNum need)).read 14 = 0
-  · rw [if_pos u, a.mp u]
+  · rw [ite_eq_left u, a.mp u]
     exact ⟨(r2.answer _).le (by omega), by rw [Mem.read_put]; simp [len]⟩
-  · rw [if_neg u, eq_true_of_ne_false (mt a.mpr u)]
+  · rw [ite_eq_right u, Bool.eq_true_of_ne_false (mt a.mpr u)]
     refine ⟨r2.le (by omega), by
       have := past_nat (f := f)
       have := f.toNat_lt
@@ -498,18 +498,18 @@ theorem programs_did (i : Inv m base s) (start pages : UInt64) :
   generalize begin m = m0 at r z ⊢
   have no : ∀ a, Ready m (put m0 0 (answerNum a)) base s s 126977 ∧
       (put m0 0 (answerNum a)).read 0 = answerNum a := fun a =>
-    ⟨(r.answer _).le (Nat.zero_le _), by rw [Mem.read_put]; exact if_pos rfl⟩
+    ⟨(r.answer _).le (Nat.zero_le _), by rw [Mem.read_put]; exact ite_eq_left rfl⟩
   unfold programs
   dsimp only
   have st : word m0 4 = 2 ↔ s.stage = .ready := stage_iff r.told .ready
   by_cases t : s.stage = .ready
   rotate_left
-  · have ha : a = .order := if_pos t
-    rw [if_neg (mt st.mp t), ha]
+  · have ha : a = .order := ite_eq_left t
+    rw [ite_eq_right (mt st.mp t), ha]
     exact ⟨(no .order).1, (no .order).2, nofun⟩
   have ha : a = if !s.programs start.toNat pages.toNat then .range else .done :=
-    if_neg (fun h => h t)
-  rw [if_pos (st.mpr t), ha]
+    ite_eq_right (fun h => h t)
+  rw [ite_eq_left (st.mpr t), ha]
   clear ha a
   have pt := pages.toNat_lt
   have pn : pages ≤ 134217728 → (start / 4096 + pages).toNat = start.toNat / 4096 + pages.toNat := by
@@ -524,7 +524,7 @@ theorem programs_did (i : Inv m base s) (start pages : UInt64) :
   by_cases c : (start % 4096 = 0 && pages != 0 && pages ≤ 134217728 &&
       start / 4096 + pages ≤ 134217728 &&
       !(start / 4096 < word m0 11 && word m0 6 < start / 4096 + pages)) = true
-  · rw [if_pos c]
+  · rw [ite_eq_left c]
     rw [overlap r.told] at c
     simp only [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne, ne_eq] at c
     obtain ⟨⟨⟨⟨c1, c2⟩, c3⟩, c4⟩, c5⟩ := c
@@ -544,12 +544,12 @@ theorem programs_did (i : Inv m base s) (start pages : UInt64) :
       simp [al.mp c1, mt zero_iff.mpr c2, li, Bool.eq_false_iff.mpr (by simpa using c5)]
     rw [pr]
     by_cases u : (every m0 (start / 4096) (start / 4096 + pages) (needNum .read)).read 14 = 0
-    · rw [if_pos (show (every m0 _ _ 0).read 14 = 0 from u), b.mp u]
-      exact ⟨(r2.answer _).le (by omega), by rw [Mem.read_put]; exact if_pos rfl, nofun⟩
-    · rw [if_neg (show ¬ (every m0 _ _ 0).read 14 = 0 from u),
-        eq_true_of_ne_false (mt b.mpr u)]
+    · rw [ite_eq_left (show (every m0 _ _ 0).read 14 = 0 from u), b.mp u]
+      exact ⟨(r2.answer _).le (by omega), by rw [Mem.read_put]; exact ite_eq_left rfl, nofun⟩
+    · rw [ite_eq_right (show ¬ (every m0 _ _ 0).read 14 = 0 from u),
+        Bool.eq_true_of_ne_false (mt b.mpr u)]
       exact ⟨r2.le (by omega), by exact k.trans z, fun _ => ⟨e, li⟩⟩
-  · rw [if_neg c]
+  · rw [ite_eq_right c]
     have pr : s.programs start.toNat pages.toNat = false := by
       rw [Bool.eq_false_iff]
       intro h
@@ -577,16 +577,16 @@ theorem divide_did (i : Inv m base s) (start pages : UInt64) :
   rw [Mem.word_eq, nat0]
   by_cases t : s.stage = .ready
   rotate_left
-  · rw [if_pos t] at a ⊢
-    rw [if_neg (by rw [a]; decide)]
+  · rw [ite_eq_left t] at a ⊢
+    rw [ite_eq_right (by rw [a]; decide)]
     exact (did_same i r a).le (by omega)
-  rw [if_neg (show ¬ s.stage ≠ .ready from fun h => h t)] at a b ⊢
+  rw [ite_eq_right (show ¬ s.stage ≠ .ready from fun h => h t)] at a b ⊢
   by_cases p : (!s.programs start.toNat pages.toNat) = true
-  · rw [if_pos p] at a ⊢
-    rw [if_neg (show ¬ m0.read 0 = 0 by rw [a]; decide)]
+  · rw [ite_eq_left p] at a ⊢
+    rw [ite_eq_right (show ¬ m0.read 0 = 0 by rw [a]; decide)]
     exact (did_same i r a).le (by omega)
-  rw [if_neg p] at a b ⊢
-  rw [if_pos (show m0.read 0 = 0 from a)]
+  rw [ite_eq_right p] at a b ⊢
+  rw [ite_eq_left (show m0.read 0 = 0 from a)]
   obtain ⟨e, li⟩ := b rfl
   obtain ⟨d, -, -, -, -⟩ := cut_step i r a (r.find i (.inl (by rw [t]; decide)))
     (edges := [start / 4096, start / 4096 + pages]) (by
@@ -608,16 +608,16 @@ theorem permit_did (i : Inv m base s) (start pages : UInt64) (use : Use) :
   rw [Mem.word_eq, nat0]
   by_cases t : s.stage = .ready
   rotate_left
-  · rw [if_pos t] at a ⊢
-    rw [if_neg (by rw [a]; decide)]
+  · rw [ite_eq_left t] at a ⊢
+    rw [ite_eq_right (by rw [a]; decide)]
     exact (did_same i r a).le (by omega)
-  rw [if_neg (show ¬ s.stage ≠ .ready from fun h => h t)] at a b ⊢
+  rw [ite_eq_right (show ¬ s.stage ≠ .ready from fun h => h t)] at a b ⊢
   by_cases p : (!s.programs start.toNat pages.toNat) = true
-  · rw [if_pos p] at a ⊢
-    rw [if_neg (show ¬ m0.read 0 = 0 by rw [a]; decide)]
+  · rw [ite_eq_left p] at a ⊢
+    rw [ite_eq_right (show ¬ m0.read 0 = 0 by rw [a]; decide)]
     exact (did_same i r a).le (by omega)
-  rw [if_neg p] at a b ⊢
-  rw [if_pos (show m0.read 0 = 0 from a), if_neg (by cases use <;> decide)]
+  rw [ite_eq_right p] at a b ⊢
+  rw [ite_eq_left (show m0.read 0 = 0 from a), ite_eq_right (by cases use <;> decide)]
   obtain ⟨e, li⟩ := b rfl
   rw [← e, ← page_nat]
   refine change_did i r a (fun _ => r.find i (.inl (by rw [t]; decide))) (access use)
@@ -670,8 +670,8 @@ theorem settle_did {n : Nat} (i : Inv m base s) (r : Ready m m1 base s s n) (z :
   replace d : Did m m2 base s _ (n + 12096) := d
   by_cases y : (cuts (room w) s.regions [a6.toNat, a7.toNat, a8.toNat, a9.toNat, a10.toNat,
       a11.toNat]).2 = true
-  · rw [if_pos y] at st d
-    rw [if_pos (show m2.read 0 = 0 from st), if_pos y]
+  · rw [ite_eq_left y] at st d
+    rw [ite_eq_left (show m2.read 0 = 0 from st), ite_eq_left y]
     have c := c y
     have to : ∀ a : Access, a ≠ .device → ∀ p, a6.toNat ≤ p → p < a11.toNat → Mild (s.access p) a :=
       fun a h p h1 h2 => .inr (.inr ⟨fun e => (by rw [mem p h1 h2] at e; cases e),
@@ -687,13 +687,13 @@ theorem settle_did {n : Nat} (i : Inv m base s) (r : Ready m m1 base s s n) (z :
     change Did m (fill (fill (fill m2 a6 a7 2) a7 a8 3) a9 a10 0) _ _ _ _ at d
     generalize fill (fill (fill m2 a6 a7 2) a7 a8 3) a9 a10 0 = m3 at d ⊢
     have rk : ∀ j, j ≠ 4 → (put m3 4 2).read j = m3.read j := fun j h => by
-      rw [Mem.read_put]; exact if_neg (by rw [four]; exact h)
+      rw [Mem.read_put]; exact ite_eq_right (by rw [four]; exact h)
     have pl' : Placed (put m3 4 2) base := ⟨(congrArg _ (rk 1 (by decide))).trans d.told.place,
       pl.even, pl.low⟩
     exact {
       told := {
         place := pl'.told
-        stage := by rw [Mem.read_put]; exact if_pos four.symm
+        stage := by rw [Mem.read_put]; exact ite_eq_left four.symm
         count := by rw [rk 5 (by decide)]; exact d.told.count
         fits := d.told.fits
         ram := fun j x h => by
@@ -714,8 +714,8 @@ theorem settle_did {n : Nat} (i : Inv m base s) (r : Ready m m1 base s s n) (z :
         have e : cellAt (put m3 4 2) t j = cellAt m3 t j := rk _ (by omega)
         rw [e]; exact d.cells t r h j hj
       rounds := d.rounds }
-  · rw [if_neg y] at st d
-    rw [if_neg (by rw [st]; exact (by decide : ¬ (3 : UInt64) = 0)), if_neg y]
+  · rw [ite_eq_right y] at st d
+    rw [ite_eq_right (by rw [st]; exact (by decide : ¬ (3 : UInt64) = 0)), ite_eq_right y]
     exact d.le (by omega)
 
 theorem place_did (i : Inv m base s) (start length : UInt64) :
@@ -728,9 +728,9 @@ theorem place_did (i : Inv m base s) (start length : UInt64) :
   generalize begin m = m0 at r z ⊢
   have st := stage_late r.told
   by_cases t : s.stage = .ready ∨ s.stage = .closed
-  · rw [if_pos (st.mpr t), if_pos t]
+  · rw [ite_eq_left (st.mpr t), ite_eq_left t]
     exact (did_refuse i r .order).le (Nat.zero_le _)
-  rw [if_neg (mt st.mp t), if_neg t]
+  rw [ite_eq_right (mt st.mp t), ite_eq_right t]
   have t' : s.stage ≠ .closed := fun h => t (.inr h)
   have good := i.good.layout t'
   unfold Layout.good limit at good
@@ -746,16 +746,16 @@ theorem place_did (i : Inv m base s) (start length : UInt64) :
   generalize every m0 (word m0 6) (word m0 11) 3 = m1 at r1 k1 a1 ⊢
   simp only [Mem.word_eq (m := m1) (i := 14), nat14]
   by_cases u : m1.read 14 = 0
-  · rw [if_pos u, a1.mp u, if_pos (by rfl)]
+  · rw [ite_eq_left u, a1.mp u, ite_eq_left (by rfl)]
     exact (did_refuse i r1 .firmware).le (by omega)
-  have mem := eq_true_of_ne_false (mt a1.mpr u)
-  rw [if_neg u, mem, Bool.not_true, if_neg Bool.false_ne_true]
+  have mem := Bool.eq_true_of_ne_false (mt a1.mpr u)
+  rw [ite_eq_right u, mem, Bool.not_true, ite_eq_right Bool.false_ne_true]
   by_cases l0 : length = 0
-  · rw [if_pos (by simp [l0]), if_pos (.inl (zero_iff.mp l0))]
+  · rw [ite_eq_left (by simp [l0]), ite_eq_left (.inl (zero_iff.mp l0))]
     exact (did_refuse i r1 .tree).le (by omega)
   obtain ⟨wr, fn⟩ := final_nat (start := start) l0
   by_cases o : final start length < start
-  · rw [if_pos (by simp [o]), if_pos (.inr (.inl (wr.mp o)))]
+  · rw [ite_eq_left (by simp [o]), ite_eq_left (.inr (.inl (wr.mp o)))]
     exact (did_refuse i r1 .tree).le (by omega)
   replace fn := fn o
   have o' := mt wr.mpr o
@@ -764,8 +764,8 @@ theorem place_did (i : Inv m base s) (start length : UInt64) :
   have e2 : (f / 4096 + 1).toNat = (touched start.toNat length.toNat).2 := by
     rw [past_nat, fn]; rfl
   by_cases y : limit < (f / 4096 + 1).toNat
-  · rw [if_pos (by simp only [Bool.or_eq_true, decide_eq_true_eq]; exact .inr (limit_nat.1.mpr y)),
-      if_pos (.inr (.inr (by rw [← e2]; exact y)))]
+  · rw [ite_eq_left (by simp only [Bool.or_eq_true, decide_eq_true_eq]; exact .inr (limit_nat.1.mpr y)),
+      ite_eq_left (.inr (.inr (by rw [← e2]; exact y)))]
     exact (did_refuse i r1 .tree).le (by omega)
   have no : ¬ (length.toNat = 0 ∨ 2 ^ 64 < start.toNat + length.toNat ∨
       limit < (touched start.toNat length.toNat).2) := by
@@ -773,13 +773,13 @@ theorem place_did (i : Inv m base s) (start length : UInt64) :
     · exact l0 (zero_iff.mpr h)
     · exact o' h
     · exact y (by rw [e2]; exact h)
-  rw [if_neg no, if_neg (by
+  rw [ite_eq_right no, ite_eq_right (by
     simp only [Bool.or_eq_true, decide_eq_true_eq]
     exact fun h => h.elim (fun h => h.elim l0 o) (mt limit_nat.1.mp y)), overlap r1.told, e1, e2]
   by_cases v : meet (touched start.toNat length.toNat) (s.layout.first, s.layout.last) = true
-  · rw [if_pos v, if_pos (by rw [v]; rfl)]
+  · rw [ite_eq_left v, ite_eq_left (by rw [v]; rfl)]
     exact (did_refuse i r1 .tree).le (by omega)
-  rw [if_neg v]
+  rw [ite_eq_right v]
   obtain ⟨r2, k2, a2⟩ := suits_every i r1 (first := start / 4096) (last := f / 4096 + 1)
     (by unfold limit at y; omega) .data
   rw [e1, e2] at a2
@@ -790,10 +790,10 @@ theorem place_did (i : Inv m base s) (start length : UInt64) :
   generalize every m1 (start / 4096) (f / 4096 + 1) 3 = m2 at r2 k2 a2 ⊢
   rw [Mem.word_eq, nat14]
   by_cases u : m2.read 14 = 0
-  · rw [if_pos u, if_pos (by rw [a2.mp u, Bool.or_eq_true]; exact .inr rfl)]
+  · rw [ite_eq_left u, ite_eq_left (by rw [a2.mp u, Bool.or_eq_true]; exact .inr rfl)]
     exact (did_refuse i r2 .tree).le (by omega)
-  rw [if_neg u, if_neg (by
-    rw [eq_true_of_ne_false (mt a2.mpr u), Bool.eq_false_iff.mpr v]; decide)]
+  rw [ite_eq_right u, ite_eq_right (by
+    rw [Bool.eq_true_of_ne_false (mt a2.mpr u), Bool.eq_false_iff.mpr v]; decide)]
   refine (settle_did i r2 (k2.trans (k1.trans z)) t' fun p h1 h2 => ?_).le (by omega)
   exact of_decide_eq_true (every_iff.mp mem p h1 h2)
 

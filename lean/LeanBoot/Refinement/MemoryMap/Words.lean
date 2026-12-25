@@ -128,7 +128,7 @@ theorem write_at {r : Run} (h0 : first.toNat = r.first) (h1 : count.toNat = r.co
 theorem write_other {j : Nat} {r : Run} (ne : j ≠ i.toNat) (a : At m j r) :
     At (write m i first count tag asked h) j r := by
   intro k hk
-  rw [write_read, if_neg (by omega), if_neg (by omega), if_neg (by omega), if_neg (by omega)]
+  rw [write_read, ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega)]
   exact a k hk
 
 theorem setCount_read (v : UInt64) (j : Nat) : (setPart m i 1 v h).read j =
@@ -143,19 +143,19 @@ theorem setCount_at {v : UInt64} {r : Run} (a : At m i.toNat r) :
   rw [setCount_read]
   by_cases e : k = 1
   · subst e; simp [field]
-  · rw [if_neg (by omega), a k hk]
+  · rw [ite_eq_right (by omega), a k hk]
     have : k = 0 ∨ k = 2 ∨ k = 3 := by omega
     rcases this with rfl | rfl | rfl <;> rfl
 
 theorem setCount_other {v : UInt64} {j : Nat} {r : Run} (ne : j ≠ i.toNat) (a : At m j r) :
     At (setPart m i 1 v h) j r := by
-  intro k hk; rw [setCount_read, if_neg (by omega)]; exact a k hk
+  intro k hk; rw [setCount_read, ite_eq_right (by omega)]; exact a k hk
 
 end write
 
 theorem At.put {i : Nat} {r : Run} (a : At m i r) (j v : UInt64) (hj : j.toNat < 32) :
     At (m.put j v hj) i r := fun k hk => by
-  rw [Mem.read_put, if_neg (by omega)]; exact a k hk
+  rw [Mem.read_put, ite_eq_right (by omega)]; exact a k hk
 
 theorem Lays.put {i : Nat} {rs : List Run} (l : Lays m i rs) (j v : UInt64) (hj : j.toNat < 32) :
     Lays (m.put j v hj) i rs := fun k hk => (l k hk).put j v hj
@@ -199,9 +199,9 @@ theorem Lays.setCount {i v : UInt64} {h : i < slots w} {j : Nat} {rs : List Run}
 /-- Only words of the state matter. -/
 theorem Holds.put {s : State} (h : Holds m s) (j v : UInt64) (hj : j.toNat < 32)
     (ne : j.toNat ≠ 2 ∧ j.toNat ≠ 3 ∧ j.toNat ≠ 4) : Holds (m.put j v hj) s where
-  count := by rw [Mem.read_put, if_neg (Ne.symm ne.1)]; exact h.count
-  key := by rw [Mem.read_put, if_neg (Ne.symm ne.2.1)]; exact h.key
-  ended := by rw [Mem.read_put, if_neg (Ne.symm ne.2.2)]; exact h.ended
+  count := by rw [Mem.read_put, ite_eq_right (Ne.symm ne.1)]; exact h.count
+  key := by rw [Mem.read_put, ite_eq_right (Ne.symm ne.2.1)]; exact h.key
+  ended := by rw [Mem.read_put, ite_eq_right (Ne.symm ne.2.2)]; exact h.ended
   lays := h.lays.put j v hj
 
 end LeanBoot.Core.MemoryMap

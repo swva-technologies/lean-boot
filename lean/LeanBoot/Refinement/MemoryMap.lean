@@ -68,8 +68,8 @@ theorem kind_number {k : UInt64} {kind : Kind} (h : KindFits kind) (e : k.toNat 
     unfold kind?
     simp only [← UInt64.toNat_inj, UInt64.le_iff_toNat_le, UInt64.toNat_ofNat, Nat.reducePow,
       Nat.reduceMod, e]
-    repeat rw [if_neg (by omega)]
-    rw [if_pos (by omega)]
+    repeat rw [ite_eq_right (by omega)]
+    rw [ite_eq_left (by omega)]
   | _ => rw [big _ (by simp [number]) e]; rfl
 
 theorem named_fits {kind : Kind} (h : Named kind) : KindFits kind := by
@@ -173,10 +173,10 @@ theorem state_eq (g : Good (room w) s) (hh : Holds m s) : state m = s := by
 theorem reply_eq {r : Reply} (h : Replies m r) : reply m = r := by
   unfold reply
   cases r with
-  | done => rw [if_pos h.1, if_pos h.2]
+  | done => rw [ite_eq_left h.1, ite_eq_left h.2]
   | block a =>
     obtain ⟨h0, h1, ne⟩ := h
-    rw [if_pos h0, if_neg fun x => ne (by rw [← h1, x]; rfl), h1]
+    rw [ite_eq_left h0, ite_eq_right fun x => ne (by rw [← h1, x]; rfl), h1]
   | refused why =>
     have h : m.read 0 = status why := h
     rw [h]; cases why <;> rfl
@@ -187,7 +187,7 @@ theorem Answers.eq {m m' : Mem w} {n : Nat} {x : State × Reply} (h : Answers m 
 
 theorem shown_eq {e : Entry} (h : Shown m e) (fits : KindFits e.kind) : shown m = some e := by
   unfold shown
-  rw [if_pos h.status, kind_number fits h.kind, h.start, h.length, h.attributes]
+  rw [ite_eq_left h.status, kind_number fits h.kind, h.start, h.length, h.attributes]
   simp
 
 /-! ## Setting up -/
@@ -227,7 +227,7 @@ theorem Prepare.shows (g : Good (room w) s) (hh : Holds m s) (p : Prepare) :
     | some k => exact take_shows g hh (kind_some e).1 (kind_some e).2
     | none =>
       refine Answers.cleared ?_
-      simp only [MemoryMap.take, kind_none e, Bool.false_eq_true, false_and, if_false]
+      simp only [MemoryMap.take, kind_none e, Bool.false_eq_true, false_and, ite_false]
       exact refuse (clear hh).1 .invalidParameter 1 rfl (Nat.le_add_right _ _)
 
 /-! Setting up keeps the map good, refused or not. -/
@@ -284,14 +284,14 @@ theorem add_good {room : Nat} (g : Good room s) (q : Quiet s) (range : Span) :
       split at h
       next => exact absurd rfl h
       next c =>
-        rw [if_neg c]
+        rw [ite_eq_right c]
         split at h
-        next c => rw [if_pos c]
+        next c => rw [ite_eq_left c]
         next c =>
-          rw [if_neg c]
+          rw [ite_eq_right c]
           split at h
           next => exact absurd rfl h
-          next c => rw [if_neg c]
+          next c => rw [ite_eq_right c]
     rw [this]; exact ⟨g, q⟩
 
 theorem Prepare.good {room : Nat} (g : Good room s) (q : Quiet s) (p : Prepare) :
@@ -518,7 +518,7 @@ theorem shower_kept : shower.Promise where
     | none =>
       rw [e] at h2
       unfold shown
-      rw [if_neg fun y => by rw [show Mem.read _ 0 = 3 from h2] at y; exact absurd y (by decide)]
+      rw [ite_eq_right fun y => by rw [show Mem.read _ 0 = 3 from h2] at y; exact absurd y (by decide)]
     | some a =>
       rw [e] at h2
       obtain ⟨r, hr, rfl⟩ := List.mem_map.mp (List.mem_of_getElem? e)
@@ -575,14 +575,14 @@ theorem hold_holds (c : Sizes) (g : Good (room c.words) s) : Holds (c.hold s) s 
           | none => 0) = v → ((c.hold s).read j).toNat = v := by
     intro j hj v hv e
     simp only [Sizes.hold, Sizes.mem, Mem.read, Array.getD_eq_getD_getElem?, Array.getElem?_ofFn,
-      dif_pos hj, Option.getD_some, UInt64.toNat_ofNat', e]
+      dite_eq_left hj, Option.getD_some, UInt64.toNat_ofNat', e]
     exact Nat.mod_eq_of_lt hv
   refine ⟨at_ 2 (by omega) _ (by omega) rfl, at_ 3 (by omega) _ g.key rfl, ?_, fun i hi k hk => ?_⟩
   · apply UInt64.toNat_inj.mp
     rw [at_ 4 (by omega) (if s.ended then 1 else 0) (by split <;> decide) rfl]
     cases s.ended <;> rfl
   · refine at_ _ (by omega) _ (field_lt (g.sound _ (List.getElem_mem hi)) k) ?_
-    rw [if_neg (by omega), if_neg (by omega), if_neg (by omega), if_neg (by omega),
+    rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
       show (32 + 4 * (0 + i) + k - 32) / 4 = i by omega,
       show (32 + 4 * (0 + i) + k - 32) % 4 = k by omega, List.getElem?_eq_getElem hi]
 
@@ -620,10 +620,10 @@ theorem words_call {call : Call} (h : Fits call) : (words call).call? = some cal
       simp only [words, Ask.call?, kindWord_eq h.1, ofNat_eq h.2]; rfl
     | below a =>
       simp only [words, Ask.call?, kindWord_eq h.1, ofNat_eq h.2.2, place?]
-      rw [if_neg (by decide), if_pos trivial, ofNat_eq h.2.1]
+      rw [ite_eq_right (by decide), ite_eq_left trivial, ofNat_eq h.2.1]
     | exactly a =>
       simp only [words, Ask.call?, kindWord_eq h.1, ofNat_eq h.2.2, place?]
-      rw [if_neg (by decide), if_neg (by decide), if_pos trivial, ofNat_eq h.2.1]
+      rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_left trivial, ofNat_eq h.2.1]
   | freePages a n => simp only [words, Ask.call?, ofNat_eq h.1, ofNat_eq h.2]
   | allocatePool kind bytes =>
     simp only [words, Ask.call?, kindWord_eq h.1, ofNat_eq h.2, Option.map_some]
@@ -667,11 +667,12 @@ noncomputable def services (c : Sizes) : Machine where
 
 theorem services_step (c : Sizes) (g : Good (room c.words) s) (call : Call) :
     (services c).step s call = (model (room c.words)).step s call := by
-  show ite _ _ _ = ite _ _ _
   by_cases f : Fits call
-  · rw [if_pos f, if_pos f, ((words call).shows g (hold_holds c g)).eq ((words call).good g)]
+  · refine (ite_eq_left f).trans (Eq.trans ?_ (ite_eq_left f).symm)
+    rw [((words call).shows g (hold_holds c g)).eq ((words call).good g)]
     simp only [Ask.means, words_call f]
-  · rw [if_neg f, if_neg f]
+    rfl
+  · exact (ite_eq_right f).trans (ite_eq_right f).symm
 
 theorem prepare_eq (c : Sizes) (g : Good (room c.words) s) (q : Quiet s) (p : Prepare) :
     c.prepare s p = p.means (room c.words) s :=
@@ -682,7 +683,7 @@ theorem add_eq (c : Sizes) (g : Good (room c.words) s) (q : Quiet s) (range : Sp
   unfold Sizes.add at *
   split at h
   next f =>
-    rw [if_pos f, prepare_eq c g q]
+    rw [ite_eq_left f, prepare_eq c g q]
     simp only [Prepare.means, ofNat_eq f.1, ofNat_eq f.2]
   next => cases h
 
@@ -692,7 +693,7 @@ theorem take_eq (c : Sizes) (g : Good (room c.words) s) (q : Quiet s) (range : S
   unfold Sizes.take at *
   split at h
   next f =>
-    rw [if_pos f, prepare_eq c g q]
+    rw [ite_eq_left f, prepare_eq c g q]
     simp only [Prepare.means, ofNat_eq f.1, ofNat_eq f.2.1, kindWord_eq f.2.2]
   next => cases h
 
@@ -708,9 +709,9 @@ theorem fold_agrees {α : Type} {f f' : State → α → State × Reply} {P : St
   | nil => exact fun _ p _ => ⟨rfl, p⟩
   | cons a l ih =>
     intro x p d
-    have x0 : x.2 = .done := fold_refused _ (fun x a y => if_neg y) (a :: l) d
-    simp only [List.foldl_cons, if_pos x0] at d ⊢
-    have x1 := fold_refused _ (fun x a y => if_neg y) l d
+    have x0 : x.2 = .done := fold_refused _ (fun x a y => ite_eq_right y) (a :: l) d
+    simp only [List.foldl_cons, ite_eq_left x0] at d ⊢
+    have x1 := fold_refused _ (fun x a y => ite_eq_right y) l d
     obtain ⟨e, p'⟩ := h x.1 a p x1
     rw [← e]
     exact ih _ p' d
@@ -721,7 +722,7 @@ theorem services_start (c : Sizes) {mem : Memory} (h : (services c).start mem s)
   refine ⟨rams, takes, ?_, r⟩
   have d : (setUp c.add c.take rams takes).2 = .done := by rw [e]
   unfold setUp at d e ⊢
-  have d1 := fold_refused _ (fun x a y => if_neg y) _ d
+  have d1 := fold_refused _ (fun x a y => ite_eq_right y) _ d
   obtain ⟨e1, p1⟩ := fold_agrees (P := fun s => Good (room c.words) s ∧ Quiet s)
     (f' := Spec.MemoryMap.add (room c.words))
     (fun s a p x => by

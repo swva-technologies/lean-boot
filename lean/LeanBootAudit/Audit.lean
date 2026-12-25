@@ -77,6 +77,22 @@ def isAboutCore (env : Environment) (type : Expr) : Bool :=
     type.getAppArgs.anyM fun a => a.getUsedConstants.anyM (usesCore env)
   (search.run {}).1
 
+/-- Visits a declaration and all it is built from, each once, and notes the axioms among them. It
+reads the statements and the proofs themselves, and not the lists of axioms that Lean stores in
+its compiled files. -/
+partial def gatherAxioms (env : Environment) (decl : Name) : StateM (NameSet × NameSet) Unit := do
+  if (← get).1.contains decl then return
+  modify fun (seen, axioms) => (seen.insert decl, axioms)
+  -- What cannot be read counts as an axiom.
+  let some info := env.find? decl
+    | modify fun (seen, axioms) => (seen, axioms.insert decl)
+  if info matches .axiomInfo _ then
+    modify fun (seen, axioms) => (seen, axioms.insert decl)
+  info.type.getUsedConstants.forM (gatherAxioms env)
+  if let some value := info.value? (allowOpaque := true) then
+    value.getUsedConstants.forM (gatherAxioms env)
+  if let .inductInfo i := info then i.ctors.forM (gatherAxioms env)
+
 run_cmd do
   let env ← getEnv
   let names := env.header.moduleNames
@@ -124,13 +140,14 @@ run_cmd do
           violations := violations.push s!"{name} imports {imp.module} from a layer it may not"
   -- One traversal shared by all declarations; only if it meets a forbidden axiom
   -- is each declaration asked on its own, to name the culprits.
-  let (_, found) := ((decls.forM CollectAxioms.collect).run env).run {}
-  let clean := found.axioms.all allowedAxioms.contains
+  let (_, _, found) := (decls.forM (gatherAxioms env)).run ({}, {})
+  let clean := found.all allowedAxioms.contains
   for decl in decls do
     if let some (.axiomInfo _) := env.find? decl then
       violations := violations.push s!"{decl} is an axiom declaration"
     unless clean do
-      for ax in ← collectAxioms decl do
+      let (_, _, found) := (gatherAxioms env decl).run ({}, {})
+      for ax in found do
         unless allowedAxioms.contains ax do
           violations := violations.push s!"{decl} depends on {ax}"
   if promised.isEmpty then

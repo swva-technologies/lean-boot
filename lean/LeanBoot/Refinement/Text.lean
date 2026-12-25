@@ -55,7 +55,7 @@ theorem cell_eq (i : UInt64) (h : i.toNat + 4 ≤ n.toNat) :
   have g : ∀ j : UInt64, ∀ hj, (t.get j hj).toNat = (t.view.byte j.toNat).toNat := by
     intro j hj
     have := at_eq t j
-    rwa [Input.at, dif_pos (UInt64.lt_iff_toNat_lt.mpr hj)] at this
+    rwa [Input.at, dite_eq_left (UInt64.lt_iff_toNat_lt.mpr hj)] at this
   have e1 : (i + 1).toNat = i.toNat + 1 := by simp; omega
   have e2 : (i + 2).toNat = i.toNat + 2 := by simp; omega
   have e3 : (i + 3).toNat = i.toNat + 3 := by simp; omega
@@ -63,7 +63,7 @@ theorem cell_eq (i : UInt64) (h : i.toNat + 4 ≤ n.toNat) :
   have b1 := (t.view.byte (i.toNat + 1)).toNat_lt
   have b2 := (t.view.byte (i.toNat + 2)).toNat_lt
   have b3 := (t.view.byte (i.toNat + 3)).toNat_lt
-  rw [Input.cell, dif_pos c]
+  rw [Input.cell, dite_eq_left c]
   simp only [UInt64.toNat_add, UInt64.toNat_mul, g, e1, e2, e3, UInt64.toNat_ofNat, Bytes.big,
     Nat.add_zero]
   omega

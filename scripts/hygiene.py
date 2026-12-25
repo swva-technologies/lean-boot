@@ -14,7 +14,7 @@ NO_HEADER = {"LICENSE", "lean-toolchain", "lake-manifest.json", "rust/Cargo.lock
 SESSION_LINK = re.compile(r"claude\.ai/code/session_[A-Za-z0-9]")
 # Where the version is written, beside `lakefile.toml`, which is the source.
 VERSION_SITES = {
-    "CLAUDE.md": r"^Lean 4\.28\.0, workspace version `([^`]+)`\.$",
+    "CLAUDE.md": r"^Lean 4\.37\.1, workspace version `([^`]+)`\.$",
     "README.md": r"^\| Version \| `([^`]+)` \|$",
     "rust/Cargo.toml": r"^version = \"([^\"]+)\"$",
 }

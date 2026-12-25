@@ -32,8 +32,8 @@ theorem hitCell_nat {s e : Nat} {a : UInt64} {r : Nat × Nat} {i : Nat} {v : UIn
     (¬ Hit s e (r.1 + i * r.2) r.2 v ∧ hitCell s e a r i v = v) := by
   unfold hitCell
   by_cases h : Hit s e (r.1 + i * r.2) r.2 v
-  · exact .inl ⟨h, if_pos h⟩
-  · exact .inr ⟨h, if_neg h⟩
+  · exact .inl ⟨h, ite_eq_left h⟩
+  · exact .inr ⟨h, ite_eq_right h⟩
 
 /-- The sizes that a row may have. -/
 def Row (r : Nat × Nat) : Prop := r.1 < 2 ^ 27 ∧ (r.2 = 1 ∨ r.2 = 512 ∨ r.2 = 2 ^ 18)
@@ -94,9 +94,8 @@ theorem fillOne_did {t first last : UInt64} (a : UInt64) (ht : t < slots w)
               (m.read j)
           else m.read j) ∧ m'.rounds ≤ m.rounds + 512) ?_ ?_ ?_
     · rintro left i m' ⟨hi, r, k⟩
-      dsimp only
       by_cases c : i < 512
-      · rw [dif_pos c]
+      · rw [dite_eq_left c]
         have c' : i.toNat < 512 := UInt64.lt_iff_toNat_lt.mp c
         have i1 : (i + 1).toNat = i.toNat + 1 := succ_nat c' (by decide)
         have small : i.toNat * size.toNat ≤ 511 * 2 ^ 18 := Nat.mul_le_mul (by omega) s0.2
@@ -107,7 +106,7 @@ theorem fillOne_did {t first last : UInt64} (a : UInt64) (ht : t < slots w)
         have pz : (start + i * size + size).toNat = start.toNat + i.toNat * size.toNat + size.toNat := by
           rw [UInt64.toNat_add, pn]; omega
         have here : m'.read (1536 + 512 * t.toNat + i.toNat) =
-            m.read (1536 + 512 * t.toNat + i.toNat) := by rw [k, if_neg (by omega)]
+            m.read (1536 + 512 * t.toNat + i.toNat) := by rw [k, ite_eq_right (by omega)]
         have test : (first ≤ start + i * size && start + i * size + size ≤ last &&
             (size == 1 || cell m'.tick t i ht c % 4 != 3)) = true ↔
             Hit first.toNat last.toNat (start.toNat + i.toNat * size.toNat) size.toNat
@@ -117,7 +116,7 @@ theorem fillOne_did {t first last : UInt64} (a : UInt64) (ht : t < slots w)
             Bool.or_eq_true, beq_iff_eq, bne_iff_ne, UInt64.le_iff_toNat_le, pn, pz,
             ← UInt64.toNat_inj (b := 1), UInt64.toNat_one, and_assoc]
         by_cases y : start + i * size < last
-        · rw [if_pos y]
+        · rw [ite_eq_left y]
           have step : ∀ m'' : Mem w, m''.rounds = m'.rounds + 1 → (∀ j, m''.read j =
               if j = 1536 + 512 * t.toNat + i.toNat then
                 hitCell first.toNat last.toNat a (start.toNat, size.toNat) i.toNat (m.read j)
@@ -131,14 +130,14 @@ theorem fillOne_did {t first last : UInt64} (a : UInt64) (ht : t < slots w)
             refine ⟨by omega, by omega, fun j => ?_⟩
             rw [hm, i1]
             by_cases q : j = 1536 + 512 * t.toNat + i.toNat
-            · rw [if_pos q, if_pos (by omega), show j - (1536 + 512 * t.toNat) = i.toNat by omega]
-            · rw [if_neg q, k]
+            · rw [ite_eq_left q, ite_eq_left (by omega), show j - (1536 + 512 * t.toNat) = i.toNat by omega]
+            · rw [ite_eq_right q, k]
               by_cases q' : 1536 + 512 * t.toNat ≤ j ∧ j < 1536 + 512 * t.toNat + min i.toNat 512
-              · rw [if_pos q', if_pos (by omega)]
-              · rw [if_neg q', if_neg (by omega)]
+              · rw [ite_eq_left q', ite_eq_left (by omega)]
+              · rw [ite_eq_right q', ite_eq_right (by omega)]
           by_cases y : (first ≤ start + i * size && start + i * size + size ≤ last &&
               (size == 1 || cell m'.tick t i ht c % 4 != 3)) = true
-          · rw [if_pos y]
+          · rw [ite_eq_left y]
             refine step _ rfl fun j => ?_
             rw [setCell_read]
             split
@@ -148,7 +147,7 @@ theorem fillOne_did {t first last : UInt64} (a : UInt64) (ht : t < slots w)
               · rw [z, pe]; simp only [UInt64.ofNat_toNat]
               · exact absurd (q ▸ test.mp y) z
             next => rfl
-          · rw [if_neg y]
+          · rw [ite_eq_right y]
             refine step _ rfl fun j => ?_
             split
             next q =>
@@ -157,13 +156,13 @@ theorem fillOne_did {t first last : UInt64} (a : UInt64) (ht : t < slots w)
               · exact absurd (test.mpr (q ▸ z)) y
               · rw [z, q]; exact here
             next => rfl
-        · rw [if_neg y]
+        · rw [ite_eq_right y]
           rw [UInt64.lt_iff_toNat_lt, pn] at y
           refine ⟨fun j => ?_, by simp only [Mem.rounds_tick]; omega⟩
           rw [Mem.read_tick, k]
           by_cases q : 1536 + 512 * t.toNat ≤ j ∧ j < 1536 + 512 * t.toNat + min i.toNat 512
-          · rw [if_pos q, if_pos (by omega)]
-          · rw [if_neg q]
+          · rw [ite_eq_left q, ite_eq_left (by omega)]
+          · rw [ite_eq_right q]
             split
             next q' =>
               rcases hitCell_nat (s := first.toNat) (e := last.toNat) (a := a)
@@ -176,7 +175,7 @@ theorem fillOne_did {t first last : UInt64} (a : UInt64) (ht : t < slots w)
                 omega
               · exact z.symm
             next => rfl
-      · rw [dif_neg c]
+      · rw [dite_eq_right c]
         have c' : 512 ≤ i.toNat := by
           rw [UInt64.lt_iff_toNat_lt] at c; exact Nat.le_of_not_lt c
         refine ⟨fun j => ?_, by simp only [Mem.rounds_tick]; omega⟩
@@ -238,23 +237,22 @@ theorem fill_did (fits : (m.read 2).toNat ≤ room w) {first last : UInt64} (a :
       unfold rowOf; rw [Mem.read_tick, Mem.read_tick, k _ (by omega), k _ (by omega)]
     obtain ⟨d, d'⟩ := fillOne_did (m := m'.tick) (first := first) a ts
       (by rw [re _ (by omega)]; exact hr _ (by omega)) hl
-    dsimp only
-    rw [dif_pos ts]
+    rw [dite_eq_left ts]
     refine ⟨by omega, by simp only [Mem.rounds_tick] at d'; omega, fun j hj => ?_, fun t' i hi => ?_⟩
-    · rw [d, if_neg (by omega)]; exact k j hj
+    · rw [d, ite_eq_right (by omega)]; exact k j hj
     · unfold cellAt at c ⊢
       rw [d, t1, re _ (by omega)]
       by_cases q : t' = t.toNat
       · subst q
-        rw [if_pos (by omega), if_pos (by omega), Mem.read_tick, c _ i hi, if_neg (by omega),
+        rw [ite_eq_left (by omega), ite_eq_left (by omega), Mem.read_tick, c _ i hi, ite_eq_right (by omega),
           Nat.add_sub_cancel_left]
-      · rw [if_neg (by omega), Mem.read_tick, c _ i hi]
+      · rw [ite_eq_right (by omega), Mem.read_tick, c _ i hi]
         by_cases q' : t' < t.toNat
-        · rw [if_pos q', if_pos (by omega)]
-        · rw [if_neg q', if_neg (by omega)]
+        · rw [ite_eq_left q', ite_eq_left (by omega)]
+        · rw [ite_eq_right q', ite_eq_right (by omega)]
   · rintro t m' ⟨ht, r, k, c⟩
     rw [show t.toNat = (m.read 2).toNat by omega] at c
     exact ⟨k, c, by omega⟩
-  · exact ⟨by simp, by simp, fun _ _ => rfl, fun t i _ => (if_neg (Nat.not_lt_zero t)).symm⟩
+  · exact ⟨by simp, by simp, fun _ _ => rfl, fun t i _ => (ite_eq_right (Nat.not_lt_zero t)).symm⟩
 
 end LeanBoot.Core.Mapping

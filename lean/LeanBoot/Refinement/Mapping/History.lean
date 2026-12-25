@@ -149,7 +149,7 @@ theorem change_facts (s : State) (first last : Nat) (a : Access) :
   unfold x State.change
   dsimp only
   split
-  · exact ⟨rfl, rfl, rfl, fun _ h => h, .inl ⟨rfl, fun p => (if_neg (by omega)).symm⟩⟩
+  · exact ⟨rfl, rfl, rfl, fun _ h => h, .inl ⟨rfl, fun p => (ite_eq_right (by omega)).symm⟩⟩
   · split
     · exact ⟨rfl, rfl, rfl, whole_mem cuts_behind, .inl ⟨rfl, fun p => rfl⟩⟩
     · exact ⟨rfl, rfl, rfl, whole_mem cuts_behind, .inr ⟨rfl, rfl⟩⟩
@@ -286,14 +286,14 @@ theorem Past.ram (p : Past h s) {a n : Nat} (g : Good s1) (t : s.stage = .tellin
       by_cases c : (inside a n).1 ≤ q ∧ q < (inside a n).2
       · refine ⟨touched a n, by rw [ram]; simp, ?_⟩
         unfold inside at c; unfold touched; dsimp only at *; omega
-      · rw [access, if_neg c] at h1
+      · rw [access, ite_eq_right c] at h1
         obtain ⟨r, hr, z⟩ := p.known q h1 (nd q)
         exact ⟨r, grow r hr, z⟩
     good := g
     mapped := fun q h1 h2 => by
       by_cases c : (inside a n).1 ≤ q ∧ q < (inside a n).2
       · exact ⟨a, n, List.mem_cons_self, c⟩
-      · rw [access, if_neg c] at h1
+      · rw [access, ite_eq_right c] at h1
         obtain ⟨b, k, hm, z⟩ := p.mapped q h1 (nd q)
         exact ⟨b, k, List.mem_cons_of_mem _ hm, z⟩
     told := fun b k y hm k0 l => by
@@ -354,7 +354,7 @@ theorem Past.hide (p : Past h s) {a n : Nat} (g : Good s1)
       rcases List.mem_cons.mp hm with e | hm
       · cases e
         by_cases c : q < limit
-        · rw [access, if_pos (by omega)]; exact .inl rfl
+        · rw [access, ite_eq_left (by omega)]; exact .inl rfl
         · exact .inl (g.high q (by unfold limit at c; omega))
       · rcases old q with o | o
         · exact .inl o
@@ -386,7 +386,7 @@ theorem Past.place (p : Past h s) {a n : Nat} (g : Good s1)
   simp only [Bool.and_eq_true, decide_eq_true_eq] at good'
   have out : ∀ q, ¬ (s.layout.first ≤ q ∧ q < s.layout.last) → s1.access q = s.access q :=
     fun q c => by
-      rw [access, if_neg (by omega), if_neg (by omega), if_neg (by omega)]
+      rw [access, ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega)]
   have was : ∀ q, s1.access q ≠ .nothing → s.access q ≠ .nothing := fun q h1 => by
     by_cases c : s.layout.first ≤ q ∧ q < s.layout.last
     · rw [mem q c.1 c.2]; nofun
@@ -428,8 +428,8 @@ theorem Past.place (p : Past h s) {a n : Nat} (g : Good s1)
       · split
         · rfl
         · by_cases c : q < s.layout.constants
-          · rw [if_pos ⟨h1, c⟩, if_pos c]
-          · rw [if_neg (fun h => c h.2), if_neg c]; exact mem q h1 h2
+          · rw [ite_eq_left ⟨h1, c⟩, ite_eq_left c]
+          · rw [ite_eq_right (fun h => c h.2), ite_eq_right c]; exact mem q h1 h2
     opened := fun b hb => p.opened b (same _ _ nofun nofun nofun hb)
     divided := fun b k hm => (p.divided b k (old_mem hm nofun)).imp (.mono · regions)
       (.mono · regions) }
@@ -456,7 +456,7 @@ theorem Past.map_device (p : Past h s) {a n least align : Nat} (g : Good s1)
   have old : ∀ q, s1.access q ≠ .device → s1.access q = s.access q := fun q h => by
     rw [access] at h ⊢
     split
-    next c => rw [if_pos c] at h; exact absurd rfl h
+    next c => rw [ite_eq_left c] at h; exact absurd rfl h
     · rfl
   exact {
     quiet := fun e => by rw [stage, t] at e; simp at e
@@ -479,7 +479,7 @@ theorem Past.map_device (p : Past h s) {a n least align : Nat} (g : Good s1)
           have := (p.told b k _ hm k0 (p.short b k hm k0)).resolve_right fun h => h.2 rfl
           exact r ⟨_, this, by omega⟩
         · rw [layout] at z; exact f (by omega)
-      · rw [access, if_neg c] at hq
+      · rw [access, ite_eq_right c] at hq
         obtain ⟨⟨a, n, l, al, hm, z⟩, b, c⟩ := p.device q hq
         exact ⟨⟨a, n, l, al, List.mem_cons_of_mem _ hm, z⟩,
           fun a n hm => b a n (old_mem hm nofun), by rw [layout]; exact c⟩
@@ -491,7 +491,7 @@ theorem Past.map_device (p : Past h s) {a n least align : Nat} (g : Good s1)
       obtain ⟨h1, h2, h3⟩ := p.placed (.inl t)
       rw [layout, stage]
       refine ⟨h1, h2, fun q l1 l2 => ?_⟩
-      rw [access, if_neg (by omega)]; exact h3 q l1 l2
+      rw [access, ite_eq_right (by omega)]; exact h3 q l1 l2
     opened := fun b hb => by
       rw [old _ (by rw [hb]; nofun)] at hb; exact p.opened b hb
     divided := fun b k hm => (p.divided b k (old_mem hm nofun)).imp (.mono · regions)
@@ -512,7 +512,7 @@ theorem Past.permit (p : Past h s) {a n : Nat} {use : Use} (g : Good s1)
       s.access q ≠ .nothing ∧ s.access q ≠ .device := fun q h1 h2 => by
     by_cases c : a / 4096 ≤ q ∧ q < a / 4096 + n
     · exact mem q c.1 c.2
-    · rw [access, if_neg c] at h1 h2; exact ⟨h1, h2⟩
+    · rw [access, ite_eq_right c] at h1 h2; exact ⟨h1, h2⟩
   exact {
     quiet := fun e => by rw [stage, t] at e; simp at e
     known := fun q h1 h2 => by
@@ -535,23 +535,23 @@ theorem Past.permit (p : Past h s) {a n : Nat} {use : Use} (g : Good s1)
           fun a n hm => b a n (old_mem hm nofun), by rw [layout]; exact c⟩
     hidden := fun b k hm k0 q h1 h2 => by
       have := p.hidden b k (old_mem hm nofun) k0 q h1 h2
-      rw [access, if_neg fun c => ?_]
+      rw [access, ite_eq_right fun c => ?_]
       · exact this
       · exact this.elim (mem q c.1 c.2).1 (mem q c.1 c.2).2
     placed := fun _ => by
       obtain ⟨h1, h2, h3⟩ := p.placed (.inl t)
       rw [layout, stage]
       refine ⟨h1, h2, fun q l1 l2 => ?_⟩
-      rw [access, if_neg fun c => apart q c.1 c.2 ⟨l1, l2⟩]; exact h3 q l1 l2
+      rw [access, ite_eq_right fun c => apart q c.1 c.2 ⟨l1, l2⟩]; exact h3 q l1 l2
     opened := fun b hb => by
       show (if a ≤ b ∧ b < a + n * 4096 then some use else lastUse b _) = _
       rw [access] at hb
       by_cases c : a / 4096 ≤ b / 4096 ∧ b / 4096 < a / 4096 + n
-      · rw [if_pos c] at hb
-        rw [if_pos (by omega)]
+      · rw [ite_eq_left c] at hb
+        rw [ite_eq_left (by omega)]
         cases use <;> cases hb; rfl
-      · rw [if_neg c] at hb
-        rw [if_neg (by omega)]; exact p.opened b hb
+      · rw [ite_eq_right c] at hb
+        rw [ite_eq_right (by omega)]; exact p.opened b hb
     divided := fun b k hm => (p.divided b k (old_mem hm nofun)).imp (.mono · regions)
       (.mono · regions) }
 
@@ -564,41 +564,41 @@ theorem past_step (p : Past h s) (ask : Ask) (g : Good (step room s ask).1) :
     dsimp only at g ⊢
     split at g
     next n0 =>
-      rw [if_pos n0]; subst n0
+      rw [ite_eq_left n0]; subst n0
       exact p.dull g (.refl _) rfl rfl (fun _ h => h) (fun _ h => h)
         (fun a n e n0 => by cases e; exact absurd rfl n0) fun _ => .inl ⟨a, rfl⟩
     next n0 =>
-    rw [if_neg n0]
+    rw [ite_eq_right n0]
     split at g
     next o =>
-      rw [if_pos o]
+      rw [ite_eq_left o]
       exact p.dull g (.refl _) rfl rfl (fun _ h => h) (fun _ h => h)
         (fun a n e _ l => by cases e; omega) nofun
     next o =>
-    rw [if_neg o]
+    rw [ite_eq_right o]
     split at g
     next f =>
-      rw [if_pos f]
+      rw [ite_eq_left f]
       exact p.dull g ⟨fun _ => .inr rfl, nofun, fun _ => rfl, nofun⟩ rfl rfl (fun _ h => h)
         (fun _ h => h) (fun a n e _ l => .inr ⟨rfl, nofun⟩) nofun
     next f =>
-    rw [if_neg f]
+    rw [ite_eq_right f]
     have new : ∀ b k, Ask.ram a n = .ram b k → k ≠ 0 → b + k ≤ 2 ^ 64 →
         touched b k ∈ s.ram ++ [touched a n] := fun b k e _ _ => by cases e; simp
     split at g
     next t =>
-      rw [if_pos t]
+      rw [ite_eq_left t]
       exact p.dull g (.refl _) rfl rfl (fun _ h => List.mem_append_left _ h) (fun _ h => h)
         (fun b k e k0 l => .inl (new b k e k0 l)) nofun
     next t =>
-    rw [if_neg t]
+    rw [ite_eq_right t]
     split at g
     next y =>
-      rw [if_pos y]
+      rw [ite_eq_left y]
       exact p.dull g (.refl _) rfl rfl (fun _ h => List.mem_append_left _ h) (fun _ h => h)
         (fun b k e k0 l => .inl (new b k e k0 l)) nofun
     next y =>
-    rw [if_neg y]
+    rw [ite_eq_right y]
     obtain ⟨c1, c2, c3, c4, c5⟩ := change_facts (room := room)
       { s with ram := s.ram ++ [touched a n] } (inside a n).1 (inside a n).2 .data
     rcases c5 with ⟨c5, c6⟩ | ⟨c5, c6⟩
@@ -613,19 +613,19 @@ theorem past_step (p : Past h s) (ask : Ask) (g : Good (step room s ask).1) :
     dsimp only at g ⊢
     split at g
     next n0 =>
-      rw [if_pos n0]; subst n0
+      rw [ite_eq_left n0]; subst n0
       exact p.dull g (.refl _) rfl rfl (fun _ h => h) (fun _ h => h) nofun
         fun _ => .inr (.inl ⟨a, rfl⟩)
     next n0 =>
-    rw [if_neg n0]
+    rw [ite_eq_right n0]
     split at g
-    next o => rw [if_pos o]; exact p.refused nofun nofun
+    next o => rw [ite_eq_left o]; exact p.refused nofun nofun
     next o =>
-    rw [if_neg o]
+    rw [ite_eq_right o]
     split at g
-    next t => rw [if_pos t]; exact p.refused nofun nofun
+    next t => rw [ite_eq_left t]; exact p.refused nofun nofun
     next t =>
-    rw [if_neg t]
+    rw [ite_eq_right t]
     have t : s.stage = .telling ∨ s.stage = .hiding := by
       cases e : s.stage <;> simp [e] at t ⊢
     obtain ⟨c1, c2, c3, c4, c5⟩ := change_facts (room := room)
@@ -642,47 +642,47 @@ theorem past_step (p : Past h s) (ask : Ask) (g : Good (step room s ask).1) :
     unfold step State.place at g ⊢
     dsimp only at g ⊢
     split at g
-    next t => rw [if_pos t]; exact p.refused nofun nofun
+    next t => rw [ite_eq_left t]; exact p.refused nofun nofun
     next t =>
-    rw [if_neg t]
+    rw [ite_eq_right t]
     have t : s.stage = .telling ∨ s.stage = .hiding := by
       cases e : s.stage <;> simp [e] at t ⊢
     split at g
-    next t => rw [if_pos t]; exact p.refused nofun nofun
+    next t => rw [ite_eq_left t]; exact p.refused nofun nofun
     next mem =>
-    rw [if_neg mem]
+    rw [ite_eq_right mem]
     split at g
-    next t => rw [if_pos t]; exact p.refused nofun nofun
+    next t => rw [ite_eq_left t]; exact p.refused nofun nofun
     next y =>
-    rw [if_neg y]
+    rw [ite_eq_right y]
     split at g
-    next t => rw [if_pos t]; exact p.refused nofun nofun
+    next t => rw [ite_eq_left t]; exact p.refused nofun nofun
     next y =>
-    rw [if_neg y]
+    rw [ite_eq_right y]
     rw [Bool.not_eq_true, Bool.not_eq_false'] at mem
     split at g
     next c =>
-      rw [if_pos c]
+      rw [ite_eq_left c]
       refine p.place g t rfl rfl rfl (whole_mem cuts_behind)
         (fun q h1 h2 => of_decide_eq_true (every_iff.mp mem q h1 h2)) fun q => rfl
     next c =>
-      rw [if_neg c]
+      rw [ite_eq_right c]
       exact p.dull g (.refl _) rfl rfl (fun _ h => h) (whole_mem cuts_behind) nofun nofun
   | device a n least align =>
     unfold step at g ⊢
     dsimp only at g ⊢
     split at g
-    next t => rw [if_pos t]; exact p.refused nofun nofun
+    next t => rw [ite_eq_left t]; exact p.refused nofun nofun
     next t =>
-    rw [if_neg t]
+    rw [ite_eq_right t]
     split at g
-    next f => rw [if_pos f]; exact p.refused f nofun
+    next f => rw [ite_eq_left f]; exact p.refused f nofun
     next f =>
-    rw [if_neg f]
+    rw [ite_eq_right f]
     split at g
-    next t => rw [if_pos t]; exact p.refused nofun nofun
+    next t => rw [ite_eq_left t]; exact p.refused nofun nofun
     next y =>
-    rw [if_neg y]
+    rw [ite_eq_right y]
     obtain ⟨c1, c2, c3, c4, c5⟩ := change_facts (room := room) s (touched a n).1 (touched a n).2
       .device
     rcases c5 with ⟨c5, c6⟩ | ⟨c5, c6⟩
@@ -695,16 +695,16 @@ theorem past_step (p : Past h s) (ask : Ask) (g : Good (step room s ask).1) :
     unfold step at g ⊢
     dsimp only at g ⊢
     split at g
-    next t => rw [if_pos t]; exact p.refused nofun nofun
+    next t => rw [ite_eq_left t]; exact p.refused nofun nofun
     next t =>
-    rw [if_neg t]
+    rw [ite_eq_right t]
     split at g
-    next t => rw [if_pos t]; exact p.refused nofun nofun
+    next t => rw [ite_eq_left t]; exact p.refused nofun nofun
     next f =>
-    rw [if_neg f]
+    rw [ite_eq_right f]
     refine p.dull g (.refl _) rfl rfl (fun _ h => h) (whole_mem cuts_behind) nofun fun e => ?_
     have y : (cuts room s.regions [a / 4096, a / 4096 + n]).2 = true :=
-      Classical.byContradiction fun y => by rw [if_neg y] at e; cases e
+      Classical.byContradiction fun y => by rw [ite_eq_right y] at e; cases e
     rw [Bool.not_eq_true, Bool.not_eq_false'] at f
     unfold State.programs at f
     simp only [Bool.and_eq_true, decide_eq_true_eq] at f
@@ -717,13 +717,13 @@ theorem past_step (p : Past h s) (ask : Ask) (g : Good (step room s ask).1) :
     unfold step at g ⊢
     dsimp only at g ⊢
     split at g
-    next t => rw [if_pos t]; exact p.refused nofun nofun
+    next t => rw [ite_eq_left t]; exact p.refused nofun nofun
     next t =>
-    rw [if_neg t]
+    rw [ite_eq_right t]
     split at g
-    next t => rw [if_pos t]; exact p.refused nofun nofun
+    next t => rw [ite_eq_left t]; exact p.refused nofun nofun
     next f =>
-    rw [if_neg f]
+    rw [ite_eq_right f]
     rw [Bool.not_eq_true, Bool.not_eq_false'] at f
     unfold State.programs at f
     simp only [Bool.and_eq_true, decide_eq_true_eq] at f

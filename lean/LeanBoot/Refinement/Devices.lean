@@ -78,7 +78,7 @@ theorem refusal_eq (a b c d : UInt64) :
   by_cases h : b = 0
   · subst h; simp
   · have h' : ¬ b.toNat = 0 := fun e => h (UInt64.toNat_inj.mp e)
-    rw [if_neg h]
+    rw [ite_eq_right h]
     simp only [h', false_or]
     numbers
     split
@@ -86,8 +86,8 @@ theorem refusal_eq (a b c d : UInt64) :
     · have := a.toNat_lt
       generalize d.toNat / b.toNat = n
       by_cases h : c.toNat + n ≤ a.toNat
-      · rw [if_pos h, if_pos (by omega)]; rfl
-      · rw [if_neg h, if_neg (by omega)]; rfl
+      · rw [ite_eq_left h, ite_eq_left (by omega)]; rfl
+      · rw [ite_eq_right h, ite_eq_right (by omega)]; rfl
 
 theorem sector_eq (a b c : UInt64) :
     (sector a b c).toNat = Spec.Devices.sector a.toNat b.toNat c.toNat := by
@@ -114,8 +114,8 @@ theorem inside_eq (a b c d : UInt64) :
   have := d.toNat_lt
   numbers
   by_cases h : c.toNat ≤ a.toNat ∧ a.toNat + b.toNat ≤ c.toNat + d.toNat
-  · rw [if_pos h, if_pos (by omega)]; rfl
-  · rw [if_neg h, if_neg (by omega)]; rfl
+  · rw [ite_eq_left h, ite_eq_left (by omega)]; rfl
+  · rw [ite_eq_right h, ite_eq_right (by omega)]; rfl
 
 theorem pageFrom_eq (a : UInt64) : (pageFrom a).toNat = Spec.Devices.pageFrom a.toNat := by
   unfold pageFrom Spec.Devices.pageFrom
@@ -132,11 +132,11 @@ theorem beside_eq (a b c d : UInt64) :
   have := d.toNat_lt
   numbers
   by_cases h : a.toNat + b.toNat ≤ c.toNat ∨ c.toNat + d.toNat ≤ a.toNat
-  · rw [if_pos h, if_pos (by omega)]
-  · rw [if_neg h, if_neg (by omega)]
+  · rw [ite_eq_left h, ite_eq_left (by omega)]
+  · rw [ite_eq_right h, ite_eq_right (by omega)]
     split
     · rw [pageFrom_eq]; numbers; congr 1; omega
-    · unfold Spec.Devices.pageFrom; rw [if_neg (by omega)]; rfl
+    · unfold Spec.Devices.pageFrom; rw [ite_eq_right (by omega)]; rfl
 
 /-! ## Keys -/
 
@@ -199,24 +199,30 @@ theorem lastOf_eq {b n : UInt64} {k : Nat} (h : n.toNat = k) :
 
 theorem key_eq (state b : UInt64) :
     (key state b).toNat = packed (Spec.Devices.key (.of state.toNat) b.toNat) := by
-  unfold key State.of
+  have of : State.of state.toNat = if state.toNat = 1 then .escape
+      else if state.toNat = 2 then .bracket else if state.toNat = 3 then .letter
+      else if 16 ≤ state.toNat ∧ state.toNat ≤ 115 then .number (state.toNat - 16)
+      else if 128 ≤ state.toNat ∧ state.toNat ≤ 227 then .rest (state.toNat - 128)
+      else .ground := rfl
+  rw [of]
+  unfold key
   have small : ∀ s : State, ∀ v : UInt64, v.toNat = s.code → v.toNat = packed (s, .none) :=
     fun s v h => by simp only [packed, Spec.Devices.pack, Key.none]; omega
   simp only [← UInt64.toNat_inj, UInt64.le_iff_toNat_le, UInt64.toNat_ofNat, Nat.reducePow,
-    Nat.reduceMod, Spec.Devices.limit, Nat.reduceAdd]
+    Nat.reduceMod]
   by_cases h1 : state.toNat = 1
-  · rw [if_pos h1, if_pos h1]
+  · rw [ite_eq_left h1, ite_eq_left h1]
     unfold Spec.Devices.key
     dsimp only
     repeat' split
     all_goals first | rfl | exact plain_eq b
-  rw [if_neg h1, if_neg h1]
+  rw [ite_eq_right h1, ite_eq_right h1]
   by_cases h3 : state.toNat = 3
-  · rw [if_pos h3, if_neg (by omega), if_pos h3]
+  · rw [ite_eq_left h3, ite_eq_right (by omega), ite_eq_left h3]
     exact last_eq (scanOfLetter_eq b) (scanOfLetter_lt _)
-  rw [if_neg h3]
+  rw [ite_eq_right h3]
   by_cases h2 : state.toNat = 2
-  · rw [if_pos h2, if_pos h2]
+  · rw [ite_eq_left h2, ite_eq_left h2]
     unfold Spec.Devices.key
     dsimp only
     repeat' split
@@ -224,9 +230,9 @@ theorem key_eq (state b : UInt64) :
       numbers; simp only [State.code]; omega
     · rfl
     · exact last_eq (scanOfLetter_eq b) (scanOfLetter_lt _)
-  rw [if_neg h2, if_neg h2, if_neg h3]
+  rw [ite_eq_right h2, ite_eq_right h2, ite_eq_right h3]
   by_cases h4 : 16 ≤ state.toNat ∧ state.toNat ≤ 115
-  · rw [if_pos h4, if_pos h4]
+  · rw [ite_eq_left h4, ite_eq_left h4]
     have e : (state - 16).toNat = state.toNat - 16 := by numbers; omega
     unfold Spec.Devices.key
     dsimp only
@@ -239,16 +245,16 @@ theorem key_eq (state b : UInt64) :
     · split
       · refine small _ _ ?_; numbers; simp only [State.code]; omega
       · exact lastOf_eq e
-  rw [if_neg h4, if_neg h4]
+  rw [ite_eq_right h4, ite_eq_right h4]
   by_cases h5 : 128 ≤ state.toNat ∧ state.toNat ≤ 227
-  · rw [if_pos h5, if_pos h5]
+  · rw [ite_eq_left h5, ite_eq_left h5]
     have e : (state - 128).toNat = state.toNat - 128 := by numbers; omega
     unfold Spec.Devices.key
     dsimp only
     split
     · refine small _ _ ?_; simp only [State.code]; omega
     · exact lastOf_eq e
-  rw [if_neg h5, if_neg h5]
+  rw [ite_eq_right h5, ite_eq_right h5]
   exact plain_eq b
 
 theorem quiet_eq (state : UInt64) :
@@ -344,7 +350,7 @@ theorem rules_kept : LeanBoot.Devices.Promise rules where
     unfold Spec.Devices.features at h ⊢
     split at h
     next o =>
-      rw [if_pos o]
+      rw [ite_eq_left o]
       have k := known_bits kind.toNat
       refine ⟨fun b x => ?_, ?_, fun b m => ?_⟩
       · rw [Nat.testBit_and, Bool.and_eq_true] at x; exact x.1
@@ -393,7 +399,7 @@ theorem rules_kept : LeanBoot.Devices.Promise rules where
     dsimp only at hl ⊢
     rcases two with rfl | rfl
     all_goals
-      simp only [Nat.reduceEqDiff, if_false, false_or, ne_eq, not_false_eq_true, and_true,
+      simp only [Nat.reduceEqDiff, ite_false, false_or, ne_eq, not_false_eq_true, and_true,
         Nat.reduceDiv, Nat.reducePow] at er hl ⊢
       repeat' split at er
       all_goals first

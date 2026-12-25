@@ -53,7 +53,7 @@ theorem write_read (j : Nat) : (write m i a b c d h).read j =
 
 theorem write_low {j : Nat} (hj : j < 32) :
     (write m i a b c d h).read j = m.read j := by
-  rw [write_read, if_neg (by omega), if_neg (by omega), if_neg (by omega), if_neg (by omega)]
+  rw [write_read, ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega)]
 
 @[simp] theorem write_rounds : (write m i a b c d h).rounds = m.rounds := rfl
 

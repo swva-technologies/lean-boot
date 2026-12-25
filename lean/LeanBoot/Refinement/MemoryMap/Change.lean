@@ -161,17 +161,18 @@ theorem change_shows (g : Good (room w) s) (hh : Holds m s) {pre post : List Run
   have nf := hn.full
   obtain ⟨n0, n1, n2, n3⟩ := his
   have lb := before_length r new
-  have la := after_length r new
+  have la : (after r new).length =
+      if new.first + new.count = r.first + r.count then 0 else 1 := after_length r new
   simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, field] at x0 x1 x3
   simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod] at x2
   unfold change
-  rw [dif_pos c0]
+  rw [dite_eq_left c0]
   dsimp only
   generalize part m i 0 c0 = f at *
   generalize part m i 1 c0 = c at *
   generalize part m i 2 c0 = t at *
   generalize part m i 3 c0 = a at *
-  simp only [Run.stop, small] at low w2 la
+  simp only [Run.stop, small] at low w2
   have hstop : (f + c).toNat = r.first + r.count := by rw [UInt64.toNat_add, x0, x1]; omega
   have nstop : (first + count).toNat = new.first + new.count := by
     rw [UInt64.toNat_add, n0, n1]; omega
@@ -179,13 +180,13 @@ theorem change_shows (g : Good (room w) s) (hh : Holds m s) {pre post : List Run
   have hL : (if first = f then (0 : UInt64) else 1).toNat = (before r new).length := by
     rw [lb]
     by_cases y : new.first = r.first
-    · rw [if_pos y, if_pos (UInt64.toNat_inj.mp (by omega))]; rfl
-    · rw [if_neg y, if_neg fun z => y (by rw [← n0, ← x0, z])]; rfl
+    · rw [ite_eq_left y, ite_eq_left (UInt64.toNat_inj.mp (by omega))]; rfl
+    · rw [ite_eq_right y, ite_eq_right fun z => y (by rw [← n0, ← x0, z])]; rfl
   have hR : (if first + count = f + c then (0 : UInt64) else 1).toNat = (after r new).length := by
     rw [la]
     by_cases y : new.first + new.count = r.first + r.count
-    · rw [if_pos y, if_pos (UInt64.toNat_inj.mp (by omega))]; rfl
-    · rw [if_neg y, if_neg fun z => y (by rw [← nstop, ← hstop, z])]; rfl
+    · rw [ite_eq_left y, ite_eq_left (UInt64.toNat_inj.mp (by omega))]; rfl
+    · rw [ite_eq_right y, ite_eq_right fun z => y (by rw [← nstop, ← hstop, z])]; rfl
   have bl : (before r new).length ≤ 1 := by rw [lb]; split <;> omega
   have al : (after r new).length ≤ 1 := by rw [la]; split <;> omega
   generalize (if first = f then (0 : UInt64) else 1) = L at *
@@ -216,9 +217,9 @@ theorem change_shows (g : Good (room w) s) (hh : Holds m s) {pre post : List Run
   by_cases ok : s.key + 1 < 2 ^ 64 ∧
       s.runs.length + (before r new).length + (after r new).length ≤ room w
   case neg =>
-    rw [if_neg ok, dif_neg fun x => ok (cond.mp x)]
+    rw [ite_eq_right ok, dite_eq_right fun x => ok (cond.mp x)]
     exact refuse hh .outOfResources 2 rfl (by omega)
-  rw [if_pos ok, dif_pos (cond.mpr ok), take_, drop_, ← replaced]
+  rw [ite_eq_left ok, dite_eq_left (cond.mpr ok), take_, drop_, ← replaced]
   have room_ := ok.2
   rw [e] at room_
   simp only [List.length_append, List.length_cons] at room_
@@ -262,11 +263,11 @@ theorem change_shows (g : Good (room w) s) (hh : Holds m s) {pre post : List Run
       exact ⟨k1, p1, by rw [List.length_eq_zero_iff.mp this]; exact Lays.nil, s1, r1⟩
     next z =>
       have nz : new.first ≠ r.first := fun x => by
-        rw [lb, if_pos x] at hL; exact z (UInt64.toNat_inj.mp hL)
+        rw [lb, ite_eq_left x] at hL; exact z (UInt64.toNat_inj.mp hL)
       refine ⟨fun j hj => ?_, p1.setCount (.inr (by omega)), ?_, s1.setCount (.inl (by omega)), r1⟩
-      · rw [setCount_read, if_neg (by omega)]; exact k1 j hj
+      · rw [setCount_read, ite_eq_right (by omega)]; exact k1 j hj
       · unfold before
-        rw [if_neg nz, Lays.cons]
+        rw [ite_eq_right nz, Lays.cons]
         refine ⟨?_, Lays.nil⟩
         have := setCount_at (h := c0) (v := first - f) q1
         have sub : (first - f).toNat = new.first - r.first := by
@@ -289,15 +290,15 @@ theorem change_shows (g : Good (room w) s) (hh : Holds m s) {pre post : List Run
       exact ⟨k2, p2, b2, by rw [List.length_eq_zero_iff.mp this]; exact Lays.nil, s2, r2⟩
     next z =>
       have nz : ¬ new.first + new.count = r.first + r.count := fun x => by
-        rw [la, if_pos x] at hR; exact z (UInt64.toNat_inj.mp hR)
-      have one : (after r new).length = 1 := by rw [la, if_neg nz]
+        rw [la, ite_eq_left x] at hR; exact z (UInt64.toNat_inj.mp hR)
+      have one : (after r new).length = 1 := by rw [la, ite_eq_right nz]
       refine ⟨fun j hj => (write_low hj).trans (k2 j hj), p2.write (.inr (by omega)),
         b2.write (.inr (by omega)), ?_, s2.write (.inl (by omega)), r2⟩
       have at_ : pre.length + (before r new).length + 1 = (i + L + R).toNat := by rw [iLR, one]
       rw [at_]
       unfold after
+      rw [ite_eq_right (show ¬ new.stop = r.stop from nz), Lays.cons]
       simp only [Run.stop]
-      rw [if_neg nz, Lays.cons]
       refine ⟨write_at nstop ?_ x2 x3, Lays.nil⟩
       rw [UInt64.toNat_sub, hstop, nstop]; simp only; omega
   rw [em3]

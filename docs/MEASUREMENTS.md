@@ -2,21 +2,22 @@
 # Measurements
 
 Instruction counts are not times. They come from QEMU 8.2.2 with `-cpu cortex-a76` and
-`-icount shift=0`, and `scripts/test_firmware.py` prints them. Compilers: Lean 4.28.0's own
-clang for a core, Rust 1.94.1 for the rest, both optimizing.
+`-icount shift=0`, and `scripts/test_firmware.py` prints them. Compilers: Lean 4.37.1's own
+clang for a core, Rust 1.94.1 for the rest, both optimizing. All counts and sizes were taken again
+for version 0.6.1, which brought this Lean. The version in a heading is the one that brought the core.
 
 ## The device tree reader, the pilot (version 0.2.0)
 
 | | Compiled from Lean | Written directly in Rust |
 |---|---|---|
-| Instructions to read a tree of 1,918 bytes with 15 findings | 16,678 | 21,358 |
-| Machine code | 11,496 bytes, linked alone | 7,096 bytes |
+| Instructions to read a tree of 1,918 bytes with 15 findings | 16,246 | 21,354 |
+| Machine code | 11,264 bytes, linked alone | 7,096 bytes |
 | Rounds of all loops, on any input | at most 8,650,752, proved | not proved |
 
 The tree is modeled on that of QEMU's `virt` board, with a pool added. The Rust version was
 written to be clear, not tuned, so its count is no limit of what Rust can do. Both give the
 specification's answer for 4,003 trees, of which 4,000 are corrupted from a fixed seed.
-Finding a tree's size from its first eight bytes takes the core 19 instructions.
+Finding a tree's size from its first eight bytes takes the core 29 instructions.
 
 **Proof effort.**
 
@@ -44,21 +45,21 @@ them if their number changes.
 
 | | Small map (4 entries): from Lean | in Rust | Large map (1,002 entries): from Lean | in Rust |
 |---|---|---|---|---|
-| Allocate a page | 391 | 367 | 52,287 | 23,321 |
-| Free it | 273 | 288 | 42,189 | 28,232 |
-| Allocate a block | 392 | 356 | 52,288 | 23,310 |
-| Free it | 238 | 262 | 37,164 | 25,212 |
-| Refuse an old map key | 35 | 19 | 35 | 19 |
-| Read every entry | 172 | 47 | 39,094 | 5,536 |
+| Allocate a page | 361 | 373 | 48,265 | 23,327 |
+| Free it | 252 | 290 | 39,174 | 28,234 |
+| Allocate a block | 359 | 361 | 48,263 | 23,315 |
+| Free it | 215 | 270 | 33,149 | 25,220 |
+| Refuse an old map key | 36 | 25 | 36 | 25 |
+| Read every entry | 174 | 49 | 39,096 | 5,538 |
 
-On a large map the core takes 1.3 to 2.2 times as many instructions to allocate and free. After
+On a large map the core takes 1.3 to 2.1 times as many instructions to allocate and free. After
 a change it tries to join every later entry, where the Rust version tries only the two beside it.
 Reading the map costs 39 instructions an entry, because each entry is a call that stores its
 answer in words.
 
 | | |
 |---|---|
-| Machine code of the core | 3,428 bytes, linked alone |
+| Machine code of the core | 3,335 bytes, linked alone |
 | Rounds of all loops in one call of a program, on any input | at most 3,072, proved |
 | The same to take a range for the firmware at startup | at most 3,149,825, proved. It needs that many only if the range is in as many pieces as there are entries |
 
@@ -78,20 +79,20 @@ Instructions for one call.
 
 | | Small table (4 protocols): from Lean | in Rust | Large table (500): from Lean | in Rust |
 |---|---|---|---|---|
-| Make a handle | 42 | 19 | 42 | 19 |
-| Add a protocol to it | 161 | 90 | 11,073 | 6,042 |
-| Find that protocol | 108 | 68 | 4,572 | 3,044 |
-| Take it away | 117 | 100 | 4,581 | 4,068 |
-| Refuse a closed handle | 145 | 91 | 9,569 | 6,539 |
+| Make a handle | 43 | 22 | 43 | 22 |
+| Add a protocol to it | 158 | 92 | 11,070 | 6,044 |
+| Find that protocol | 110 | 72 | 4,574 | 3,048 |
+| Take it away | 112 | 98 | 4,576 | 4,066 |
+| Refuse a closed handle | 144 | 94 | 9,072 | 6,542 |
 
 | A program of 5 parts and 5 words to relocate | From Lean | in Rust |
 |---|---|---|
-| Read its headers | 1,230 | 1,817 |
-| Find every word | 816 | 744 |
+| Read its headers | 1,141 | 1,814 |
+| Find every word | 639 | 771 |
 
 | | Handles | Loader |
 |---|---|---|
-| Machine code of the core, linked alone | 1,100 bytes | 3,748 bytes |
+| Machine code of the core, linked alone | 1,076 bytes | 3,160 bytes |
 | Rounds of all loops in one call, on any input, proved | at most 1,024 | at most 97 for the headers, and at most the file's size plus 1 for each word |
 | Specification, lines | 98 | 215 |
 | Running core, lines | 116 | 160 |
@@ -107,17 +108,17 @@ Instructions for one call, for 1 GiB of RAM, in the order in which the firmware 
 
 | | From Lean | in Rust |
 |---|---|---|
-| Start | 1,117 | 5,351 |
-| Map the RAM | 201 | 157 |
-| Place the firmware, which takes two tables | 15,938 | 4,858 |
-| Map the first device, which takes two tables | 8,924 | 3,471 |
-| Divide memory for 256 pages, which takes two tables | 14,006 | 3,823 |
-| Make 256 pages code | 25,212 | 12,403 |
-| Make one page data | 695 | 380 |
-| Look at one byte | 146 | 93 |
-| Look at 1 MiB | 17,985 | 11,309 |
+| Start | 728 | 5,351 |
+| Map the RAM | 207 | 157 |
+| Place the firmware, which takes two tables | 17,742 | 4,858 |
+| Map the first device, which takes two tables | 7,943 | 3,471 |
+| Divide memory for 256 pages, which takes two tables | 16,057 | 3,823 |
+| Make 256 pages code | 25,278 | 12,403 |
+| Make one page data | 751 | 380 |
+| Look at one byte | 144 | 93 |
+| Look at 1 MiB | 17,728 | 11,309 |
 
-The core takes 1.3 to 3.7 times as many instructions. It fills a new table with bounds checked at
+The core takes 1.3 to 4.2 times as many instructions. It fills a new table with bounds checked at
 each step and an entry made from its parts each time, where the Rust version keeps the parts. At
 the start it is the other way round, because the Rust version clears its list of RAM ranges. The
 core looks at pages one by one where the whole range is in small pages, and so does the Rust
@@ -125,7 +126,7 @@ version. A pointer from a program takes one look for each page it covers.
 
 | | |
 |---|---|
-| Machine code of the core | 4,880 bytes, linked alone |
+| Machine code of the core | 5,336 bytes, linked alone |
 | Rounds of all loops in one call, on any input | at most 647,722, proved |
 | The same to start | at most 512, proved |
 | Specification, lines | 296 |
@@ -142,9 +143,9 @@ Instructions for one call.
 
 | A queue of 64 descriptors | From Lean | in Rust |
 |---|---|---|
-| Start | 2,420 | 44 |
-| Make the first request, of three buffers | 209 | 284 |
-| Make the last, with 20 pending | 405 | 444 |
+| Start | 2,410 | 44 |
+| Make the first request, of three buffers | 214 | 284 |
+| Make the last, with 20 pending | 410 | 444 |
 | See that nothing is new | 55 | 29 |
 | Take a completion | 79 | 45 |
 | Refuse a false one | 62 | 26 |
@@ -154,13 +155,13 @@ Instructions for one call.
 | Check a transfer | 29 | 46 |
 | Find its sector | 21 | 20 |
 | Judge a completion | 22 | 17 |
-| Read a key of 6 bytes | 130 | 265 |
+| Read a key of 6 bytes | 137 | 265 |
 
 A start clears the memory of all 64 requests, once for each queue.
 
 | | Queue | What devices state |
 |---|---|---|
-| Machine code of the core, linked alone | 1,188 bytes | 1,316 bytes |
+| Machine code of the core, linked alone | 1,208 bytes | 1,408 bytes |
 | Rounds of all loops in one call, on any input, proved | at most 64 | none |
 | Specification, lines | 140 | 239 |
 | Running core, lines | 143 | 142 |

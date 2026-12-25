@@ -40,13 +40,13 @@ def load (t : @& Input n) (i : UInt64) : UInt64 := t.word i
 
 /-- Writes part `i`, and notes whether it holds the start of the program or gives the table
 of relocations, which is `length` bytes at `address`. -/
-def add (m : Mem w) (i place given first pages access entry address length : UInt64)
+def add (m : Mem w) (i place held first pages access entry address length : UInt64)
     (h : i < slots w) : Mem w :=
-  let m := put (write m i place given first (4 * pages + access) h) 10 (first + pages)
+  let m := put (write m i place held first (4 * pages + access) h) 10 (first + pages)
   let page := entry / 4096
   let m := if access = 2 ∧ first ≤ page ∧ page < first + pages then put m 11 1 else m
   let start := 4096 * first
-  if start ≤ address ∧ address + length ≤ start + given then
+  if start ≤ address ∧ address + length ≤ start + held then
     put m 12 (place + (address - start) + 1)
   else m
 
@@ -60,14 +60,14 @@ def section_ (t : @& Input n) (header i entry address length : UInt64) (m : Mem 
     let place := load t (header + 20)
     let flags := load t (header + 36)
     let size := if stated = 0 then raw else stated
-    let given := if raw ≤ size then raw else size
+    let held := if raw ≤ size then raw else size
     let written := flags / 2147483648 % 2
     let executed := flags / 536870912 % 2
     if size = 0 then add m i 0 0 (word m 10) 0 0 entry address length h
     else if written = 1 ∧ executed = 1 then put m 0 3
     else if at_ % 4096 = 0 ∧ word m 10 ≤ at_ / 4096 ∧ at_ / 4096 + up size ≤ word m 1 ∧
-        (given = 0 ∨ place + given ≤ n) then
-      add m i (if given = 0 then 0 else place) given (at_ / 4096) (up size)
+        (held = 0 ∨ place + held ≤ n) then
+      add m i (if held = 0 then 0 else place) held (at_ / 4096) (up size)
         (if written = 1 then 1 else if executed = 1 then 2 else 0) entry address length h
     else put m 0 2
   else put m 0 4

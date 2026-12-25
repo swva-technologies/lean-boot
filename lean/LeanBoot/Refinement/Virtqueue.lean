@@ -166,20 +166,19 @@ theorem search_did (f : Fine m) :
     have big := (places_lt (w := w) (i := x.toNat) (by omega)).2
     have x1 : (x + 1).toNat = x.toNat + 1 := by
       rw [UInt64.toNat_add]; simp only [UInt64.toNat_one]; omega
-    dsimp only
-    rw [dif_pos c, first_part c e (by decide), Mem.read_tick, k _ (by
+    rw [dite_eq_left c, first_part c e (by decide), Mem.read_tick, k _ (by
       simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega)]
     simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, Nat.add_zero]
     by_cases t : m.read (32 + 8 * x.toNat) = 0
-    · rw [if_pos t]
+    · rw [ite_eq_left t]
       refine ⟨fun j hj => ?_, by simp only [Mem.rounds_put, Mem.rounds_tick]; omega,
         .inr ⟨x.toNat, by omega, ?_, ?_⟩⟩
-      · rw [Mem.read_put]; exact (if_neg hj).trans (k j hj)
-      · rw [Mem.read_put]; exact (congrArg UInt64.toNat (if_pos rfl)).trans x1
+      · rw [Mem.read_put]; exact (ite_eq_right hj).trans (k j hj)
+      · rw [Mem.read_put]; exact (congrArg UInt64.toNat (ite_eq_left rfl)).trans x1
       · rw [List.findIdx?_eq_some_iff_getElem]
         refine ⟨by simp; omega, by rw [slots_get, none_]; simpa using t, fun j hj => ?_⟩
         rw [slots_get, none_]; simpa using no j hj
-    · rw [if_neg t]
+    · rw [ite_eq_right t]
       refine ⟨by omega, k, z, by simp only [Mem.rounds_tick]; omega, fun i hi => ?_⟩
       by_cases h : i = x.toNat
       · rw [h]; exact t
@@ -191,7 +190,7 @@ theorem search_did (f : Fine m) :
     obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
     rw [slots_get, none_]; simpa using no i (by simp at hi; omega)
   · refine ⟨by simp [count], fun j hj => ?_, by simp, by simp [count], by simp⟩
-    rw [Mem.read_put]; exact if_neg hj
+    rw [Mem.read_put]; exact ite_eq_right hj
 
 theorem clear_did (fits : count m ≤ places w) :
     (∀ j < 32, (clear m).read j = m.read j) ∧ (clear m).rounds ≤ m.rounds + count m ∧
@@ -207,17 +206,16 @@ theorem clear_did (fits : count m ≤ places w) :
     have big := (places_lt (w := w) (i := x.toNat) (by omega)).2
     have x1 : (x + 1).toNat = x.toNat + 1 := by
       rw [UInt64.toNat_add]; simp only [UInt64.toNat_one]; omega
-    dsimp only
-    rw [dif_pos c]
+    rw [dite_eq_left c]
     refine ⟨by omega, fun j hj => (write_low hj).trans (k j hj),
       by simp only [write_rounds, Mem.rounds_tick]; omega, fun i hi => ?_⟩
     rw [write_read, e]
     by_cases h : i = x.toNat
-    · rw [if_pos (by omega)]
-    · rw [if_neg (by omega), if_neg (by omega), if_neg (by omega), if_neg (by omega)]
+    · rw [ite_eq_left (by omega)]
+    · rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega)]
       exact no i (by omega)
   · rintro x m' ⟨hx, k, r, no⟩
-    exact ⟨k, by omega, fun i hi => if_pos (no i (by omega))⟩
+    exact ⟨k, by omega, fun i hi => ite_eq_left (no i (by omega))⟩
   · exact ⟨by simp [count], fun _ _ => rfl, by simp [count], by simp⟩
 
 /-! ## The calls -/
@@ -410,7 +408,7 @@ theorem second_eq {l rest next : UInt64} (hl : l.toNat < 2 ^ 32) (hn : next.toNa
 theorem describe_low {slot : UInt64} {j : Nat} (h : j < 16 ∨ 22 ≤ j) :
     (describe m slot n a0 l0 a1 l1 a2 l2 writable).read j = m.read j := by
   simp only [describe, Mem.read_put, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
-  repeat rw [if_neg (by omega)]
+  repeat rw [ite_eq_right (by omega)]
 
 theorem describe_words {slot : UInt64} : let m' := describe m slot n a0 l0 a1 l1 a2 l2 writable
     m'.read 16 = a0 ∧ m'.read 18 = a1 ∧ m'.read 20 = a2 ∧
@@ -473,7 +471,7 @@ theorem describe_eq {pool : Span} {slot : UInt64} (hs : slot.toNat < most)
     refine ⟨?_, rfl⟩
     have := second_eq (l := l0) (rest := l0 + 0 + 0) (writable := writable) (next := 0) b0.2 (by decide)
     simp only [a1', l1', a2', l2', show (1 : UInt64) < 2 from by decide,
-      show (1 : UInt64) < 3 from by decide, if_true, this]
+      show (1 : UInt64) < 3 from by decide, ite_true, this]
     simp [descriptor, total_cons, total_nil]
   · have L : list 2 a0 l0 a1 l1 a2 l2 = [⟨a0.toNat, l0.toNat⟩, ⟨a1.toNat, l1.toNat⟩] := rfl
     rw [L] at each_ tot ⊢
@@ -487,7 +485,7 @@ theorem describe_eq {pool : Span} {slot : UInt64} (hs : slot.toNat < most)
     rw [t.1, s1] at A
     rw [t.2] at B
     simp only [a1', l1', a2', l2', show ¬ (2 : UInt64) < 2 from by decide,
-      show (2 : UInt64) < 3 from by decide, if_true, if_false, A, B, if_neg (nz b1.1)]
+      show (2 : UInt64) < 3 from by decide, ite_true, ite_false, A, B, ite_eq_right (nz b1.1)]
     refine ⟨?_, rfl⟩
     simp [descriptor, total_cons, total_nil, each]
   · have L : list 3 a0 l0 a1 l1 a2 l2 =
@@ -506,8 +504,8 @@ theorem describe_eq {pool : Span} {slot : UInt64} (hs : slot.toNat < most)
     rw [t.1, s1] at A
     rw [t.2, s2] at B
     simp only [a1', l1', a2', l2', show ¬ (3 : UInt64) < 2 from by decide,
-      show ¬ (3 : UInt64) < 3 from by decide, if_false, A, B, C, if_neg (nz b1.1),
-      if_neg (nz b2.1)]
+      show ¬ (3 : UInt64) < 3 from by decide, ite_false, A, B, C, ite_eq_right (nz b1.1),
+      ite_eq_right (nz b2.1)]
     refine ⟨?_, rfl⟩
     simp [descriptor, total_cons, total_nil, each, Nat.add_assoc]
   · exact absurd some_ (by simp [list, show ¬ n.toNat ≤ 3 by omega])
@@ -519,16 +517,16 @@ theorem said {m' : Mem w} {a : Ask} {x : Answer} {v : UInt64} (f : Fine m)
     Did m (put m' 0 v) a where
   right := by
     have keep' : ∀ j, ¬ spare j → (put m' 0 v).read j = m.read j := fun j h => by
-      rw [Mem.read_put, if_neg (fun z => h (by subst z; exact ⟨by decide, .inl (by decide)⟩))]
+      rw [Mem.read_put, ite_eq_right (fun z => h (by subst z; exact ⟨by decide, .inl (by decide)⟩))]
       exact keep j h
     rw [e, state_same keep']
     cases a <;> exact congrArg _ (reads _)
   fine := fine_same f fun j h => by
-    rw [Mem.read_put, if_neg (fun z => h (by subst z; exact ⟨by decide, .inl (by decide)⟩))]
+    rw [Mem.read_put, ite_eq_right (fun z => h (by subst z; exact ⟨by decide, .inl (by decide)⟩))]
     exact keep j h
   rounds := r
 
-theorem slotAt_out {i : Nat} (r : m.read (32 + 8 * i) = 0) : slotAt m i = none := if_pos r
+theorem slotAt_out {i : Nat} (r : m.read (32 + 8 * i) = 0) : slotAt m i = none := ite_eq_left r
 
 /-- The words after a slot was filled. -/
 structure Placed (m m' : Mem w) (i : Nat) (slot n a0 l0 a1 l1 a2 l2 writable : UInt64) : Prop where
@@ -569,19 +567,19 @@ theorem rows_read {i : Nat} {slot x : UInt64} (hs : slot.toNat = i) (hi : i < pl
   obtain ⟨e, e', -, -⟩ := double m (x := slot) (by omega)
   by_cases c : j < 32 + 8 * i ∨ 32 + 8 * i + 8 ≤ j
   · rw [write_read, write_read, e, e', hs]
-    repeat rw [if_neg (by omega)]
+    repeat rw [ite_eq_right (by omega)]
   · obtain ⟨k, hk, rfl⟩ : ∃ k < 8, j = 32 + 8 * i + k := ⟨j - (32 + 8 * i), by omega, by omega⟩
     rw [write_read, write_read, e, e', hs]
     simp only [Nat.add_left_cancel_iff]
     match k, hk with
     | 0, _ | 1, _ | 2, _ | 3, _ =>
-      rw [if_neg (by omega), if_neg (by omega), if_neg (by omega), if_neg (by omega)]
+      rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega)]
       simp only [show 32 + 4 * (2 * i) = 32 + 8 * i + 0 by omega,
         show ∀ a, 32 + 8 * i + 0 + a = 32 + 8 * i + a from fun _ => rfl,
-        Nat.add_left_cancel_iff, Nat.reduceEqDiff, if_true, if_false]
+        Nat.add_left_cancel_iff, Nat.reduceEqDiff, ite_true, ite_false]
     | 4, _ | 5, _ | 6, _ | 7, _ =>
       simp only [show 32 + 4 * (2 * i + 1) = 32 + 8 * i + 4 by omega, Nat.add_assoc,
-        Nat.add_left_cancel_iff, Nat.reduceEqDiff, Nat.reduceAdd, if_true, if_false]
+        Nat.add_left_cancel_iff, Nat.reduceEqDiff, Nat.reduceAdd, ite_true, ite_false]
 
 theorem place_words {i : Nat} {slot : UInt64} (hs : slot.toNat = i) (hi : i < places w)
     (h : slot * 2 < slots w) (h' : slot * 2 + 1 < slots w) :
@@ -600,15 +598,15 @@ theorem place_words {i : Nat} {slot : UInt64} (hs : slot.toNat = i) (hi : i < pl
       (slot * 2 + 1) a1 l1 a2 l2 h' = q at hm rr
   constructor
   · intro j _
-    rw [hm, if_neg (by omega), if_neg (by omega), if_neg (by omega), if_neg (by omega),
-      if_neg (by omega), if_neg (by omega), describe_low (.inl (by omega)), rr]
-    repeat rw [if_neg (by omega)]
+    rw [hm, ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
+      ite_eq_right (by omega), ite_eq_right (by omega), describe_low (.inl (by omega)), rr]
+    repeat rw [ite_eq_right (by omega)]
   · intro j hj
-    rw [hm, if_neg (by omega), if_neg (by omega), if_neg (by omega), if_neg (by omega),
-      if_neg (by omega), if_neg (by omega), describe_low (.inr (by omega)), rr]
+    rw [hm, ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
+      ite_eq_right (by omega), ite_eq_right (by omega), describe_low (.inr (by omega)), rr]
   · refine ⟨q, fun j _ _ => ?_⟩
-    rw [hm, if_neg (by omega), if_neg (by omega), if_neg (by omega), if_neg (by omega),
-      if_neg (by omega), if_neg (by omega)]
+    rw [hm, ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
+      ite_eq_right (by omega), ite_eq_right (by omega)]
   · simp only [hm]
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   · exact rds
@@ -660,18 +658,18 @@ theorem place_did (f : Fine m) {i : Nat} (hi : i < count m) {slot : UInt64}
       have q5 := up (32 + 8 * i + 5) (by omega)
       have q6 := up (32 + 8 * i + 6) (by omega)
       have q7 := up (32 + 8 * i + 7) (by omega)
-      simp only [Nat.add_left_cancel_iff, Nat.reduceEqDiff, if_true, if_false]
+      simp only [Nat.add_left_cancel_iff, Nat.reduceEqDiff, ite_true, ite_false]
         at q0 q1 q2 q3 q4 q5 q6 q7
       unfold slotAt buffersAt
       dsimp only
-      rw [show 32 + 8 * i = 32 + 8 * i + 0 from rfl, q0, if_neg f.next]
+      rw [show 32 + 8 * i = 32 + 8 * i + 0 from rfl, q0, ite_eq_right f.next]
       simp only [Nat.add_zero]
       rw [q1, q2, q3, q4, q5, q6, q7, de.2]
     next x =>
       rw [slots_get]
       refine slotAt_same fun k hk => ?_
       rw [up _ (by omega)]
-      repeat rw [if_neg (by omega)]
+      repeat rw [ite_eq_right (by omega)]
   have st : state m' = { state m with
         slots := (slotsOf m).set i
           (some ⟨(m.read 3).toNat, list n a0 l0 a1 l1 a2 l2, writable.toNat⟩)
@@ -683,7 +681,7 @@ theorem place_did (f : Fine m) {i : Nat} (hi : i < count m) {slot : UInt64}
   refine ⟨st, ?_, ⟨?_, ?_, ?_, ?_⟩⟩
   · unfold Ask.reads answer
     dsimp only
-    rw [if_pos m0, m1, m2, m5, m12, t5, UInt64.toNat_mod,
+    rw [ite_eq_left m0, m1, m2, m5, m12, t5, UInt64.toNat_mod,
       mid 16 (by decide) (by decide), mid 17 (by decide) (by decide),
       mid 18 (by decide) (by decide), mid 19 (by decide) (by decide),
       mid 20 (by decide) (by decide), mid 21 (by decide) (by decide), de.1, hs]
@@ -701,18 +699,18 @@ theorem submit_did (f : Fine m) :
   rw [allowed_eq, w8]
   by_cases b : m.read 8 = 0
   case neg =>
-    rw [if_neg b]
+    rw [ite_eq_right b]
     refine said (x := .broken) f rfl' (Nat.le_add_right _ _) ?_ (by simp [answer])
     simp [Ask.step, Spec.Virtqueue.submit, state, b]
-  rw [if_pos b]
+  rw [ite_eq_left b]
   have nb : (state m).broken = false := by simp [state, b]
   by_cases al : Spec.Virtqueue.allowed (state m).pool (list n a0 l0 a1 l1 a2 l2)
       writable.toNat = true
   case neg =>
-    rw [if_neg al]
+    rw [ite_eq_right al]
     refine said (x := .refused) f rfl' (Nat.le_add_right _ _) ?_ (by simp [answer])
     simp [Ask.step, Spec.Virtqueue.submit, nb, al]
-  rw [if_pos al]
+  rw [ite_eq_left al]
   obtain ⟨keep, rds, found⟩ := search_did f
   have rds' : (search m).rounds ≤ m.rounds + most := by have := f.few; omega
   have keep' : ∀ j, ¬ spare j → (search m).read j = m.read j := fun j h =>
@@ -729,7 +727,7 @@ theorem submit_did (f : Fine m) :
     have := (m.read 3).toNat_lt
     simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega
   rcases found with ⟨z, no⟩ | ⟨i, hi, z, e⟩
-  · rw [dif_neg (fun h => h.1 z)]
+  · rw [dite_eq_right (fun h => h.1 z)]
     refine said (x := .full) f keep' rds' ?_ (by simp [answer])
     simp only [Ask.step, Spec.Virtqueue.submit, nb, al, show (state m).slots = slotsOf m from rfl,
       no]
@@ -741,12 +739,12 @@ theorem submit_did (f : Fine m) :
     have fits := f.fits
     obtain ⟨-, -, c1, c2⟩ := double m (x := (search m).read 14 - 1) (by omega)
     by_cases t : m.read 3 = 18446744073709551615
-    · rw [dif_neg (fun h => h.2.1 t)]
+    · rw [dite_eq_right (fun h => h.2.1 t)]
       refine said (x := .full) f keep' rds' ?_ (by simp [answer])
       simp only [Ask.step, Spec.Virtqueue.submit, nb, al, show (state m).slots = slotsOf m from rfl,
-        e, if_pos (top.mpr t)]
+        e, ite_eq_left (top.mpr t)]
       simp
-    · rw [dif_pos ⟨ne, t, c1, c2⟩]
+    · rw [dite_eq_left ⟨ne, t, c1, c2⟩]
       have k3 := keep 3 (by decide)
       have k5 := keep 5 (by decide)
       have k9 := keep 9 (by decide)
@@ -760,7 +758,7 @@ theorem submit_did (f : Fine m) :
       refine ⟨?_, p3, by show (place ..).rounds ≤ _; rw [p4]; exact rds'⟩
       rw [p1, p2, st, k3, k5, k9, show slotsOf (search m) = slotsOf m from congrArg State.slots st]
       simp only [Ask.step, Spec.Virtqueue.submit, nb, al, show (state m).slots = slotsOf m from rfl,
-        e, if_neg (fun x => t (top.mp x))]
+        e, ite_eq_right (fun x => t (top.mp x))]
       simp [state]
 
 theorem distrust_did (f : Fine m) {c : Claim}
@@ -769,7 +767,7 @@ theorem distrust_did (f : Fine m) {c : Claim}
   right := by
     have r : ∀ j, j ≠ 0 → j ≠ 8 → (distrust m).read j = m.read j := fun j h0 h8 => by
       simp only [distrust, Mem.read_put, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-        if_neg h0, if_neg h8]
+        ite_eq_right h0, ite_eq_right h8]
     have s : slotsOf (distrust m) = slotsOf m := by
       unfold slotsOf count
       rw [r 10 (by decide) (by decide)]
@@ -786,7 +784,7 @@ theorem distrust_did (f : Fine m) {c : Claim}
   fine := by
     have r : ∀ j, j ≠ 0 → j ≠ 8 → (distrust m).read j = m.read j := fun j h0 h8 => by
       simp only [distrust, Mem.read_put, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-        if_neg h0, if_neg h8]
+        ite_eq_right h0, ite_eq_right h8]
     have c : count (distrust m) = count m := by
       unfold count; rw [r 10 (by decide) (by decide)]
     refine ⟨c ▸ f.fits, c ▸ f.few, ?_, ?_⟩
@@ -812,18 +810,18 @@ theorem receive_did (f : Fine m) (c : Claim) :
   simp only [w4, w8, w10]
   by_cases b : m.read 8 = 0
   case neg =>
-    rw [if_neg b]
+    rw [ite_eq_right b]
     refine said (x := .broken) f rfl' (Nat.le_add_right _ _) ?_ (by simp [answer])
     simp [Ask.step, Spec.Virtqueue.receive, state, b]
-  rw [if_pos b]
+  rw [ite_eq_left b]
   have nb : (state m).broken = false := by simp [state, b]
   have ix : c.index.toUInt64 = m.read 4 ↔ c.index.toNat = (state m).seen := by
     rw [← UInt64.toNat_inj, UInt16.toNat_toUInt64]; rfl
   by_cases i : c.index.toNat = (state m).seen
-  · rw [if_pos (ix.mpr i)]
+  · rw [ite_eq_left (ix.mpr i)]
     refine said (x := .nothing) f rfl' (Nat.le_add_right _ _) ?_ (by simp [answer])
     simp [Ask.step, Spec.Virtqueue.receive, nb, i]
-  rw [if_neg (fun x => i (ix.mp x))]
+  rw [ite_eq_right (fun x => i (ix.mp x))]
   have dn : c.descriptor.toUInt64.toNat = c.descriptor.toNat := UInt32.toNat_toUInt64 _
   have ln : c.length.toUInt64.toNat = c.length.toNat := UInt32.toNat_toUInt64 _
   generalize c.descriptor.toUInt64 = d at dn
@@ -842,7 +840,7 @@ theorem receive_did (f : Fine m) (c : Claim) :
     distrust_did f (by simp [Spec.Virtqueue.receive, nb, i, h])
   by_cases ok : c.descriptor.toNat % 3 = 0 ∧ c.descriptor.toNat / 3 < count m
   case neg =>
-    rw [dif_neg (fun h => ok ⟨m3.mp h.1, lt.mp h.2.1⟩)]
+    rw [dite_eq_right (fun h => ok ⟨m3.mp h.1, lt.mp h.2.1⟩)]
     refine bad ?_
     unfold State.holds
     split
@@ -852,10 +850,10 @@ theorem receive_did (f : Fine m) (c : Claim) :
       rfl
     next => rfl
   obtain ⟨e, -, c1, -⟩ := double m (x := d / 3) (by omega)
-  rw [dif_pos ⟨m3.mpr ok.1, lt.mpr ok.2, c1⟩]
+  rw [dite_eq_left ⟨m3.mpr ok.1, lt.mpr ok.2, c1⟩]
   have hold : (state m).holds c.descriptor.toNat = slotAt m (c.descriptor.toNat / 3) := by
     unfold State.holds
-    rw [if_pos (show _ % each = 0 from ok.1), show c.descriptor.toNat / each = _ / 3 from rfl,
+    rw [ite_eq_left (show _ % each = 0 from ok.1), show c.descriptor.toNat / each = _ / 3 from rfl,
       sl _ ok.2]
     rfl
   have p0 := first_part (m := m) c1 e (k := 0) (by decide)
@@ -864,17 +862,17 @@ theorem receive_did (f : Fine m) (c : Claim) :
   rw [p0, p1]
   generalize hj : c.descriptor.toNat / 3 = j at *
   by_cases z : m.read (32 + 8 * j) = 0
-  · rw [if_neg (fun h => h.1 z)]
-    exact bad (hold.trans (if_pos z))
+  · rw [ite_eq_right (fun h => h.1 z)]
+    exact bad (hold.trans (ite_eq_left z))
   have hr : slotAt m j =
       some ⟨(m.read (32 + 8 * j)).toNat, buffersAt m j, (m.read (32 + 8 * j + 1)).toNat⟩ :=
-    if_neg z
+    ite_eq_right z
   rw [hr] at hold
   by_cases le : c.length.toNat ≤ (m.read (32 + 8 * j + 1)).toNat
   case neg =>
-    rw [if_neg (fun h => le (by rw [← ln, ← UInt64.le_iff_toNat_le]; exact h.2))]
+    rw [ite_eq_right (fun h => le (by rw [← ln, ← UInt64.le_iff_toNat_le]; exact h.2))]
     exact distrust_did f (by simp [Spec.Virtqueue.receive, nb, i, hold, le])
-  rw [if_pos ⟨z, by rw [UInt64.le_iff_toNat_le, ln]; exact le⟩]
+  rw [ite_eq_left ⟨z, by rw [UInt64.le_iff_toNat_le, ln]; exact le⟩]
   have step : Spec.Virtqueue.receive (state m) c =
       ({ state m with slots := (slotsOf m).set j none, seen := ((m.read 4).toNat + 1) % 2 ^ 16 },
         .done j (m.read (32 + 8 * j)).toNat c.length.toNat) := by
@@ -906,26 +904,26 @@ theorem receive_did (f : Fine m) (c : Claim) :
       m'.read k = if k = 32 + 8 * j then 0 else m.read k := fun k _ => by
     rw [← hm, ← rs]
     simp only [Mem.read_put, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
-    repeat rw [if_neg (by omega)]
+    repeat rw [ite_eq_right (by omega)]
   have own' : ∀ k, k = 3 ∨ (5 ≤ k ∧ k < 11) → m'.read k = m.read k := fun k h => by
-    rw [own k (by omega), if_neg (by omega)]
+    rw [own k (by omega), ite_eq_right (by omega)]
   have rds : m'.rounds = m.rounds := by rw [← hm]; exact rr
   clear hm hs rs
   have sl' : slotsOf m' = (slotsOf m).set j none := by
     refine slots_eq' (by simp [count, own' 10 (by omega)]) fun k hk => ?_
     rw [List.getElem_set]
     split
-    next x => subst x; exact if_pos (by rw [own _ (by omega), if_pos rfl])
+    next x => subst x; exact ite_eq_left (by rw [own _ (by omega), ite_eq_left rfl])
     next x =>
       rw [slots_get]
-      exact slotAt_same fun q hq => by rw [own _ (by omega), if_neg (by omega)]
+      exact slotAt_same fun q hq => by rw [own _ (by omega), ite_eq_right (by omega)]
   have st : state m' = { state m with
       slots := (slotsOf m).set j none, seen := ((m.read 4).toNat + 1) % 2 ^ 16 } := by
     unfold state
     rw [sl', own' 3 (by omega), own' 5 (by omega), own' 6 (by omega), own' 7 (by omega),
       own' 8 (by omega), own' 9 (by omega), m4, t4]
   refine ⟨?_, ⟨?_, ?_, ?_, ?_⟩, by rw [rds]; exact Nat.le_add_right _ _⟩
-  · simp only [Ask.step, step, st, Ask.reads, answer, if_pos m0, m1, m2, m13, ln, d3]
+  · simp only [Ask.step, step, st, Ask.reads, answer, ite_eq_left m0, m1, m2, m13, ln, d3]
   · unfold count at *; rw [own' 10 (by omega)]; exact fits
   · unfold count at *; rw [own' 10 (by omega)]; exact few
   · rw [own' 3 (by omega)]; exact f.next
@@ -1002,8 +1000,8 @@ theorem start_did (m : Mem w) (offered first length : UInt64) :
   have ez : size.toNat = size' := by
     rw [← hz, ← hz']
     by_cases h : first.toNat + length.toNat < 2 ^ 64
-    · rw [if_pos h, if_pos (fits.mpr h), sizes]
-    · rw [if_neg h, if_neg (fun x => h (fits.mp x))]; rfl
+    · rw [ite_eq_left h, ite_eq_left (fits.mpr h), sizes]
+    · rw [ite_eq_right h, ite_eq_right (fun x => h (fits.mp x))]; rfl
   have le' : size' ≤ 64 := by rw [← hz']; split <;> omega
   have z0 : size = 0 ↔ size' = 0 := by rw [← UInt64.toNat_inj, ez]; rfl
   have no : size' ≠ 0 → first.toNat + length.toNat < 2 ^ 64 := fun h => by
@@ -1049,7 +1047,7 @@ theorem start_did (m : Mem w) (offered first length : UInt64) :
     · simp [h, z0.mpr h]
     · have := no h
       have ne := fun x => h (z0.mp x)
-      simp only [if_neg h, if_neg ne, UInt64.toNat_add]
+      simp only [ite_eq_right h, ite_eq_right ne, UInt64.toNat_add]
       rw [Nat.mod_eq_of_lt this, Nat.add_sub_cancel_left]
       rfl
   refine ⟨st, ⟨by rw [cn2]; exact Nat.min_le_right _ _, ?_, ?_, ?_⟩, ?_, ?_⟩
@@ -1130,7 +1128,8 @@ theorem starter_kept : starter.Promise where
     have l := f.look
     rw [s] at l u
     simp only [starter, Begin.now, Begin.leads, s, l]
-    simp only [u]
+    congr 2
+    exact decide_eq_decide.mpr u
   bounded c b := by
     have := (start_did (c.mem b.earlier) b.offered b.first b.length).2.2.2
     exact Nat.le_trans this (Nat.le_of_eq (Nat.zero_add _))
@@ -1181,7 +1180,8 @@ theorem allowed_fits {m : Mem w} {buffers : List Span} {writable : Nat}
   obtain ⟨-, len, all, -, k, -, e⟩ := h
   refine ⟨len, fun b hb => ?_, ?_⟩
   · have := all b hb
-    simp only [Spec.Virtqueue.inPool, decide_eq_true_eq, state] at this
+    simp only [Spec.Virtqueue.inPool, decide_eq_true_eq] at this
+    simp only [state] at this
     have := (m.read 6).toNat_lt
     have := (m.read 7).toNat_lt
     omega
@@ -1218,11 +1218,11 @@ theorem queue_submit (c : Sizes) {m : Mem c.words} (f : Fine m) (buffers : List 
     rw [words_step h] at e
     have hr : r = ((words buffers writable).run m,
         ((words buffers writable).reads ((words buffers writable).run m)).request buffers
-          writable) := if_pos h
+          writable) := ite_eq_left h
     rw [hr]
     exact ⟨d.fine, congrArg Prod.fst e,
       congrArg (fun x : State × Answer => x.2.request buffers writable) e⟩
-  · have hr : r = (m, none) := if_neg h
+  · have hr : r = (m, none) := ite_eq_right h
     rw [hr]
     rcases Spec.Virtqueue.submit_did (state m) buffers writable with ⟨a, b⟩ | ⟨a, -⟩
     · exact ⟨f, a.symm, b.symm⟩
@@ -1259,7 +1259,6 @@ theorem queue_reach (c : Sizes) {pool : Span} {m : Mem c.words}
 
 theorem queue_kept (c : Sizes) : LeanBoot.Virtqueue.Promise (queue c) := by
   have k := model_kept (places c.words)
-  have pend : ∀ m : Mem c.words, (queue c).pending m = (state m).pending := fun _ => rfl
   exact {
     starts_empty := fun pool m h =>
       k.starts_empty pool (state m) (by
@@ -1272,21 +1271,21 @@ theorem queue_kept (c : Sizes) : LeanBoot.Virtqueue.Promise (queue c) := by
       obtain ⟨-, e, a⟩ := queue_receive c f claim
       rw [a] at h
       obtain ⟨q, hq, t, l, p⟩ := k.accepts_own_once pool _ claim ticket length r h
-      exact ⟨q, hq, t, l, by rw [pend, e]; exact p⟩
+      exact ⟨q, hq, t, l, (congrArg State.pending e).trans p⟩
     refused_unchanged := fun pool m r => by
       obtain ⟨f, r⟩ := queue_reach c r
       have := k.refused_unchanged pool _ r
       refine ⟨fun claim h => ?_, fun buffers writable h => ?_⟩
       · obtain ⟨-, e, a⟩ := queue_receive c f claim
-        rw [pend, e]; exact this.1 claim (a ▸ h)
+        exact (congrArg State.pending e).trans (this.1 claim (a ▸ h))
       · obtain ⟨-, e, a⟩ := queue_submit c f buffers writable
-        rw [pend, e]; exact this.2 buffers writable (a ▸ h)
+        exact (congrArg State.pending e).trans (this.2 buffers writable (a ▸ h))
     submits := fun pool m buffers writable q r h => by
       obtain ⟨f, r⟩ := queue_reach c r
       obtain ⟨-, e, a⟩ := queue_submit c f buffers writable
-      have := k.submits pool _ buffers writable q r (a ▸ h)
-      rw [pend, show (queue c).next _ = _ from congrArg State.next e, e]
-      exact this
+      obtain ⟨b, l, t, o, n, p⟩ := k.submits pool _ buffers writable q r (a ▸ h)
+      exact ⟨b, l, t, o, Nat.lt_of_lt_of_eq n (congrArg State.next e.symm),
+        (List.Perm.of_eq (congrArg State.pending e)).trans p⟩
     tickets_differ := fun pool m r => by
       obtain ⟨f, r⟩ := queue_reach c r
       have := k.tickets_differ pool _ r

@@ -123,7 +123,7 @@ example {Name : Type} (m : Variables.Machine Name) (s : m.State) (h : Variables.
   refine Bool.eq_false_iff.mpr fun ha => ?_
   have hw := h.within_size _ [name] (.step (.write name value) hs) (by simp)
   have hne : value.data ≠ [] := by intro h0; simp [h0] at hv
-  simp only [List.map_cons, List.map_nil, h.reads_last_write s name value hs ha, if_neg hne,
+  simp only [List.map_cons, List.map_nil, h.reads_last_write s name value hs ha, ite_eq_right hne,
     Option.map_some, Option.getD_some, List.sum_cons, List.sum_nil] at hw
   omega
 
