@@ -239,6 +239,8 @@ def cases(image, planted):
                                          "written in Rust: 22406 answers agree",
                                          "compiled from Lean: 17920 answers agree",
                                          "written in Rust: 17920 answers agree",
+                                         "compiled from Lean: 12362 answers agree",
+                                         "written in Rust: 12362 answers agree",
                                          "instructions compiled from Lean", "exit 0"])
 
 

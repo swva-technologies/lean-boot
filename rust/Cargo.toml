@@ -9,6 +9,7 @@ members = [
     "lean-boot-guest",
     "lean-boot-handles",
     "lean-boot-loader",
+    "lean-boot-mapping",
     "lean-boot-memory",
     "lean-boot-test",
     "lean-boot-tree",
@@ -16,7 +17,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.94"
 license = "MIT"

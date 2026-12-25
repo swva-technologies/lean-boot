@@ -6,7 +6,7 @@
 
 use core::fmt::Write;
 
-use lean_boot::tables::{Access, PAGE};
+use lean_boot_mapping::{Need, PAGE, Use};
 use lean_boot_memory::{Kind, Place};
 use lean_boot_uefi::{Address, Event, Guid, Handle, Status, groups};
 
@@ -36,11 +36,10 @@ pub(crate) extern "efiapi" fn unsupported() -> Status {
 
 /// Lets a program put code in pages that it asked for as such (decision D8).
 fn open(s: &mut State, start: u64, pages: u64) -> Result<(), Status> {
-    let end = start.saturating_add(pages.saturating_mul(PAGE));
-    let tables = &mut s.reach.tables;
+    let tables = s.reach.tables();
     let opened = tables
-        .divide(start, end)
-        .and_then(|()| tables.set(start, end, Some(Access::Open)));
+        .divide(start, pages)
+        .and_then(|()| tables.permit(start, pages, Use::Open));
     opened.map_err(|_| Status::OUT_OF_RESOURCES)
 }
 
@@ -136,13 +135,12 @@ pub(crate) extern "efiapi" fn allocate_pool(kind: u32, size: u64, place: Address
 pub(crate) extern "efiapi" fn free_pool(block: Address) -> Status {
     serve(|s| {
         // A block of code is an entry of the map of its own, so that entry says how long it is.
-        let open = s.reach.tables.access(block) == Some(Access::Open);
+        let open = s.reach.tables().usable(block, 1, Need::Open);
         let entry = if open { s.memory.at(block) } else { None };
         s.memory.free_pool(block)?;
         if let Some(entry) = entry {
-            let end = entry.start.saturating_add(entry.pages.saturating_mul(PAGE));
-            let tables = &mut s.reach.tables;
-            let _ = tables.set(entry.start, end, Some(Access::Data));
+            let tables = s.reach.tables();
+            let _ = tables.permit(entry.start, entry.pages, Use::Data);
         }
         Ok(())
     })

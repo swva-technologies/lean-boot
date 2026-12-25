@@ -291,7 +291,7 @@ theorem rights_memory {a : Access} {r : Rights} (h : a.rights = some r) :
 
 theorem rights_open {a : Access} {r : Rights} (h : a.rights = some r) (h1 : r.written = true)
     (h2 : r.executed = true) : a = .open := by
-  cases a <;> cases h <;> 
+  cases a <;> cases h <;>
     first | rfl | exact absurd h1 (by decide) | exact absurd h2 (by decide)
 
 theorem rights_use (use : Use) : (access use).rights = some use.rights := by cases use <;> rfl

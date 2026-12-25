@@ -4,7 +4,7 @@ import LeanBoot.Refinement.Mapping.Tables
 /-!
 # Page mapping: several tables, and changes of a range
 
-`Told` ties the words that say nothing of tables to the state, and `Holds` all of the words.
+What `cut` and `fill` do to the tables, one after the other, and what `change` answers.
 -/
 
 namespace LeanBoot.Core.Mapping

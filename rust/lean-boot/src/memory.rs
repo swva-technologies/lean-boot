@@ -7,12 +7,12 @@
 use core::fmt::{self, Write};
 use core::ops::Range;
 
+use lean_boot_mapping::{Firmware, PAGE};
 use lean_boot_memory::{ENTRIES, Entry, Kind, Map, Place, Refusal, Start};
 use lean_boot_tree::{Findings, Kind as Found};
 use lean_boot_uefi::Status;
 
-use crate::plan::{Image, Problem};
-use crate::tables::PAGE;
+use crate::plan::Problem;
 
 /// The words the firmware keeps for the map.
 pub const WORDS: usize = lean_boot_memory::words(ENTRIES);
@@ -28,15 +28,15 @@ pub fn set_up<'w>(
     words: &'w mut [u64; WORDS],
     findings: &Findings<'_>,
     tree: &Range<u64>,
-    image: &Image,
+    image: &Firmware,
 ) -> Result<Map<'w, WORDS>, Problem> {
     let mut start = Start::new(words);
     for ram in findings.of(Found::Memory) {
         start = start.add(ram.start, ram.length).map_err(Problem::Memory)?;
     }
     let own = [
-        (&image.code, Kind::BOOT_CODE),
-        (&image.whole, Kind::BOOT_DATA),
+        (&(image.code..image.constants), Kind::BOOT_CODE),
+        (&image.whole(), Kind::BOOT_DATA),
         (tree, Kind::BOOT_DATA),
     ];
     let own = own.map(|(r, kind)| (r.start, r.end.saturating_sub(r.start), kind));

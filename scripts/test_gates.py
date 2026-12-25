@@ -22,12 +22,13 @@ CARGO = ["cargo", "--config", "term.quiet=true"]
 FACE = [*CARGO, "build", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-tree"]
 REPLAY = [*CARGO, "run", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-test"]
 FIRMWARE = [sys.executable, "scripts/test_firmware.py"]
-TABLES = [*CARGO, "test", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot"]
+TABLES = [*CARGO, "test", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-mapping"]
 PROMISES = "lean/LeanBoot/Promises.lean"
 KEPT = "lean/LeanBootAudit/Kept.lean"
 SPEC = "lean/LeanBoot/Spec/Planted.lean"
 CORE = "lean/LeanBoot/Core/DeviceTree.lean"
 MAP = "lean/LeanBoot/Core/MemoryMap.lean"
+PAGES = "lean/LeanBoot/Core/Mapping.lean"
 FACE_CALLS = "rust/lean-boot-tree/build.rs"
 START = "rust/lean-boot/src/start.rs"
 IMAGES = "rust/lean-boot/src/images.rs"
@@ -137,6 +138,12 @@ CASES = [
     ("a loader that takes writable code",
      replace("lean/LeanBoot/Core/Loader.lean", "flags / 536870912 % 2", "flags / 268435456 % 2"),
      LEAN, "Refinement/Loader"),
+    ("page tables whose code can be written",
+     replace(PAGES, "2 * 9007199254740992 + 0x781", "2 * 9007199254740992 + 0x701"),
+     LEAN, "Refinement/Mapping"),
+    ("a device that is mapped where the firmware is",
+     replace(PAGES, "if first < word m 11 && word m 6 < last then put m 0 5", "if last < first then put m 0 5"),
+     LEAN, "Refinement/Mapping"),
     ("a core that allocates",
      plant_core(EXPORT + "def planted (x : UInt64) : List UInt64 := [x]\n", "lean_object *(uint64_t)"),
      FACE, "does not stand alone"),
@@ -158,11 +165,11 @@ CASES = [
      replace("rust/lean-boot-test/ProgramVectors.lean", ".error .tooMany => [4]", ".error .tooMany => [3]"),
      REPLAY, "programs, compiled from Lean: after"),
     ("a program that may write to its code",
-     replace(IMAGES, "                Access::Code\n", "                Access::Open\n"),
+     replace(IMAGES, "                Use::Code\n", "                Use::Open\n"),
      FIRMWARE, "FAILED  a program that writes to its code"),
     ("code that stays when its memory is given back",
-     replace("rust/lean-boot/src/services.rs", "let _ = tables.set(entry.start, end, Some(Access::Data));",
-             "let _ = (tables, end);"),
+     replace("rust/lean-boot/src/services.rs", "let _ = tables.permit(entry.start, entry.pages, Use::Data);",
+             "let _ = tables;"),
      FIRMWARE, "FAILED  code in memory that was given back"),
     ("pointers to the firmware's own data",
      replace("rust/lean-boot/src/pointers.rs", "at != 0 && !own &&", "at != 0 && (own || !own) &&"),
@@ -185,8 +192,8 @@ CASES = [
     ("a Lean package", replace("lake-manifest.json", '"packages": []', '"packages": [{"name": "planted"}]'),
      DEPENDENCIES, "Lean package planted"),
     ("unsafe where it may not be",
-     append("rust/lean-boot/src/tables.rs", "/// Planted.\n/// # Safety\n/// None.\npub unsafe fn planted() {}\n"),
-     UNSAFE, "lean-boot/src/tables.rs: `unsafe` is not allowed here"),
+     append("rust/lean-boot/src/plan.rs", "/// Planted.\n/// # Safety\n/// None.\npub unsafe fn planted() {}\n"),
+     UNSAFE, "lean-boot/src/plan.rs: `unsafe` is not allowed here"),
     ("a listed file with no unsafe",
      replace("scripts/check_unsafe.py", "ALLOWED = {", 'ALLOWED = {"lean-boot/src/plan.rs": 1,'),
      UNSAFE, "lean-boot/src/plan.rs: 0 uses of `unsafe`"),
@@ -199,9 +206,13 @@ CASES = [
                            "    let image = image();\n    core::hint::black_box(planted(asked));")(tree)),
      IMAGE, "the firmware allocates"),
     ("another image header", replace(START, '".quad 0xa"', '".quad 0x8"'), IMAGE, "image header"),
-    ("constants that can be written",
-     replace("rust/lean-boot/src/tables.rs", "normal | READ_ONLY | NOT_EXECUTED", "normal | NOT_EXECUTED"),
-     TABLES, "only_open_memory_is_written_and_executed --- FAILED"),
+    ("page tables that name a new table by a plain store",
+     replace("rust/lean-boot-mapping/src/lib.rs", "Some(live) => (live.replace)(entry, value),",
+             "Some(_) => *entry = value,"),
+     TABLES, "live_changes_are_made_with_care --- FAILED"),
+    ("another answer about page tables",
+     replace("rust/lean-boot-test/MappingVectors.lean", ".inRam => 5", ".inRam => 4"),
+     REPLAY, "page tables, compiled from Lean: after"),
 ]
 
 

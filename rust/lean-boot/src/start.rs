@@ -13,9 +13,9 @@ use lean_boot::events::Events;
 use lean_boot::fault::Frame;
 use lean_boot::memory::{self, Services};
 use lean_boot::opens::{Changes, Uses, Watches};
-use lean_boot::plan::{self, Image, Problem};
-use lean_boot::tables::{Table as PageTable, Tables};
+use lean_boot::plan::{self, Problem};
 use lean_boot_handles::Table;
+use lean_boot_mapping::{Firmware, Tables, Words};
 use lean_boot_tree::{Findings, Kind};
 use lean_boot_uefi::tpl;
 
@@ -28,9 +28,6 @@ use crate::{pages, processor, system};
 
 /// Findings there is room for. QEMU's `virt` board has 39.
 const FINDINGS: usize = 256;
-/// Tables there are. Each end of a range of memory needs at most two, and so does each end of
-/// a program.
-const TABLES: usize = 128;
 
 // The image header is that of Linux's arm64 `Image`. Its flags say little-endian, 4 KiB
 // pages, and any base that is a multiple of 2 MiB.
@@ -258,7 +255,7 @@ struct Memory {
     /// For the memory map.
     map: [u64; memory::WORDS],
     /// For the page tables.
-    tables: [PageTable; TABLES],
+    tables: Words,
     /// For the handles.
     handles: [u64; HANDLE_WORDS],
     /// For the program loader.
@@ -266,18 +263,20 @@ struct Memory {
 }
 
 /// Where the parts of the running image are.
-fn image() -> Image {
+fn image() -> Firmware {
     /// The address of a symbol.
     macro_rules! at {
         ($symbol:ident) => {
             address(&raw const $symbol)
         };
     }
-    Image {
-        whole: at!(image_start)..at!(image_end),
-        code: at!(image_start)..at!(constants_start),
-        constants: at!(constants_start)..at!(data_start),
-        guard: at!(guard_start)..at!(guard_end),
+    Firmware {
+        code: at!(image_start),
+        constants: at!(constants_start),
+        data: at!(data_start),
+        guard: at!(guard_start),
+        stack: at!(guard_end),
+        end: at!(image_end),
     }
 }
 
@@ -291,7 +290,7 @@ extern "C" fn begin(tree: *const u8, asked: u64) -> ! {
     static mut MEMORY: Memory = Memory {
         words: [0; _],
         map: [0; _],
-        tables: [const { PageTable::EMPTY }; TABLES],
+        tables: Words::EMPTY,
         handles: [0; _],
         loader: [0; _],
     };
@@ -337,32 +336,34 @@ fn boot(tree: &'static [u8], memory: &'static mut Memory, asked: u64) -> Result<
     if let Some(psci) = findings.of(Kind::Psci).next() {
         PSCI.store(if psci.flag { 2 } else { 1 }, Ordering::Relaxed);
     }
-    Console::start(&findings, &image);
+    let mut tables = Tables::new(&mut memory.tables, &image);
+    let told = plan::tell(&mut tables, &findings);
+    let console = plan::console(&mut tables, &findings);
+    if let Some(found) = &console {
+        // SAFETY: the device tree says that a PL011 is here, and the core that no RAM is.
+        unsafe { Console::start(found) };
+    }
     let start = address(tree.as_ptr());
     let place = start..start.saturating_add(u64::try_from(tree.len()).unwrap_or(u64::MAX));
     describe(&findings, &place, &image);
 
-    let base = address(memory.tables.as_ptr());
-    let mut tables = Tables::new(&mut memory.tables, base)?;
-    plan::map(&mut tables, &findings, &place, &image)?;
-    if let Some(registers) = plan::console(&findings, &image) {
-        plan::map_device(&mut tables, &registers)?;
+    told?;
+    plan::place(&mut tables, &findings, &place)?;
+    if let Some(found) = &console {
+        plan::map_console(&mut tables, found)?;
     }
-    let interrupts = plan::interrupts(&findings)?;
-    plan::map_device(&mut tables, &interrupts.distributor)?;
-    plan::map_device(&mut tables, &interrupts.interface)?;
-    // Later changes to memory next to the firmware must not touch its own entries.
-    tables.divide(image.whole.start, image.whole.end)?;
-    // SAFETY: `plan::map` has checked that the image and the device tree are in RAM, and
-    // mapped both: code to execute, constants to read, and the rest, stack and borrowed
-    // memory included, as data. The tables live in memory borrowed for good. Changes to them
-    // are for pages given to programs, which are never the firmware's.
+    let interrupts = plan::interrupts(&mut tables, &findings)?;
+    // SAFETY: the core has found the image and the device tree in RAM, and mapped both: code
+    // to execute, constants to read, and the rest, stack and borrowed memory included, as
+    // data. That stays so whatever it is asked later. The tables live in memory borrowed for
+    // good.
     unsafe { pages::turn_on(&tables, &image) };
     tables.go_live(pages::LIVE);
     let _ = writeln!(
         Console,
-        "page tables on, {} of {TABLES} used",
-        tables.used()
+        "page tables on, {} of {} used",
+        tables.used(),
+        lean_boot_mapping::TABLES
     );
     let mut map = memory::set_up(&mut memory.map, &findings, &place, &image)?;
     let _ = memory::describe(&mut map, &mut Console);
@@ -373,7 +374,7 @@ fn boot(tree: &'static [u8], memory: &'static mut Memory, asked: u64) -> Result<
         memory: Services::new(map),
         told: 0,
         // The stack is not among what programs may not name, since they run on it.
-        reach: Reach::new(tables, image.constants.end..image.guard.end),
+        reach: Reach::new(tables, image.data..image.stack),
         handles: Table::new(&mut memory.handles),
         uses: Uses::new(),
         watches: Watches::new(),
@@ -388,25 +389,25 @@ fn boot(tree: &'static [u8], memory: &'static mut Memory, asked: u64) -> Result<
     });
     state::with(|s| {
         system::make(s, tree)?;
-        images::name_firmware(s, &image.whole)
+        images::name_firmware(s, &image.whole())
     })
     .map_err(|_| Problem::Memory(lean_boot_memory::Refusal::OutOfResources))?;
     time::return_to(tpl::APPLICATION);
     #[cfg(feature = "planted-faults")]
-    planted::run(asked, &image, plan::console(&findings, &image));
+    planted::run(asked, &image, console);
     #[cfg(not(feature = "planted-faults"))]
     let _ = asked;
     Ok(())
 }
 
 /// Says what was found.
-fn describe(findings: &Findings<'_>, tree: &Range<u64>, image: &Image) {
+fn describe(findings: &Findings<'_>, tree: &Range<u64>, image: &Firmware) {
     let _ = writeln!(
         Console,
         "lean-boot {} at {:#x}, {} KiB\ndevice tree at {:#x}, {} findings",
         env!("CARGO_PKG_VERSION"),
-        image.whole.start,
-        image.whole.end.wrapping_sub(image.whole.start) >> 10,
+        image.code,
+        image.end.wrapping_sub(image.code) >> 10,
         tree.start,
         findings.count(),
     );
@@ -477,8 +478,9 @@ fn panic(info: &PanicInfo<'_>) -> ! {
 #[cfg(feature = "planted-faults")]
 mod planted {
     use super::*;
-    use lean_boot::tables::PAGE;
+    use lean_boot_mapping::PAGE;
     use lean_boot_memory::{Kind, Place};
+    use lean_boot_tree::Finding;
     use lean_boot_uefi::protocols::{LOADED_IMAGE, LoadedImage};
     use lean_boot_uefi::{Address, Status};
 
@@ -487,10 +489,10 @@ mod planted {
     /// The address of a program is asked for with its lowest bit set. Its first page begins
     /// with the size of the file, which starts at the second page, and the part to begin with.
     /// After a part that ends well comes the next.
-    pub(super) fn run(asked: u64, image: &Image, console: Option<Range<u64>>) {
+    pub(super) fn run(asked: u64, image: &Firmware, console: Option<Finding>) {
         agree(image);
         if asked & 1 == 1 && asked > PAGE {
-            let console = console.map_or(0, |registers| registers.start);
+            let console = console.map_or(0, |found| found.start);
             let first = state::with(|s| s.reach.load::<u64>((asked & !1).saturating_add(8)));
             for part in first.unwrap_or(0).. {
                 match program(asked & !1, console, part) {
@@ -562,8 +564,8 @@ mod planted {
     }
 
     /// Compares the page tables with what the processor finds.
-    fn agree(image: &Image) {
-        let pages = state::with(|s| pages::check::agrees(&s.reach.tables, image.whole.clone()));
+    fn agree(image: &Firmware) {
+        let pages = state::with(|s| pages::check::agrees(s.reach.tables(), image.whole()));
         let _ = match pages {
             Some(pages) => writeln!(Console, "the processor agrees on {pages} pages"),
             None => writeln!(Console, "the processor does not agree with the tables"),
@@ -572,19 +574,19 @@ mod planted {
 
     /// Causes the fault of this number. 0 causes none, and the address of a page is one to
     /// store to, which may or may not fault.
-    fn cause(asked: u64, image: &Image) {
+    fn cause(asked: u64, image: &Firmware) {
         let _ = writeln!(Console, "planted fault {asked}");
         // SAFETY: each of the numbered accesses faults, and no code runs after it. An
         // address is one the test has chosen, that nothing uses.
         unsafe {
             match asked {
-                1 => store(image.code.start),
+                1 => store(image.code),
                 2 => asm!("br {}", in(reg) address(&raw const PSCI), options(noreturn)),
                 3 => asm!("2: stp xzr, xzr, [sp, #-16]!", "b 2b", options(noreturn)),
                 4 => store(0),
                 5 => asm!("brk #0", options(noreturn)),
                 6 => overflow(asked),
-                7 => store(image.constants.start),
+                7 => store(image.constants),
                 0 => {}
                 address => {
                     store(address);

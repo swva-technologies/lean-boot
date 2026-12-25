@@ -36,6 +36,9 @@ them by saying so. Numbers are never reused.
 | D27 | Every pointer of a program goes through one module, which asks the page tables | Default |
 | D28 | After `ExitBootServices`, the boot services return `EFI_UNSUPPORTED` | Default |
 | D29 | Machines without a GICv2 and the virtual timer are refused | Default |
+| D30 | What is mapped, and with which rights, is decided by a proved core, before step 5 | Maintainer |
+| D31 | That core writes the page tables itself. Only the entry that names a new table is stored by its caller | Default |
+| D32 | A device whose pages hold any byte of RAM, or of the firmware, is refused. At most 256 ranges of RAM are taken | Default |
 
 ## D2 — How a core is linked
 
@@ -144,6 +147,28 @@ writes, and if it is not the firmware's own data, where its state and page table
 pointer gives a status and no fault. [`SERVICES.md`](SERVICES.md) lists it call by call. The
 module is `rust/lean-boot/src/pointers.rs`, and no other code in the firmware turns a program's
 address into a reference.
+
+## D30 to D32 — Page tables
+
+A core that only planned the mappings would leave the tables to Rust, and the promise that
+nothing is both writable and executable would then be about a plan. So the core writes the
+tables, and the promises are about what the processor finds when it walks them. They are a new
+list, `Mapping.Promise`; none of the older lists changed.
+
+One store is left out. When an entry that the processor may hold comes to name a table, Arm
+wants the old one gone first, which takes instructions that Lean has no words for. The core
+fills the new table and says which entry must name it. The Rust face stores that entry after
+every call, refused ones too, and its proof counterpart is `carry`. Every other store only
+changes the rights of an address, puts something where there was nothing, or takes something
+away, and a flush after the call is enough.
+
+The Rust that this replaces mapped a device if nothing else was mapped there. RAM that nobody may
+map, a part of a page at the edge of RAM and the page below the firmware's stack are not mapped
+either, so a device tree could have put a device there. The core refuses all three. Only the
+guest itself was ever at stake.
+
+The core keeps 1,536 words of its own beside the tables, 12 KiB. The firmware's parts, the ranges
+of RAM and which entry names each table are in them.
 
 ## Open points that need no answer now
 

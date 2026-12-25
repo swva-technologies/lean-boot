@@ -7,8 +7,8 @@
 use core::fmt::Write;
 use core::ops::Range;
 
-use lean_boot::tables::{Access, PAGE};
-use lean_boot_loader::{Access as Use, Next, Part, Refusal};
+use lean_boot_loader::{Access, Next, Part, Refusal};
+use lean_boot_mapping::{Need, PAGE, Use};
 use lean_boot_memory::{Kind, Place};
 use lean_boot_uefi::protocols::{DEVICE_PATH, LOADED_IMAGE, LOADED_IMAGE_DEVICE_PATH, LoadedImage};
 use lean_boot_uefi::{Address, Handle, Status};
@@ -130,15 +130,14 @@ pub(crate) fn free_pages(s: &mut State, start: u64, pages: u64) -> Result<(), St
     // Only what is mapped as memory can have been given out. Code among it needs its entries
     // divided at the edges, before anything changes, because then nothing can fail after.
     let length = pages.saturating_mul(PAGE);
-    let end = start.saturating_add(length);
-    let plain = s.reach.tables.each(start, length, |a| a == Access::Data);
-    if !plain && s.reach.tables.each(start, length, |a| a.is_memory(false)) {
-        let divided = s.reach.tables.divide(start, end);
+    let plain = s.reach.tables().usable(start, length, Need::Data);
+    if !plain && s.reach.tables().usable(start, length, Need::Read) {
+        let divided = s.reach.tables().divide(start, pages);
         divided.map_err(|_| Status::OUT_OF_RESOURCES)?;
     }
     s.memory.free_pages(start, pages)?;
     if !plain {
-        let _ = s.reach.tables.set(start, end, Some(Access::Data));
+        let _ = s.reach.tables().permit(start, pages, Use::Data);
     }
     Ok(())
 }
@@ -218,7 +217,8 @@ fn load(s: &mut State, parent: Handle, path: Address, file: Range<u64>) -> Resul
 
 /// Copies the parts, relocates the words, and gives each page the access it needs.
 fn carry_out(s: &mut State, file: Range<u64>, range: &Range<u64>) -> Result<(), Status> {
-    let edges = s.reach.tables.divide(range.start, range.end);
+    let pages = range.end.saturating_sub(range.start).div_ceil(PAGE);
+    let edges = s.reach.tables().divide(range.start, pages);
     edges.map_err(|_| Status::OUT_OF_RESOURCES)?;
     let (bytes, memory) = s.reach.split(file, range.clone())?;
     // The bytes are the same as before, since nothing else runs, and so is the answer.
@@ -270,15 +270,15 @@ fn permit<'p>(
     for part in parts.filter(|part| part.pages != 0) {
         let start = base.saturating_add(part.first.saturating_mul(PAGE));
         let end = start.saturating_add(part.pages.saturating_mul(PAGE));
-        let access = match part.access {
-            Use::Constants => Access::Constants,
-            Use::Data => Access::Data,
-            Use::Code => {
+        let purpose = match part.access {
+            Access::Constants => Use::Constants,
+            Access::Data => Use::Data,
+            Access::Code => {
                 processor::publish_code(start, end);
-                Access::Code
+                Use::Code
             }
         };
-        let set = s.reach.tables.set(start, end, Some(access));
+        let set = s.reach.tables().permit(start, part.pages, purpose);
         set.map_err(|_| Status::OUT_OF_RESOURCES)?;
     }
     Ok(())

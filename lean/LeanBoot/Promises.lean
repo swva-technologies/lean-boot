@@ -24,8 +24,9 @@ proving that its words mean these numbers is part of `Core.Promise.equal`.
 
 **What three lists leave out.** The device tree reader's, the program loader's and the page
 tables' lists say that an answer is safe to act on, not that it is the one that was needed. An
-empty answer, or a refusal, would satisfy most of them. Which answer is right is their specification's to say, in
-`lean/LeanBoot/Spec/`, and `Core.Promise.equal` ties the running code to it.
+empty answer, or a refusal, would satisfy most of them. Which answer is right is their
+specification's to say, in `lean/LeanBoot/Spec/`, and `Core.Promise.equal` ties the running code
+to it.
 -/
 
 namespace LeanBoot

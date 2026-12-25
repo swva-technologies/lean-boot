@@ -52,7 +52,7 @@ the format, or a node it would use with a property that makes no sense, stops th
 
 | Node | Used for | Needed |
 |---|---|---|
-| `/memory` | all RAM. Several nodes or ranges are allowed, but if two overlap, the start stops. Partial pages are dropped | yes |
+| `/memory` | all RAM. Several nodes or ranges are allowed, but if two overlap, the start stops. Partial pages are dropped. No page of a device may hold a byte of RAM | yes |
 | `/reserved-memory`, and the tree's reservation block | ranges never handed out | if present |
 | `restricted-dma-pool` in `/reserved-memory`, named by a device's `memory-region` | where that device's queues and buffers go. Without it, ordinary RAM is used | Odo by default |
 | `/psci`, `method` | `hvc` or `smc` | yes, 1.0 or later |
