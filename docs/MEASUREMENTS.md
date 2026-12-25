@@ -3,8 +3,8 @@
 
 Instruction counts are not times. They come from QEMU 8.2.2 with `-cpu cortex-a76` and
 `-icount shift=0`, and `scripts/test_firmware.py` prints them. Compilers: Lean 4.37.1's own
-clang for a core, Rust 1.94.1 for the rest, both optimizing. All counts and sizes were taken again
-for version 0.6.1, which brought this Lean. The version in a heading is the one that brought the core.
+clang for a core, Rust 1.94.1 for the rest, both optimizing. All counts and sizes of the
+older cores were taken again for version 0.6.1, which brought this Lean. The version in a heading is the one that brought the core.
 
 ## The device tree reader, the pilot (version 0.2.0)
 
@@ -175,22 +175,56 @@ trace counts them. The numbers vary a little from run to run.
 
 | | Accesses of virtio registers |
 |---|---|
-| A start with three disks, a console and entropy, and an end with nothing to boot | 263, and 7 of `QueueNotify`. 96 of the first look at the board's 32 slots |
+| A start with three disks, a console and entropy, and an end with nothing to boot | 275, and 19 of `QueueNotify`. 96 of the first look at the board's 32 slots. 12 reads of the disks are among them |
 | 739 requests to disks, in the part of the test program about disks | 310 of `QueueNotify` and 249 of `InterruptACK` |
 
 Several requests at a time so take fewer than one of each per request. Each interrupt also takes
 two accesses of the interrupt controller.
 
-## The firmware (version 0.6.0)
+## Disks and files (version 0.7.0)
+
+Instructions for the whole of each task.
+
+| | From Lean | in Rust |
+|---|---|---|
+| Sum 1,024 bytes of partition entries with CRC-32 | 28,581 | 7,699 |
+| Read a GPT header and 8 entries, without the sums | 4,656 | 3,647 |
+| Read the first sector of a FAT16 volume | 433 | 187 |
+| Follow a chain of 1,000 clusters | 71,401 | 61,726 |
+| Read every entry of a directory with 5 files | 6,957 | 6,385 |
+| Compare each with a name | 490 | 145 |
+
+CRC-32 is the one to know: the core works on a bit at a time, 28 instructions for each byte, and the
+Rust version, which looks bytes up in a table of 16 values, takes 7.5. The usual table of 128
+entries has 16 KiB, so its sum takes about 460,000 instructions, each time a disk is looked at.
+
+| | CRC-32 | Partitions | FAT | Names |
+|---|---|---|---|---|
+| Machine code of the core, linked alone | 192 bytes | 3,892 bytes | 2,088 bytes | 3,120 bytes |
+| Rounds of all loops in one call, on any input, proved | one for each byte | at most 1,049,600, for 1,024 partitions, each compared with those before it | at most 8,388,608, the most links of any chain | at most the slots of the directory plus 558 |
+| Specification, lines | 28 | 156 | 223 | 157 |
+| Running core, lines | 37 | 148 | 184 | 185 |
+| Proofs, lines | 141 in 8 theorems | 1,483 in 64 | 2,216 in 64 | 1,045 in 43 |
+
+That is about 9 lines of proof for each line of core. Both versions of each give the specifications'
+answers, for 4,000 partition tables, 4,000 FAT volumes and 6,457 directories, most of them corrupted
+from a fixed seed.
+
+**What a start costs.** Looking for a table takes four reads on a disk that has none. With four disks and
+seven FAT volumes on them, the firmware makes 19 reads before it is ready.
+
+## The firmware (version 0.7.0)
 
 | | Bytes |
 |---|---|
-| Image file | 282,704 |
-| Memory it takes, `image_size` | 1,179,648 |
+| Image file | 394,864 |
+| Memory it takes, `image_size` | 1,392,640 |
 | of that, page tables | 524,288 |
 | of that, what their core remembers | 12,288 |
 | of that, stacks and their guard page | 274,432 |
-| Outside of it, for each disk | 266,240 |
+| of that, the cache for FAT and words for partition tables | 102,656 |
+| Outside of it, while it looks for partitions | 528,384 |
+| for each disk | 266,240 |
 | for the console, and for entropy | 12,288 and 4,096 |
 
 A program runs on the firmware's stack of 256 KiB. UEFI asks for 128 KiB.
@@ -198,6 +232,8 @@ A program runs on the firmware's stack of 256 KiB. UEFI asks for 128 KiB.
 On QEMU's `virt` board with 1 GiB of RAM and no devices, 6 of the 128 page tables are used at the
 start.
 
-**The test program.** It makes 1,715 checks on QEMU's `virt` board, and more in sessions in which a
-script types. The 1,119 of them that need no device were also made, by hand, on an emulated
-Raspberry Pi 5, whose interrupt controller is a GIC-400. All pass on both.
+**The test program.** It makes 4,202 checks on QEMU's `virt` board, 2,487 of them about partitions,
+files and programs that come from files. It makes more in sessions in which a script types, and on
+disks that are damaged from fixed seeds or fail. The 1,119 of them that need no device were also made, by hand, on an emulated
+Raspberry Pi 5, whose interrupt controller is a GIC-400. All passed on both, there with version
+0.6.0.

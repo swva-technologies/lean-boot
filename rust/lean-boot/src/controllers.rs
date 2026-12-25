@@ -8,10 +8,10 @@ use lean_boot::opens;
 use lean_boot_uefi::protocols::{DRIVER_BINDING, DriverBinding};
 use lean_boot_uefi::{Address, Handle, Status};
 
-use crate::calls;
 use crate::protocols::protocol;
 use crate::services::serve;
 use crate::state::{State, with};
+use crate::{calls, filesystems};
 
 /// The most drivers, or children of a controller, that are looked at.
 const MOST: usize = 32;
@@ -184,6 +184,8 @@ pub(crate) extern "efiapi" fn connect_controller(
         }
         Err(Status::OUT_OF_RESOURCES)
     });
+    // Programs that write partition tables ask for this afterwards.
+    filesystems::look_again();
     known
         .done()
         .and_then(|()| connect(controller, first.list(), path, recursive != 0))

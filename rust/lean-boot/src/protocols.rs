@@ -176,7 +176,7 @@ fn forget_uses(s: &mut State, handle: Handle, id: Protocol) {
 
 /// Takes protocols from a handle, all or none. No protocol goes until it is sure that every
 /// one can, because a handle without protocols is closed for good.
-fn uninstall(handle: Handle, pairs: &[(Protocol, Address)]) -> Result<(), Status> {
+pub(crate) fn uninstall(handle: Handle, pairs: &[(Protocol, Address)]) -> Result<(), Status> {
     let all = |s: &mut State| {
         for (i, &(id, interface)) in pairs.iter().enumerate() {
             check(s, handle, id, interface)?;

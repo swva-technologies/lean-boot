@@ -6,6 +6,7 @@ only the tests whose names hold one of them."""
 import array
 import json
 import pathlib
+import random
 import re
 import socket
 import struct
@@ -15,6 +16,7 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import disk_images
 from rust_tools import build, firmware, program
 
 QEMU = ["qemu-system-aarch64", "-cpu", "cortex-a76", "-nographic", "-nodefaults"]
@@ -101,6 +103,80 @@ def pattern(size):
     return array.array("Q", ((i * 0x9e3779b97f4a7c15 & (1 << 64) - 1) ^ i for i in range(size // 8)))
 
 
+def volumes(file):
+    """Disks with partitions and file systems, as pairs of what they hold and the bytes of a block.
+    Every volume has the same files, and the program among them. The program knows what they hold."""
+    files = {
+        "EFI/BOOT/BOOTAA64.EFI": file,
+        "Fragmented data.bin": bytes((i * 31 ^ i >> 8) & 255 for i in range(200_003)),
+        "\u00dcn\u00efcode \u2713 name.txt": b"hello", "EMPTY.TXT": b"",
+        "A folder/Deeper/still.txt": b"deep",
+        **{f"many/File {i} with a rather long name.txt": b"%d" % i for i in range(150)}}
+    fat12, fat16, fat32, large, last = (disk_images.volume(bits, count, files, *more) for bits, count, *more in [
+        (12, 3000, 512, 2), (16, 5000, 512, 4), (32, 66_000), (16, 4200, 4096), (12, 1000, 4096)])
+    # The space between the partitions keeps what ends one from being the start of the next.
+    return [(disk_images.gpt([fat12, fat16, None, pattern(1024).tobytes(), fat32]), 512),
+            (disk_images.mbr([fat16, None, None, fat12]), 512), (large, 4096),
+            (disk_images.gpt([last], block=4096, damage=["header"]), 4096)]
+
+
+# The first read after a write fails, and later the first one of block 0x4e71, where the fourth
+# partition of the disk with an MBR begins.
+FAILS_ONCE = """[set-state]
+event = "write_aio"
+state = "1"
+new_state = "2"
+[inject-error]
+event = "read_aio"
+state = "2"
+errno = "5"
+once = "on"
+[set-state]
+event = "read_aio"
+state = "2"
+new_state = "3"
+[inject-error]
+event = "read_aio"
+state = "3"
+sector = "20081"
+errno = "5"
+once = "on"
+"""
+
+
+def damaged(seed):
+    """Small disks with a few bytes changed in what the firmware reads first, from this seed."""
+    numbers = random.Random(seed)
+    files = {f"{'d' * (i % 3) or 'a'}/file number {i}.bin": bytes(range(256)) * i for i in range(60)}
+    volumes = [disk_images.volume(bits, count, files, seed=seed)
+               for bits, count in [(12, 4000), (16, 5000), (32, 66_000)]]
+    disks = [disk_images.gpt(volumes[:2]), disk_images.mbr(volumes[1:]), volumes[1], volumes[2]]
+    for i, disk in enumerate(disks):
+        disks[i] = disk = bytearray(disk)
+        # The header, the entries or the MBR of a disk, or the first block of its first volume.
+        starts = [(0, 512), (34 * 512 if i == 0 else 8 * 512 if i == 1 else 0, 90)]
+        if i == 0:
+            starts += [(512, 92), (1024, 256), (len(disk) - 512, 92)]
+        for _ in range(numbers.randint(1, 4)):
+            start, size = numbers.choice(starts)
+            disk[start + numbers.randrange(size)] = numbers.choice([0, 1, 255, numbers.randrange(256)])
+    return [(bytes(disk), 512) for disk in disks]
+
+
+def attach_volumes(here, disks):
+    """Makes disks of these bytes, which may fail by QEMU's rules, and gives QEMU's options for them."""
+    more = []
+    # The last device is the first of the tree.
+    for i, (contents, block, *rules) in enumerate(disks):
+        (here / f"volume{i}").write_bytes(contents)
+        if rules:
+            (here / f"rules{i}").write_text(*rules)
+        file = f"blkdebug:{here}/rules{i}:{here}/volume{i}" if rules else f"{here}/volume{i}"
+        more += ["-drive", f"if=none,id=v{i},format=raw,file={file}", "-device",
+                 f"virtio-blk-device,drive=v{i},logical_block_size={block},physical_block_size={block}"]
+    return more
+
+
 def attach(here):
     """Makes the disks, and gives QEMU's options for them, a console and entropy."""
     more = ["-chardev", f"file,id=c,path={here / 'console'}"]
@@ -129,10 +205,11 @@ def attached(here):
 
 
 def boot(image, base=None, at=QEMU_TREE, own=None, asked=0, guest=None, devices=False, more=(),
-         meet=None):
+         meet=None, disks=()):
     """Boots an image and returns what it printed. With a base, a stub jumps to it there, with
     the address of the tree in `x0` and what to ask for in `x1`. A guest is the file of a UEFI
     program and the part of it to begin with. With devices, what came out of them is added.
+    The disks are pairs of what they hold and the bytes of a block.
     `meet` talks to the running machine."""
     with tempfile.TemporaryDirectory() as directory:
         here = pathlib.Path(directory)
@@ -155,6 +232,7 @@ def boot(image, base=None, at=QEMU_TREE, own=None, asked=0, guest=None, devices=
             more += ["-device", f"loader,file={here / 'tree'},addr={at:#x},force-raw=on"]
         if devices:
             more += attach(here)
+        more += attach_volumes(here, disks)
         if meet:
             return meet(here, more)
         try:
@@ -309,12 +387,23 @@ def programs(planted, file):
         own = {"at": OWN_TREE,
                "own": tree((HIDDEN, 4096), devices=3, pool=POOL, trigger=trigger)}
         yield (f"a session by {kind}", start(20, meet=session, **own),
-               ["14 of 14 addresses are in the pool", "the session: ", " checks, 0 failed", "is over"])
+               ["17 of 17 addresses are in the pool", "the session: ", " checks, 0 failed", "is over"])
     yield ("a machine without a console", start(22),
            ["text for \u2713 anybody", "\na plain console: 3 checks, 0 failed"])
     slow = ["-blockdev", "null-co,node-name=n,size=1048576,latency-ns=13000000000",
             "-device", "virtio-blk-device,drive=n"]
     yield "a disk that does not answer", start(21, more=slow), ["\na slow disk: 5 checks, 0 failed"]
+    yield ("files on four disks", lambda: start(23, disks=volumes(file))(), [
+        "has a GUID partition table\n", "has an MBR\n",
+        "has a second GUID partition table, and the first is damaged",
+        "  partition 1 at 0x22 +", "  partition 5 at ", "  FAT12 at 0x22, 3000 clusters",
+        "FAT16 at 0x8, 5000 clusters", "FAT16 at 0x0, 4200 clusters", ", 66000 clusters",
+        "FAT12 at 0x6, 1000 clusters", "\nfiles: 2487 checks, 0 failed", "  partition at 0x4e71 is gone"])
+    yield ("a disk that fails once", lambda: start(25, disks=[(*volumes(file)[1], FAILS_ONCE)])(),
+           ["\na failing disk: ", " checks, 0 failed"])
+    for seed in range(4):
+        yield (f"damaged disks, seed {seed}", lambda seed=seed: start(24, disks=damaged(seed))(),
+               ["\ndamaged disks: ", " checks, 0 failed", " files and directories"])
     for part, name, said in [
             (10, "a program that writes to its code", "write to memory that is read-only"),
             (11, "a program that writes to its constants", "write to memory that is read-only"),
@@ -428,6 +517,12 @@ def cases(image, planted):
                                          "written in Rust: 9360 answers agree",
                                          "compiled from Lean: 12600 answers agree",
                                          "written in Rust: 12600 answers agree",
+                                         "partition tables, compiled from Lean: 4000 answers agree",
+                                         "partition tables, written in Rust: 4000 answers agree",
+                                         "FAT volumes, compiled from Lean: 4000 answers agree",
+                                         "FAT volumes, written in Rust: 4000 answers agree",
+                                         "directories, compiled from Lean: 6457 answers agree",
+                                         "directories, written in Rust: 6457 answers agree",
                                          "instructions compiled from Lean", "exit 0"])
 
 

@@ -45,6 +45,15 @@ them by saying so. Numbers are never reused.
 | D36 | A device that does nothing for 10 seconds while it has work is reset, and the call fails. For the console it is 1 second, and the text is lost | Default |
 | D37 | The console is the first virtio console. Without one, text goes to the PL011 and no key ever comes. Keys that are not ASCII are dropped | Default |
 | D38 | Lean is version 4.37.1, for this project and for Odo, Cada, Lean-gz and seLe4n. It was 4.28.0 up to version 0.6.0 | Maintainer |
+| D39 | CRC-32 is a small proved core here, until Lean-gz is on Lean 4.37.1 and can be pinned | Default |
+| D40 | The first GPT is used, else a classic MBR, else the second GPT. A table that is refused ends the search | Default |
+| D41 | The firmware itself looks at every disk at the start, and gives each partition a handle. A disk without a table is tried as one FAT volume | Default |
+| D42 | At most 64 partitions, 16 file systems, 64 open files, and 255 characters from the root to a file. The cache holds 64 KiB of allocation tables and one block | Default |
+| D43 | A FAT volume whose sectors are not as large as the disk's blocks is refused, and so is one whose sizes contradict each other | Default |
+| D44 | A directory is copied into memory when it is opened, at most 2 MiB of it | Default |
+| D45 | Where UEFI leaves something open about files, the firmware does what EDK II does with a disk that cannot be written | Default |
+| D46 | Names are compared under the second collation protocol only, for English with the letters of Latin-1 | Default |
+| D47 | A disk that a program has written to is looked at again, so new partitions and file systems show without a restart | Maintainer |
 
 ## D2 — How a core is linked
 
@@ -228,6 +237,62 @@ by itself. The audit of axioms now reads every statement and proof itself. Lean'
 a list that was stored when each file was compiled, and the audit should not have to trust that.
 A project that is still on an older Lean cannot import these theorems, so Cada and Lean-gz can be
 pinned only at a commit that is on this version.
+
+## D39 — The checksum
+
+A GPT needs CRC-32. Lean-gz proves one, but it is still on Lean 4.28.0, and this project cannot
+import its theorems before it moves. The core here has 37 lines and works on one bit at a time. It
+goes when Lean-gz can be pinned, and nothing outside its Rust face will notice.
+
+## D40 and D41 — Which table
+
+UEFI lets the second GPT be used when the first is not valid. A disk that once had a GPT and now
+has a classic MBR can still have the old second table at its end, so the MBR goes before it. A table
+that is well formed but holds a partition outside the disk, or two that overlap, is refused whole (D9),
+and no other table of that disk is tried: the two would then disagree, and nobody could say which one
+is meant.
+
+Partitions and file systems are found before the first program starts, not by a driver that
+`ConnectController` would run. What a program writes to a file system is seen at once, because each write makes
+the firmware forget what it kept of that disk.
+
+## D47 — Disks that change
+
+A program writes a partition table in several calls, and between them the table is wrong. So a write
+only marks its disk. A marked disk is looked at again when the program calls `FlushBlocks` on it or on
+one of its partitions, when any program calls `ConnectController`, and when a program that was
+started ends. Above `TPL_CALLBACK` it waits, because drivers may have to be called.
+
+A partition that the new table has too, with the same number, place, size and signature, keeps its
+handle. One that is gone loses its protocols, and so does a file system whose layout is another one.
+Whoever uses them is asked to let go first, as `UninstallMultipleProtocolInterfaces` does. If somebody
+does not, they stay as they are and the disk stays marked. Files that are open on a file system that
+is gone can only be closed: everything else returns `EFI_MEDIA_CHANGED`. If the disk fails while it is
+looked at, nothing goes and it stays marked.
+
+EDK II does this work in drivers, and a program disconnects and connects the disk to have it done.
+Here that also works, since the program ends with `ConnectController`.
+
+## D42 to D44 — Files
+
+A read goes to the device in as few requests as the chain allows: neighboring clusters are one read,
+right into the program's buffer, in pieces of 64 KiB with four on their way (D34). Only the
+allocation table and the ends of a read that fill no block go through the cache.
+
+A volume with 512-byte sectors on a disk with 4,096-byte blocks is not what any tool makes for that
+disk. Taking it would mean a second kind of number for every place on a disk. FAT also allows some
+shapes that its own rules contradict, such as an allocation table too small for the clusters. Those are
+refused when the volume is opened, so that no later step has to ask.
+
+A copy of a directory keeps a listing whole while a program goes through it, and its names are found by
+a core that looks at the copy only.
+
+## D45 and D46 — What programs expect
+
+Shim, GRUB and Linux are tested against EDK II, so its behavior is what they know: `Delete` closes the
+file and warns, a position past the end fails on the next read, `..` above the root is an error, and
+the free space of such a volume is 0. The collation protocol had an older GUID, with other codes
+for languages. UEFI no longer has it, and EBBR does not ask for it.
 
 ## Open points that need no answer now
 

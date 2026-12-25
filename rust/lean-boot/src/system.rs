@@ -129,7 +129,7 @@ fn runtime_services() -> RuntimeServices {
 fn seal(s: &mut State, at: Address, size: usize) -> Result<(), Status> {
     let place = at.saturating_add(core::mem::offset_of!(Header, crc32) as u64);
     s.reach.store(place, 0_u32)?;
-    let sum = lean_boot::crc32::of(s.reach.bytes(at, size as u64)?);
+    let sum = lean_boot_crc32::of(s.reach.bytes(at, size as u64)?);
     s.reach.store(place, sum)
 }
 

@@ -119,13 +119,15 @@ takes areas of whole pages from it, one after the other, around whatever else is
 **The smallest pool** for one of each is 69 pages, 276 KiB, and 65 pages more for each further disk.
 A device that finds no room is not used.
 
-Disks are raw, with 512-byte or 4,096-byte blocks.
+Disks are raw, with 512-byte or 4,096-byte blocks. They are read at the start, to find the
+partitions and the FAT volumes, and again after a program has written to them (D47). The sectors of a volume have to be as large as the blocks.
 
 ## 6. Smallest RAM
 
 The final number comes from step 8. It is `image_size`, the device tree's copy, the pool
-and what the boot loader takes. The first part is measured: version 0.6.0 takes 1,152 KiB and a
-device tree at most 2 MiB twice, with its copy, so startup alone fits in 6 MiB. The guest
+and what the boot loader takes. The first part is measured: version 0.7.0 takes 1,348 KiB,
+another 516 KiB while it looks for partitions, and a device tree at most 2 MiB twice, with its copy,
+so startup alone fits in 6 MiB. The guest
 also needs what its operating system needs, which is much more.
 
 ## 7. What the firmware promises Odo

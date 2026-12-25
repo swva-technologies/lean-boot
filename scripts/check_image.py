@@ -11,12 +11,16 @@ from rust_tools import firmware, llvm, run
 ALLOCATES = ("__rust_alloc", "__rust_dealloc", "__rust_realloc", "__rg_", "__rdl_",
              "5alloc", "malloc", "lean_alloc")
 
+# The bytes of all page tables.
+PAGE_TABLES = 128 * 4096
+
 
 def problems(elf, image):
     names = run([llvm("llvm-nm"), "--format=just-symbols", elf]).split()
     for core in ["lean_boot_tree_read", "lean_boot_memory_take", "lean_boot_handles_install",
                  "lean_boot_loader_next", "lean_boot_mapping_permit", "lean_boot_queue_receive",
-                 "lean_boot_disk_refusal"]:
+                 "lean_boot_disk_refusal", "lean_boot_crc32", "lean_boot_gpt_entries",
+                 "lean_boot_fat_follow", "lean_boot_names_next"]:
         if not any(core in name for name in names):
             yield f"the firmware has no {core}: its symbols are missing, or a core is"
     for name in names:
@@ -28,6 +32,9 @@ def problems(elf, image):
         yield "the image header is not the one the platform contract states"
     if size % 4096 or size < len(data):
         yield f"the header states a size of {size}, and the file has {len(data)} bytes"
+    # They are all zero at first, and so is what lies beside them.
+    if size - len(data) < PAGE_TABLES:
+        yield "the file holds the page tables, so something beside them is not zero"
     if not found_at_zero(elf):
         yield "the header is not at the start of the image"
 

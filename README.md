@@ -13,8 +13,8 @@ Raspberry Pi 5, seLe4n or Odo.
 
 | Attribute | Value |
 |-----------|-------|
-| Version | `0.6.1` |
-| Status | step 5 of 9 is done: the firmware starts, sets up memory, has UEFI's boot services, and gives programs disks, a console and random numbers from virtio devices. The project's own test program is loaded from memory and uses them. **It cannot boot from a disk yet.** The promises of the device tree reader, the page tables, the memory services, the handle table, the program loader and the virtio queue are proved, and so are those about what devices state; those of the other cores are open |
+| Version | `0.7.0` |
+| Status | step 6 of 9 is done: the firmware starts, sets up memory, has UEFI's boot services, and gives programs disks, partitions, files, a console and random numbers from virtio devices. It loads programs from FAT12, FAT16 and FAT32, if a program asks for it. **It does not look for a boot loader by itself yet;** that is step 7. The promises of every core so far are proved: the device tree reader, the page tables, the memory services, the handle table, the program loader, the virtio queue, what devices state, partition tables, and FAT. Those about variables and the boot order are open |
 | Target | AArch64 at EL1, GICv2, virtio-mmio, described by a device tree |
 | Specifications | UEFI 2.11, reduced to EBBR 2.4.0; the differences are listed |
 | License | MIT |

@@ -2,9 +2,8 @@
 # Threat model
 
 Startup, the device tree reader, the page tables, the memory map, the handle table, the program
-loader, events, the boot services table and the virtio devices are built. The promises of the
-reader, the page tables, the map, the handles, the loader and the queue, and those about what
-devices state, are proved. The rest is not built yet: there, "proved" means that a statement in
+loader, events, the boot services table, the virtio devices, partitions, FAT and files are built.
+Their promises are proved. Variables and the boot order are not built yet: there, "proved" means that a statement in
 [`Promises.lean`](../lean/LeanBoot/Promises.lean) will cover it once its step is done.
 
 ## What is protected
@@ -22,7 +21,7 @@ become one.
 
 | Attacker | Controls | What it wants | Answer |
 |---|---|---|---|
-| Whoever wrote the disk | Every byte of it: partition tables, FAT, file names, programs | Code in the guest, or a guest that never finishes booting | Proved cores for partitions, FAT and the program loader. The program itself is trusted once started, because nothing here checks signatures |
+| Whoever wrote the disk | Every byte of it: partition tables, FAT, file names, programs | Code in the guest, or a guest that never finishes booting | Proved cores for partitions, FAT, names and the program loader. The program itself is trusted once started, because nothing here checks signatures |
 | A compromised device backend | Every byte of the shared pool, at any time; the order, number and content of completions; the configuration registers; when interrupts come | Memory outside the pool, or confusion between requests | All queues and buffers lie in the pool. Each field is read once, copied out, then checked by the queue core, or by the core for what devices state. A completion counts only for a request that is pending, and data only if the device says that it wrote all of it |
 | A backend that does nothing | Its own silence | To hang the guest | A time limit on every request, after which the device is reset and reported as failed |
 | Whoever wrote the device tree | All of it | Memory outside the tree, or RAM and registers that overlap | Proved reader and memory map. Odo writes the tree and is trusted to describe the machine truthfully; the proofs make a malformed tree harmless to parse, not a lying one true |
@@ -79,7 +78,7 @@ handled correctly. A program's own use of a device is its own concern.
   its queues. The tests ask QEMU for the addresses that its devices were given.
 - **All Rust and assembly in the firmware.** It calls the cores in the right order with
   the right buffers, carries out exactly what they answer, and turns on the page tables and
-  exceptions. Tests and review cover it, not proofs. In six places it also decides something on
+  exceptions. Tests and review cover it, not proofs. In eight places it also decides something on
   data from outside:
   - `plan.rs` takes the first console, interrupt controller and timer that the proved reader
     found, and refuses a timer whose interrupt is not one of a processor's own. Whether their
@@ -91,6 +90,13 @@ handled correctly. A program's own use of a device is its own concern.
   - `virtio.rs` and the drivers below it follow the order in which a device is started, compare
     registers that they read back, and give up when time is over.
   - `text.rs` turns a program's text into what a terminal understands.
+  - `partitions.rs`, `volumes.rs` and `files.rs` read the blocks that the cores for partitions, FAT
+    and names ask for, and hand them over. They keep blocks in a cache, take the path of a file
+    apart, go from one directory to the next, and choose the order in which the tables of a disk are
+    tried. Which blocks belong to a partition or a file is only ever an answer of a core.
+  - `filesystems.rs` compares what the cores say of a disk that was written to with what they said
+    before, to tell which partitions and file systems are still the same (D47).
+  - `order.rs` compares names for programs. The firmware itself finds files by the proved core.
 
 **What the page mapping core leaves to Rust.** The core decides what is mapped and with which
 rights, and writes the tables. Its proof covers the entries as the processor reads them, by a walk
@@ -107,11 +113,11 @@ that `Promises.lean` spells out. Outside the proof are:
   for the use that decision D8 names, and `services.rs` asks for that use only for memory that a
   program allocates as code.
 
-`unsafe` is in fifteen files of the firmware. `scripts/check_unsafe.py` lists them, each with its
+`unsafe` is in nineteen files of the firmware. `scripts/check_unsafe.py` lists them, each with its
 number of uses, and fails if either changes. They hold startup, turning on and
 changing the page tables, device registers, memory that devices share, the processor's own
 registers, calls into programs, pointers from programs, the one shared state, and the faces of the
-seven cores. QEMU does not model
+eleven cores. QEMU does not model
 caches, so the cache maintenance at startup and after loading a program is held by review alone.
 
 The hand-back to Odo in step 8 lists each Rust module that handles raw pointers.

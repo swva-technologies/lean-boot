@@ -14,7 +14,7 @@ use lean_boot_uefi::devices::{
 };
 use lean_boot_uefi::{Address, EVENT_NOTIFY_SIGNAL, Event, Status, tpl};
 
-use crate::devices::{name, publish};
+use crate::devices::{Path, name, publish};
 use crate::protocols::{install, protocol};
 use crate::registers::Console;
 use crate::services::serve;
@@ -224,7 +224,7 @@ pub(crate) fn make(s: &mut State) -> Result<(), Status> {
     };
     let base = s.devices.console.as_ref().map(|console| console.interface);
     let handle = match base {
-        Some(base) => name(s, output, TEXT_OUTPUT, base)?,
+        Some(base) => name(s, output, TEXT_OUTPUT, &Path::new(base))?,
         None => install(s, None, protocol(TEXT_OUTPUT), output)?,
     };
     for (guid, interface) in [(TEXT_INPUT, input), (TEXT_INPUT_EX, input_ex)] {

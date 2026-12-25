@@ -269,7 +269,7 @@ pub(crate) extern "efiapi" fn calculate_crc32(data: Address, size: u64, place: A
         if size == 0 {
             return Err(Status::INVALID_PARAMETER);
         }
-        let sum = lean_boot::crc32::of(s.reach.bytes(data, size)?);
+        let sum = lean_boot_crc32::of(s.reach.bytes(data, size)?);
         s.reach.store(place, sum)
     })
 }

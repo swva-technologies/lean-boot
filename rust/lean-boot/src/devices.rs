@@ -12,15 +12,16 @@ use lean_boot_uefi::devices::{BLOCK_IO, RANDOM};
 use lean_boot_uefi::protocols::DEVICE_PATH;
 use lean_boot_uefi::{Address, Guid, Handle, Status};
 
-use crate::protocols::{install, protocol};
+use crate::block::{self, Shown};
+use crate::protocols::{install, protocol, take};
 use crate::registers::{self, Console, Registers};
 use crate::shared::{Around, Shared};
 use crate::state::State;
 use crate::terminal::Terminal;
-use crate::{block, processor, random, terminal};
+use crate::{filesystems, processor, random, terminal};
 
 /// The most disks.
-const DISKS: usize = 4;
+pub(crate) const DISKS: usize = 4;
 /// The most areas, those of devices that did not start among them.
 const AREAS: usize = registers::MOST;
 const _: () = assert!(AREAS >= DISKS + 2);
@@ -34,6 +35,10 @@ pub(crate) struct Device<D> {
     /// The address of its protocol, by which a program names it. For the console, whose protocols
     /// are there without a device too, that of its registers.
     pub(crate) interface: Address,
+    /// Its handle. The console's is not kept.
+    pub(crate) handle: Handle,
+    /// The address of its registers.
+    pub(crate) base: u64,
 }
 
 /// All of them.
@@ -115,16 +120,25 @@ impl Devices {
 /// A device's path: a node of the kind that vendors define, with its address, as EDK II has it.
 #[repr(C, packed)]
 #[derive(Clone, Copy)]
-struct Path {
+pub(crate) struct Path<E> {
     header: [u8; 4],
     name: Guid,
     base: u64,
-    end: [u8; 4],
+    /// The end, or what comes before it.
+    rest: E,
 }
-const _: () = assert!(size_of::<Path>() == 32);
+const _: () = assert!(size_of::<Path<[u8; 4]>>() == 32);
 
-impl Path {
-    const fn new(base: u64) -> Self {
+impl Path<[u8; 4]> {
+    /// That of a device alone.
+    pub(crate) const fn new(base: u64) -> Self {
+        Self::with(base, lean_boot::paths::END_WHOLE)
+    }
+}
+
+impl<E: Copy> Path<E> {
+    /// That of something on a device.
+    pub(crate) const fn with(base: u64, rest: E) -> Self {
         Self {
             // A hardware path of a vendor, and its length.
             header: [1, 4, 28, 0],
@@ -135,7 +149,7 @@ impl Path {
                 [0xb2, 0x9a, 0x23, 0xfe, 0x0e, 0x23, 0xd1, 0xe2],
             ),
             base,
-            end: lean_boot::paths::END_WHOLE,
+            rest,
         }
     }
 }
@@ -194,7 +208,9 @@ pub(crate) fn start(s: &mut State, around: &Around<'_>) -> Result<(), Status> {
             Err(Refused::Device(why)) => writeln!(Console, "device at {at:#x} not used: {why}"),
         };
     }
-    terminal::make(s)
+    terminal::make(s)?;
+    filesystems::start(s);
+    Ok(())
 }
 
 /// Starts one device, if it is one of those the firmware has a driver for.
@@ -234,13 +250,15 @@ fn begin(
             let driver = disk::Disk::start(shared)?;
             let (blocks, size) = (driver.blocks(), driver.block_size());
             let _ = writeln!(Console, "disk at {at:#x}, {blocks} blocks of {size} bytes");
-            let interface = block::make(s, &driver)?;
-            name(s, interface, BLOCK_IO, at)?;
+            let interface = block::make(s, &Shown::of(&driver), false, blocks)?;
+            let handle = name(s, interface, BLOCK_IO, &Path::new(at))?;
             if let Some(disk) = free.and_then(|i| s.devices.disks.get_mut(i)) {
                 *disk = Some(Device {
                     driver,
                     interrupt,
                     interface,
+                    handle,
+                    base: at,
                 });
             }
         }
@@ -251,33 +269,45 @@ fn begin(
                 driver,
                 interrupt,
                 interface: at,
+                handle: 0,
+                base: at,
             });
         }
         Kind::Entropy => {
             let driver = entropy::Entropy::start(shared)?;
             let _ = writeln!(Console, "entropy at {at:#x}");
             let interface = random::make(s)?;
-            name(s, interface, RANDOM, at)?;
+            let handle = name(s, interface, RANDOM, &Path::new(at))?;
             s.devices.entropy = Some(Device {
                 driver,
                 interrupt,
                 interface,
+                handle,
+                base: at,
             });
         }
     }
     Ok(())
 }
 
-/// Makes a handle with a protocol and the device path of a device.
-pub(crate) fn name(
+/// Makes a handle with a protocol and a device path.
+pub(crate) fn name<P: Copy>(
     s: &mut State,
     interface: Address,
     guid: Guid,
-    base: u64,
+    path: &P,
 ) -> Result<Handle, Status> {
-    let handle = install(s, None, protocol(guid), interface)?;
-    let path = publish(s, Path::new(base))?;
-    install(s, Some(handle), protocol(DEVICE_PATH), path)
+    let path = publish(s, *path)?;
+    let named = install(s, None, protocol(guid), interface).and_then(|handle| {
+        let both = install(s, Some(handle), protocol(DEVICE_PATH), path);
+        both.inspect_err(|_| {
+            let _ = take(s, handle, protocol(guid), interface);
+        })
+    });
+    if named.is_err() {
+        let _ = s.memory.free_pool(path);
+    }
+    named
 }
 
 /// Puts something into memory of its own, where programs find it.

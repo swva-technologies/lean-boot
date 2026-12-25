@@ -86,4 +86,47 @@ theorem devices_core : Core.Devices.caller.Promise := Core.Devices.caller_kept
 /-- What the firmware believes of a device, as the linked calls decide it. -/
 theorem devices_safe : Devices.Promise Core.Devices.rules := Core.Devices.rules_kept
 
+/-- The linked call that goes on with a checksum, whatever it was. -/
+theorem crc32_core : Core.Crc32.updater.Promise := Core.Crc32.updater_kept
+
+/-- The linked call that gives the size of a GPT header. -/
+theorem gpt_size_core : Core.Partition.sizer.Promise := Core.Partition.sizer_kept
+
+/-- The linked call that reads a GPT header. -/
+theorem gpt_header_core : Core.Partition.headers.Promise := Core.Partition.headers_kept
+
+/-- The linked call that reads the entries of a GPT, after the one for its header. -/
+theorem gpt_entries_core : Core.Partition.lister.Promise := Core.Partition.lister_kept
+
+/-- The linked call that reads a classic MBR. -/
+theorem mbr_core : Core.Partition.classics.Promise := Core.Partition.classics_kept
+
+/-- What the firmware makes of a disk, whatever it holds. What the words for the answers held
+does not matter, by `Core.Partition.reading_same`. -/
+theorem partitions_safe : Partition.Promise (Core.Partition.reading Core.Partition.Room.firmware) :=
+  Core.Partition.reading_kept _
+
+/-- The linked call that reads the first sector of a FAT volume. -/
+theorem fat_open_core : Core.Fat.opener.Promise := Core.Fat.opener_kept
+
+/-- The linked calls that say what to read of a file or a directory, one after the other. -/
+theorem fat_follow_core : Core.Fat.follower.Promise := Core.Fat.follower_kept
+
+/-- Reading a part of a file, whatever the volume holds. `Core.Fat.reading_kept` says it whatever
+the words held and whichever files were read before, and `Core.Fat.resuming_did` of a read that
+goes on from a place that an earlier one reached. -/
+theorem files_safe : Fat.FilePromise (Core.Fat.reading Core.Fat.Room.firmware) :=
+  Core.Fat.reading_kept _
+
+/-- Reading a directory in the same way. -/
+theorem directories_safe : Fat.DirectoryPromise (Core.Fat.directory Core.Fat.Room.firmware)
+    (Core.Fat.root Core.Fat.Room.firmware) :=
+  Core.Fat.directory_kept _
+
+/-- The linked call that finds the next entry of a directory. -/
+theorem names_next_core : Core.Names.finder.Promise := Core.Names.finder_kept
+
+/-- The linked call that compares a name with that entry's two. -/
+theorem names_same_core : Core.Names.comparer.Promise := Core.Names.comparer_kept
+
 end LeanBootAudit
