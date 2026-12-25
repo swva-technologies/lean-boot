@@ -767,6 +767,9 @@ impl Numbers {
     }
 }
 
+/// How much of a file is read at a time.
+const PART: u64 = 5001;
+
 /// Opens and reads everything below a directory, some levels deep. What a damaged disk holds may
 /// be anything, so all that counts is that each call ends, with a status that fits, and that
 /// no more is written than there is room for. Gives how many files and directories there were.
@@ -806,12 +809,13 @@ fn walk(directory: Opened, data: Address, depth: u32) -> u64 {
         if is_directory && depth > 0 {
             seen += walk(file, data, depth - 1);
         } else if !is_directory {
-            for from in [0, 65_000, u64::from(u32::MAX) - 9] {
+            // Less than most files have, and no multiple of a block.
+            for from in [0, 4000, 65_000, u64::from(u32::MAX) - 9] {
                 same!(file.go(from), DONE);
-                write(data + 65_536, 0x5a_u8);
-                let (status, size) = file.read(65_536, data);
-                same!((fits.contains(&status), size <= 65_536), (true, true));
-                same!(read::<u8>(data + 65_536), 0x5a);
+                write(data + PART, 0x5a_u8);
+                let (status, size) = file.read(PART, data);
+                same!((fits.contains(&status), size <= PART), (true, true));
+                same!(read::<u8>(data + PART), 0x5a);
             }
         }
         file.close();
@@ -822,7 +826,7 @@ fn walk(directory: Opened, data: Address, depth: u32) -> u64 {
 /// Reads all file systems of disks that the host has damaged, and damages them further.
 pub(crate) fn damaged() -> Status {
     let before = free();
-    let (_, data) = pool(2, 65_537);
+    let (_, data) = pool(2, PART + 1);
     let (_, kept) = pool(2, 4096);
     let (_, new) = pool(2, 4096);
     let (found, count) = handles(&FILE_SYSTEM);

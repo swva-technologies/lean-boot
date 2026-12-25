@@ -35,6 +35,7 @@ FACE_CALLS = "rust/lean-boot-tree/build.rs"
 START = "rust/lean-boot/src/start.rs"
 IMAGES = "rust/lean-boot/src/images.rs"
 VIRTIO = "rust/lean-boot/src/virtio.rs"
+FILES = "rust/lean-boot/src/files.rs"
 HEADER = "-- SPDX-License-Identifier: MIT\n"
 DOC = "/-- Planted. -/\n"
 
@@ -190,7 +191,7 @@ CASES = [
      DRIVERS, "test result: FAILED"),
     ("a buffer outside the pool",
      replace("rust/lean-boot/src/shared.rs", "if device.link == 0 {", "if device.link < 9 {"),
-     firmware("by edges"), "0 of 14 addresses are in the pool"),
+     firmware("by edges"), "0 of 17 addresses are in the pool"),
     ("an interrupt that is not acknowledged",
      replace(VIRTIO, "    bus.write(ACKNOWLEDGE, 3);\n", ""), firmware("by edges"), "FAILED  a session"),
     ("devices that go on after boot services",
@@ -242,6 +243,35 @@ CASES = [
      replace("rust/lean-boot-mapping/src/lib.rs", "Some(live) => (live.replace)(entry, value),",
              "Some(_) => *entry = value,"),
      TABLES, "live_changes_are_made_with_care --- FAILED"),
+    ("a partition table with one partition over another",
+     replace("lean/LeanBoot/Core/Partition.lean", "stop ≤ first ∨ first + length ≤ start", "stop ≤ first ∨ first ≤ start"),
+     LEAN, "Refinement/Partition"),
+    ("a cluster that is not in the volume",
+     replace("lean/LeanBoot/Core/Fat.lean", "word m 9 + 2 ≤ cluster", "word m 9 + 3 ≤ cluster"), LEAN, "Refinement/Fat"),
+    ("a long name that belongs to another entry",
+     replace("lean/LeanBoot/Core/Names.lean", "t.at (s + 13) = sum", "t.at (s + 13) ≤ sum"), LEAN, "Refinement/Names"),
+    ("another answer about partitions",
+     replace("rust/lean-boot-test/PartitionVectors.lean", ".error .refused => [2]", ".error .refused => [1]"),
+     REPLAY, "partition tables, compiled from Lean: after"),
+    ("another answer about a FAT volume",
+     replace("rust/lean-boot-test/FatVectors.lean", "[2, at_.cluster, at_.index]", "[2, at_.cluster, at_.index + 1]"),
+     REPLAY, "FAT volumes, compiled from Lean: after"),
+    ("another answer about a directory",
+     replace("rust/lean-boot-test/NameVectors.lean", "let mut out := [which,", "let mut out := [which + 1,"),
+     REPLAY, "directories, compiled from Lean: after"),
+    ("a partition that starts where its disk does",
+     replace("rust/lean-boot/src/block.rs", "part.first.saturating_add(first)", "first"), firmware("files on"), "files.rs:"),
+    ("blocks that are remembered after a write",
+     replace("rust/lean-boot/src/block.rs", "            volumes.forget(part.disk);\n", "            let _ = &volumes;\n"),
+     firmware("files on"), "files.rs:"),
+    ("a file that is read past the room for it",
+     replace(FILES, "let count = left.min(room);", "let count = left.min(room.saturating_add(1));"),
+     firmware("damaged disks, seed 0"), "files.rs:"),
+    ("a directory whose memory is never given back",
+     replace(FILES, "    if let Sort::Directory { copy, .. } = open.sort {\n        let _ = s.memory.free_pool(copy.at);\n    }\n", ""),
+     firmware("damaged disks, seed 0"), "files.rs:"),
+    ("a damaged table that is used",
+     replace("lean/LeanBoot/Core/Partition.lean", "checksum ≠ word m 5", "checksum = word m 5 + 1"), LEAN, "Refinement/Partition"),
     ("another answer about page tables",
      replace("rust/lean-boot-test/MappingVectors.lean", ".inRam => 5", ".inRam => 4"),
      REPLAY, "page tables, compiled from Lean: after"),
