@@ -398,7 +398,7 @@ def programs(planted, file):
         "has a second GUID partition table, and the first is damaged",
         "  partition 1 at 0x22 +", "  partition 5 at ", "  FAT12 at 0x22, 3000 clusters",
         "FAT16 at 0x8, 5000 clusters", "FAT16 at 0x0, 4200 clusters", ", 66000 clusters",
-        "FAT12 at 0x6, 1000 clusters", "\nfiles: 2482 checks, 0 failed", "  partition at 0x4e71 is gone"])
+        "FAT12 at 0x6, 1000 clusters", "\nfiles: 2487 checks, 0 failed", "  partition at 0x4e71 is gone"])
     yield ("a disk that fails once", lambda: start(25, disks=[(*volumes(file)[1], FAILS_ONCE)])(),
            ["\na failing disk: ", " checks, 0 failed"])
     for seed in range(4):

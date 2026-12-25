@@ -779,6 +779,14 @@ fn tables(options: &Options) {
     same!(root.read(ROOM, data).0, changed);
     same!(root.try_open("EFI", 1).0, changed);
     same!(root.info(&FILE_INFO, ROOM, data).0, changed);
+    same!(ask!(calls, get_position(root.0, data)), changed);
+    same!(ask!(calls, set_position(root.0, 0)), changed);
+    same!(ask!(calls, write(root.0, data, data)), changed);
+    same!(
+        ask!(calls, set_info(root.0, at(&FILE_INFO), 5, data)),
+        changed
+    );
+    same!(ask!(calls, flush(root.0)), changed);
     same!(ask!(calls, close(root.0)), DONE);
     same!(ask!(block, read(gone, 0, 0, 512, data)), BAD);
     // It comes back with a new handle, and the others have kept theirs.

@@ -481,7 +481,7 @@ extern "efiapi" fn read_file(this: Address, size_place: Address, data: Address) 
 
 /// `Write`.
 extern "efiapi" fn write(this: Address, _size: Address, _data: Address) -> Status {
-    serve(|s| match s.volumes.files.get(this)?.sort {
+    serve(|s| match s.volumes.files.live(this)?.sort {
         Sort::File { .. } => Err(Status::WRITE_PROTECTED),
         Sort::Directory { .. } => Err(Status::UNSUPPORTED),
     })
@@ -489,7 +489,7 @@ extern "efiapi" fn write(this: Address, _size: Address, _data: Address) -> Statu
 
 /// `GetPosition`, which a directory has not.
 extern "efiapi" fn get_position(this: Address, place: Address) -> Status {
-    serve(|s| match s.volumes.files.get(this)?.sort {
+    serve(|s| match s.volumes.files.live(this)?.sort {
         Sort::File { position, .. } => s.reach.store(place, position),
         Sort::Directory { .. } => Err(Status::UNSUPPORTED),
     })
@@ -499,7 +499,7 @@ extern "efiapi" fn get_position(this: Address, place: Address) -> Status {
 /// firmware reads it from the disk only when it is opened.
 extern "efiapi" fn set_position(this: Address, new: u64) -> Status {
     serve(|s| {
-        match &mut s.volumes.files.get(this)?.sort {
+        match &mut s.volumes.files.live(this)?.sort {
             Sort::File { size, position, .. } => {
                 *position = if new == u64::MAX { *size } else { new };
             }
@@ -607,7 +607,7 @@ fn info_bytes(info: &FileSystemInfo) -> [u8; FileSystemInfo::BYTES] {
 /// `SetInfo`.
 extern "efiapi" fn set_info(this: Address, sort: Address, _size: u64, _data: Address) -> Status {
     serve(|s| {
-        s.volumes.files.get(this)?;
+        s.volumes.files.live(this)?;
         Err(match s.reach.load::<Guid>(sort)? {
             FILE_INFO | FILE_SYSTEM_INFO | VOLUME_LABEL => Status::WRITE_PROTECTED,
             _ => Status::UNSUPPORTED,
@@ -618,7 +618,7 @@ extern "efiapi" fn set_info(this: Address, sort: Address, _size: u64, _data: Add
 /// `Flush`.
 extern "efiapi" fn flush(this: Address) -> Status {
     serve(|s| {
-        s.volumes.files.get(this)?;
+        s.volumes.files.live(this)?;
         Err(Status::WRITE_PROTECTED)
     })
 }
