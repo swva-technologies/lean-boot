@@ -11,3 +11,4 @@ pub mod fault;
 pub mod memory;
 pub mod opens;
 pub mod plan;
+pub mod virtio;
