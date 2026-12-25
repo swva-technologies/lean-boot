@@ -171,6 +171,7 @@ pub(crate) fn test() -> Status {
     same!((count, all), (1, handles(&DATABASE).0));
     database();
     changes();
+    one_of_two();
     getting();
     setting();
     fonts();
@@ -270,6 +271,32 @@ impl<const M: usize> ConcatIn for [&[u8]; M] {
         all.iter_mut().zip(bytes).for_each(|(to, from)| *to = *from);
         all
     }
+}
+
+/// An update of one of two packages that each have a GUID.
+fn one_of_two() {
+    let of = |guid: Guid, words: &[u8; 4]| [&guid.0[..], words].concat_in::<20>();
+    let (own, other) = (of(OWN, b"data"), of(KEYS[0], b"else"));
+    let mut old = Bytes::list(FIRST);
+    let old = old.package(1, &own).package(1, &other).end();
+    let mut update = Bytes::list(SECOND);
+    let update = update.package(1, &of(KEYS[0], b"more")).end();
+    let mut wanted = Bytes::list(FIRST);
+    wanted
+        .package(1, &own)
+        .package(1, &of(KEYS[0], b"more"))
+        .end();
+    let (_, list) = new(old, 0);
+    let (_, listener) = register(1, at(&OWN), news::REMOVE);
+    heard();
+    same!(data!(update(list, update)), DONE);
+    // The one with the other GUID stays, and nobody hears that it went.
+    same!(heard().0, 0);
+    let (status, back) = export(list);
+    same!((status, back.get() == wanted.get()), (DONE, true));
+    same!(data!(remove(list)), DONE);
+    same!(heard(), (1, [1, list, news::REMOVE, 1]));
+    same!(data!(unregister(listener)), DONE);
 }
 
 /// Updates, and the functions that hear of them.

@@ -324,7 +324,7 @@ extern "efiapi" fn new(
     if done == Status::SUCCESS
         && let Some(start) = fresh.get()
     {
-        tell(handle, news::NEW, start, |_| true);
+        tell(handle, news::NEW, start, |_, _| true);
     }
     done
 }

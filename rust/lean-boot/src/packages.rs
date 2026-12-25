@@ -99,6 +99,19 @@ pub fn packages(list: &[u8]) -> impl Iterator<Item = Package> {
     })
 }
 
+/// Whether a list has a package of the same type, from a place on. A GUID is a part of the type.
+#[must_use]
+pub fn has_type(list: &[u8], from: usize, of: &Package) -> bool {
+    let mut at = from;
+    while let Some(found) = next(list, at) {
+        if (found.kind, found.guid) == (of.kind, of.guid) {
+            return true;
+        }
+        at = found.range.end;
+    }
+    false
+}
+
 /// Whether a list makes sense: its packages fill it, the last one ends it, and those that are
 /// read here can be read.
 #[must_use]

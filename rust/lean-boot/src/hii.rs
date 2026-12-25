@@ -188,12 +188,12 @@ impl Writer<'_> {
         &mut self,
         at: Address,
         size: u64,
-        wanted: impl Fn(u8) -> bool,
+        wanted: impl Fn(&Reach, &Package) -> bool,
     ) -> Result<(), Status> {
         let mut place = LIST;
         while let Some(found) = packages::next(self.reach.bytes(at, size)?, place) {
             place = found.range.end;
-            if wanted(found.kind) {
+            if wanted(self.reach, &found) {
                 let start = at.saturating_add(wide(found.range.start));
                 self.copy(start, wide(found.range.len()))?;
             }
@@ -256,7 +256,7 @@ fn next_call(
     handle: hii::List,
     version: u64,
     what: u64,
-    wanted: &impl Fn(u8) -> bool,
+    wanted: &impl Fn(&Reach, &Package) -> bool,
     (place, slot): &mut (usize, usize),
 ) -> Option<(Address, Package, Address)> {
     let list = s.packages.list(handle).ok()?;
@@ -270,7 +270,7 @@ fn next_call(
         for listener in listeners {
             *slot = slot.saturating_add(1);
             if let Some(listener) = listener
-                && wanted(found.kind)
+                && wanted(&s.reach, &found)
                 && listener.news == what
                 && (listener.kind, listener.guid) == (found.kind, found.guid)
                 && s.reach.is_code(listener.function)
@@ -285,7 +285,12 @@ fn next_call(
 
 /// Tells the functions that want to know about the packages of a list, from a place on. It must
 /// not run inside [`serve`]. It ends early if one of the functions changes the list.
-pub(crate) fn tell(handle: hii::List, what: u64, from: u64, wanted: impl Fn(u8) -> bool) {
+pub(crate) fn tell(
+    handle: hii::List,
+    what: u64,
+    from: u64,
+    wanted: impl Fn(&Reach, &Package) -> bool,
+) {
     let Ok(list) = with(|s| s.packages.list(handle)) else {
         return;
     };
@@ -306,15 +311,11 @@ fn given(reach: &Reach, at: Address) -> Result<u64, Status> {
     good.then_some(length).ok_or(Status::INVALID_PARAMETER)
 }
 
-/// The kinds of the packages of a list.
-fn kinds(reach: &Reach, at: Address, size: u64) -> Result<[bool; 256], Status> {
-    let mut kinds = [false; 256];
-    for found in packages::packages(reach.bytes(at, size)?) {
-        if let Some(kind) = kinds.get_mut(usize::from(found.kind)) {
-            *kind = true;
-        }
-    }
-    Ok(kinds)
+/// Whether a list in memory has a package of the same type, from a place on.
+fn has_type(reach: &Reach, (at, size): (Address, u64), from: u64, of: &Package) -> bool {
+    let from = usize::try_from(from).unwrap_or(usize::MAX);
+    let list = reach.bytes(at, size).unwrap_or_default();
+    packages::has_type(list, from, of)
 }
 
 /// `NewPackageList`. If the program's handle has a device path, the list gets it as a package.
@@ -336,8 +337,8 @@ extern "efiapi" fn new(_this: Address, from: Address, driver: Handle, place: Add
         let path = path.map(|at| path_bytes(&s.reach, at).map(|path| (at, wide(path.len()))));
         let path = path.transpose()?;
         let (at, size) = build(s, from, |w| {
-            w.packages(from, size, |kind| {
-                path.is_none() || kind != kind::DEVICE_PATH
+            w.packages(from, size, |_, found| {
+                path.is_none() || found.kind != kind::DEVICE_PATH
             })?;
             match path {
                 Some((at, size)) => w.package(kind::DEVICE_PATH, |w| w.copy(at, size)),
@@ -357,7 +358,7 @@ extern "efiapi" fn new(_this: Address, from: Address, driver: Handle, place: Add
         s.reach.store(place, handle)
     });
     if done == Status::SUCCESS {
-        tell(handle, news::NEW, wide(LIST), |_| true);
+        tell(handle, news::NEW, wide(LIST), |_, _| true);
     }
     done
 }
@@ -368,7 +369,7 @@ extern "efiapi" fn remove(_this: Address, handle: hii::List) -> Status {
     if known != Status::SUCCESS {
         return known;
     }
-    tell(handle, news::REMOVE, wide(LIST), |_| true);
+    tell(handle, news::REMOVE, wide(LIST), |_, _| true);
     serve(|s| {
         let list = s.packages.list(handle)?;
         for slot in &mut s.packages.lists {
@@ -380,13 +381,12 @@ extern "efiapi" fn remove(_this: Address, handle: hii::List) -> Status {
     })
 }
 
-/// `UpdatePackageList`. The packages of each kind that the new list has replace the old ones of
-/// that kind. The list keeps its GUID.
+/// `UpdatePackageList`. The packages of each type that the new list has replace the old ones of
+/// that type, where the GUID of a package is a part of its type. The list keeps its GUID.
 extern "efiapi" fn update(_this: Address, handle: hii::List, from: Address) -> Status {
     let mut version = 0;
     let mut block = (0, 0);
     let mut start = 0;
-    let mut changed = [false; 256];
     let made = serve(|s| {
         if from == 0 {
             return Err(Status::INVALID_PARAMETER);
@@ -394,13 +394,12 @@ extern "efiapi" fn update(_this: Address, handle: hii::List, from: Address) -> S
         let list = s.packages.list(handle)?;
         let size = given(&s.reach, from)?;
         version = list.version;
-        changed = kinds(&s.reach, from, size)?;
-        let kept = |kind| changed.get(usize::from(kind)) == Some(&false);
+        let kept = |reach: &Reach, old: &Package| !has_type(reach, (from, size), wide(LIST), old);
         let after = core::cell::Cell::new(0);
         block = build(s, list.at, |w| {
             w.packages(list.at, list.size, kept)?;
             after.set(w.length);
-            w.packages(from, size, |_| true)
+            w.packages(from, size, |_, _| true)
         })?;
         start = after.get();
         Ok(())
@@ -408,7 +407,8 @@ extern "efiapi" fn update(_this: Address, handle: hii::List, from: Address) -> S
     if made != Status::SUCCESS {
         return made;
     }
-    let goes = |kind| changed.get(usize::from(kind)) == Some(&true);
+    // The program's own list may be another one by now, so the copy says what goes.
+    let goes = |reach: &Reach, old: &Package| has_type(reach, block, start, old);
     tell(handle, news::REMOVE, wide(LIST), goes);
     let done = serve(|s| {
         // One of the functions may have changed the list or taken it away.
@@ -421,7 +421,7 @@ extern "efiapi" fn update(_this: Address, handle: hii::List, from: Address) -> S
         }
     });
     if done == Status::SUCCESS {
-        tell(handle, news::ADD, start, |_| true);
+        tell(handle, news::ADD, start, |_, _| true);
     }
     done
 }
@@ -525,7 +525,7 @@ extern "efiapi" fn export(
     let mut last = 0;
     while let Some(list) = with(|s| s.packages.asked(handle).find(|l| l.handle > last)) {
         last = list.handle;
-        tell(last, news::EXPORT, wide(LIST), |_| true);
+        tell(last, news::EXPORT, wide(LIST), |_, _| true);
     }
     serve(|s| {
         // The functions may have changed how much there is.
