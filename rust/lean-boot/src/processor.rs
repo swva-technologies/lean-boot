@@ -73,6 +73,35 @@ pub(crate) fn now() -> u64 {
     now
 }
 
+/// Says how many instructions were executed since whoever started the firmware started performance
+/// counter 0, and whether it began again from 0 in between.
+#[cfg(feature = "counted")]
+pub(crate) fn say_count(until: &str) {
+    use core::fmt::Write;
+
+    let (count, over): (u64, u64);
+    // SAFETY: reads registers, after everything that came before.
+    unsafe {
+        asm!(
+            "isb",
+            "mrs {}, pmevcntr0_el0",
+            "mrs {}, pmovsclr_el0",
+            out(reg) count,
+            out(reg) over,
+            options(nostack, preserves_flags),
+        );
+    }
+    let over = if over & 1 == 0 {
+        ""
+    } else {
+        ", and 2^32 more or a multiple"
+    };
+    let _ = writeln!(
+        crate::registers::Console,
+        "{count} instructions until {until}{over}"
+    );
+}
+
 /// Makes the clock interrupt from this time on, or not at all.
 pub(crate) fn wake_at(time: Option<u64>) {
     let (time, control) = time.map_or((0, 0), |time| (time, 1_u64));

@@ -56,7 +56,7 @@ ALLOWED = {
     "lean-boot/src/pages.rs": 6,
     "lean-boot/src/registers.rs": 12,
     "lean-boot/src/shared.rs": 3,
-    "lean-boot/src/processor.rs": 8,
+    "lean-boot/src/processor.rs": 9,
     # Its calls into programs, the pointers they give it, and its one shared state.
     "lean-boot/src/calls.rs": 19,
     "lean-boot/src/pointers.rs": 19,
@@ -100,7 +100,7 @@ def reported(*arguments):
 def main():
     seen = set(reported("--workspace", "--all-targets"))
     seen |= set(reported("--workspace", "--exclude", "lean-boot-guest", "--target", TARGET,
-                         "--features", "lean-boot/planted-faults"))
+                         "--features", "lean-boot/planted-faults,lean-boot/counted"))
     seen |= set(reported("-p", "lean-boot-guest", "--target", PROGRAM_TARGET))
     uses = collections.Counter(name for name, _ in seen)
     # A test program may use as much as it likes.
