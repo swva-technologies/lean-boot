@@ -125,6 +125,13 @@ impl Volume {
         self.words[9]
     }
 
+    /// Whether another volume is laid out in the same way.
+    #[must_use]
+    pub fn is_like(&self, other: &Self) -> bool {
+        // Up to the root directory's cluster. The rest changes with each read.
+        self.words.get(1..=10) == other.words.get(1..=10)
+    }
+
     /// Where the root directory is.
     #[must_use]
     pub const fn root(&self) -> Root {

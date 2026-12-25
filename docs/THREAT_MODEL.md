@@ -94,6 +94,8 @@ handled correctly. A program's own use of a device is its own concern.
     and names ask for, and hand them over. They keep blocks in a cache, take the path of a file
     apart, go from one directory to the next, and choose the order in which the tables of a disk are
     tried. Which blocks belong to a partition or a file is only ever an answer of a core.
+  - `filesystems.rs` compares what the cores say of a disk that was written to with what they said
+    before, to tell which partitions and file systems are still the same (D47).
   - `order.rs` compares names for programs. The firmware itself finds files by the proved core.
 
 **What the page mapping core leaves to Rust.** The core decides what is mapped and with which

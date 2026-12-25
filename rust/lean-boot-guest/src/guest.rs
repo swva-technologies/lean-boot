@@ -182,6 +182,7 @@ extern "efiapi" fn efi_main(handle: Handle, table: Address) -> Status {
         22 => devices::plain(),
         23 => files::test(&options),
         24 => files::damaged(),
+        25 => files::failing(),
         part @ 10..30 => faults::cause(part),
         part => child::run(part),
     }

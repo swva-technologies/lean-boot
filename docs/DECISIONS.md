@@ -47,12 +47,13 @@ them by saying so. Numbers are never reused.
 | D38 | Lean is version 4.37.1, for this project and for Odo, Cada, Lean-gz and seLe4n. It was 4.28.0 up to version 0.6.0 | Maintainer |
 | D39 | CRC-32 is a small proved core here, until Lean-gz is on Lean 4.37.1 and can be pinned | Default |
 | D40 | The first GPT is used, else a classic MBR, else the second GPT. A table that is refused ends the search | Default |
-| D41 | The firmware itself looks at every disk once, at the start, and gives each partition a handle. A disk without a table is tried as one FAT volume | Default |
+| D41 | The firmware itself looks at every disk at the start, and gives each partition a handle. A disk without a table is tried as one FAT volume | Default |
 | D42 | At most 64 partitions, 16 file systems, 64 open files, and 255 characters from the root to a file. The cache holds 64 KiB of allocation tables and one block | Default |
 | D43 | A FAT volume whose sectors are not as large as the disk's blocks is refused, and so is one whose sizes contradict each other | Default |
 | D44 | A directory is copied into memory when it is opened, at most 2 MiB of it | Default |
 | D45 | Where UEFI leaves something open about files, the firmware does what EDK II does with a disk that cannot be written | Default |
 | D46 | Names are compared under the second collation protocol only, for English with the letters of Latin-1 | Default |
+| D47 | A disk that a program has written to is looked at again, so new partitions and file systems show without a restart | Maintainer |
 
 ## D2 — How a core is linked
 
@@ -252,9 +253,25 @@ and no other table of that disk is tried: the two would then disagree, and nobod
 is meant.
 
 Partitions and file systems are found before the first program starts, not by a driver that
-`ConnectController` would run. So a program that writes a new partition table sees its partitions only
-after a restart. What a program writes to a file system is seen at once, because each write makes
+`ConnectController` would run. What a program writes to a file system is seen at once, because each write makes
 the firmware forget what it kept of that disk.
+
+## D47 — Disks that change
+
+A program writes a partition table in several calls, and between them the table is wrong. So a write
+only marks its disk. A marked disk is looked at again when the program calls `FlushBlocks` on it or on
+one of its partitions, when any program calls `ConnectController`, and when a program that was
+started ends. Above `TPL_CALLBACK` it waits, because drivers may have to be called.
+
+A partition that the new table has too, with the same number, place, size and signature, keeps its
+handle. One that is gone loses its protocols, and so does a file system whose layout is another one.
+Whoever uses them is asked to let go first, as `UninstallMultipleProtocolInterfaces` does. If somebody
+does not, they stay as they are and the disk stays marked. Files that are open on a file system that
+is gone can only be closed: everything else returns `EFI_MEDIA_CHANGED`. If the disk fails while it is
+looked at, nothing goes and it stays marked.
+
+EDK II does this work in drivers, and a program disconnects and connects the disk to have it done.
+Here that also works, since the program ends with `ConnectController`.
 
 ## D42 to D44 — Files
 

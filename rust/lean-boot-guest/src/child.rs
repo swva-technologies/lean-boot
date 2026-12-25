@@ -22,11 +22,15 @@ pub(crate) const MAKES: u64 = 34;
 /// The interface of that protocol.
 pub(crate) const MADE: Address = 34;
 
+/// Takes a partition out of a table, and does not say so.
+pub(crate) const REWRITES: u64 = 35;
+
 pub(crate) fn run(part: u64) -> Status {
     match part {
         RETURNS => Status::SUCCESS,
         EXITS => deep(20),
         NESTS => nest(),
+        REWRITES => crate::files::drop_fourth(),
         MAKES => {
             let parent = read::<LoadedImage>(own(handle())).parent;
             let (made, _) = install(0, &A, MADE);

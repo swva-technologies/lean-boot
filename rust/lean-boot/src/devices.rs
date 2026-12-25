@@ -13,7 +13,7 @@ use lean_boot_uefi::protocols::DEVICE_PATH;
 use lean_boot_uefi::{Address, Guid, Handle, Status};
 
 use crate::block::{self, Shown};
-use crate::protocols::{install, protocol};
+use crate::protocols::{install, protocol, take};
 use crate::registers::{self, Console, Registers};
 use crate::shared::{Around, Shared};
 use crate::state::State;
@@ -297,9 +297,17 @@ pub(crate) fn name<P: Copy>(
     guid: Guid,
     path: &P,
 ) -> Result<Handle, Status> {
-    let handle = install(s, None, protocol(guid), interface)?;
     let path = publish(s, *path)?;
-    install(s, Some(handle), protocol(DEVICE_PATH), path)
+    let named = install(s, None, protocol(guid), interface).and_then(|handle| {
+        let both = install(s, Some(handle), protocol(DEVICE_PATH), path);
+        both.inspect_err(|_| {
+            let _ = take(s, handle, protocol(guid), interface);
+        })
+    });
+    if named.is_err() {
+        let _ = s.memory.free_pool(path);
+    }
+    named
 }
 
 /// Puts something into memory of its own, where programs find it.

@@ -21,6 +21,8 @@ use crate::state::State;
 
 /// The most files and directories that are open at a time.
 const FILES: usize = 64;
+/// The place of a file system that is no longer there.
+const GONE: usize = usize::MAX;
 /// The bytes of a file's protocol.
 const OWN: u64 = size_of::<File>() as u64;
 
@@ -52,7 +54,7 @@ struct Open {
     interface: Address,
     /// The bytes of that.
     info: u64,
-    /// The place of its file system.
+    /// The place of its file system, or [`GONE`].
     system: usize,
     path: Path,
     sort: Sort,
@@ -80,6 +82,24 @@ impl Files {
                 *place = None;
             }
         }
+    }
+
+    /// Leaves the files of a file system that goes without one. They can only be closed then.
+    pub(crate) fn lose(&mut self, system: usize) {
+        for open in self.open.iter_mut().flatten() {
+            if open.system == system {
+                open.system = GONE;
+            }
+        }
+    }
+
+    /// The file that has this protocol, if its file system is still there.
+    fn live(&mut self, this: Address) -> Result<&mut Open, Status> {
+        let open = self.get(this)?;
+        if open.system == GONE {
+            return Err(Status::MEDIA_CHANGED);
+        }
+        Ok(open)
     }
 
     /// The file that has this protocol.
@@ -356,7 +376,7 @@ extern "efiapi" fn open(
     /// What UEFI knows, without that a file can only be read.
     const ATTRIBUTES: u64 = 0x36;
     serve(|s| {
-        let &mut Open { system, path, .. } = s.volumes.files.get(this)?;
+        let &mut Open { system, path, .. } = s.volumes.files.live(this)?;
         s.reach.can_store::<Address>(place)?;
         let name = Name::read(&s.reach, name)?;
         let creates = mode == File::READ | File::WRITE | File::CREATE;
@@ -403,7 +423,7 @@ extern "efiapi" fn delete(this: Address) -> Status {
 /// `Read`: the next bytes of a file, or the next entry of a directory.
 extern "efiapi" fn read_file(this: Address, size_place: Address, data: Address) -> Status {
     serve(|s| {
-        let &mut Open { system, sort, .. } = s.volumes.files.get(this)?;
+        let &mut Open { system, sort, .. } = s.volumes.files.live(this)?;
         let room: u64 = s.reach.load(size_place)?;
         s.reach.can_store::<u64>(size_place)?;
         let (done, now) = match sort {
@@ -510,7 +530,7 @@ extern "efiapi" fn get_info(
     data: Address,
 ) -> Status {
     serve(|s| {
-        let &mut Open { system, info, .. } = s.volumes.files.get(this)?;
+        let &mut Open { system, info, .. } = s.volumes.files.live(this)?;
         let sort: Guid = s.reach.load(sort)?;
         let room: u64 = s.reach.load(size_place)?;
         s.reach.can_store::<u64>(size_place)?;

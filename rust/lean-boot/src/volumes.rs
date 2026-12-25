@@ -253,6 +253,12 @@ impl Fat {
         Ok(volume.map(|volume| Self { volume, first }))
     }
 
+    /// The first block of the disk that is in it.
+    #[must_use]
+    pub const fn first(&self) -> u64 {
+        self.first
+    }
+
     /// How it is laid out.
     #[must_use]
     pub const fn volume(&self) -> &Volume {

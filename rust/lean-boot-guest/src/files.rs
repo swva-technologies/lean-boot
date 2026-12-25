@@ -150,6 +150,7 @@ pub(crate) fn test(options: &Options) -> Status {
     }
     limit(protocol(found[0], &FILE_SYSTEM));
     changes(&found[..count]);
+    tables(options);
     loader(options);
     collation();
     same!(free(), before);
@@ -629,6 +630,266 @@ fn changes(systems: &[Handle]) {
     same!(call!(free_pool(data)), DONE);
 }
 
+/// All disks are looked at again after the damage, and a second time, which changes nothing.
+fn again() {
+    let (_, data) = pool(2, PART + 1);
+    let (_, block) = pool(2, 4096);
+    let look = || {
+        let (found, count) = handles(&BLOCK_IO);
+        for &disk in &found[..count] {
+            // One that went with the partitions of another disk has no protocol.
+            let this = protocol(disk, &BLOCK_IO);
+            if this == 0 {
+                continue;
+            }
+            let io = read::<BlockIo>(this);
+            let media = read::<Media>(io.media);
+            if media.partition == 0 {
+                let size = u64::from(media.block_size);
+                same!(ask!(io, read(this, 0, 0, size, block)), DONE);
+                write_first(disk, block);
+                flush(disk);
+            }
+        }
+        (handles(&BLOCK_IO), handles(&FILE_SYSTEM), free())
+    };
+    let first = look();
+    same!(look() == first, true);
+    let (systems, count) = first.1;
+    for &handle in &systems[..count] {
+        let system = protocol(handle, &FILE_SYSTEM);
+        let mut root = 0;
+        let volume = read::<FileSystem>(system);
+        if ask!(volume, open_volume(system, at(&raw mut root))) == DONE {
+            walk(Opened(root), data, 2);
+            Opened(root).close();
+        }
+    }
+    for memory in [data, block] {
+        same!(call!(free_pool(memory)), DONE);
+    }
+}
+
+/// A disk that fails at the first read after a write, and once more at the start of a new
+/// partition, loses nothing by it.
+pub(crate) fn failing() -> Status {
+    let (disk, part) = classic();
+    let there = || (handles(&BLOCK_IO).1, handles(&FILE_SYSTEM).1);
+    let before = there();
+    same!((before, part != 0), ((3, 2), true));
+    let (_, kept) = pool(2, 512);
+    let this = protocol(disk, &BLOCK_IO);
+    same!(
+        ask!(read::<BlockIo>(this), read(this, 0, 0, 512, kept)),
+        DONE
+    );
+    same!(drop_fourth(), DONE);
+    flush(disk);
+    same!((there(), classic().1), (before, part));
+    // The next time, the firmware sees what is written.
+    flush(disk);
+    same!((there(), classic().1), ((2, 1), 0));
+    // The partition comes first, and its file system once the disk answers again.
+    write_first(disk, kept);
+    flush(disk);
+    same!(there(), (3, 1));
+    flush(disk);
+    same!(there(), (3, 2));
+    same!(call!(free_pool(kept)), DONE);
+    conclude("a failing disk")
+}
+
+/// The disk with an MBR and its fourth partition, or 0 if that is not there.
+fn classic() -> (Handle, Handle) {
+    let (found, count) = handles(&BLOCK_IO);
+    let whole = |handle| {
+        let io = read::<BlockIo>(protocol(handle, &BLOCK_IO));
+        read::<Media>(io.media).partition == 0
+    };
+    // The path of a disk is 28 bytes and the end. A partition's goes on with its number.
+    let path = |handle| protocol(handle, &DEVICE_PATH);
+    let numbered = |handle, number: u32| {
+        !whole(handle) && (read(path(handle) + 32), read(path(handle) + 68)) == (number, 1_u8)
+    };
+    let find = |wanted: &dyn Fn(Handle) -> bool| {
+        let found = found[..count]
+            .iter()
+            .copied()
+            .find(|&handle| wanted(handle));
+        found.unwrap_or(0)
+    };
+    let first = find(&|handle| numbered(handle, 1));
+    let base = |handle| read::<u64>(path(handle) + 20);
+    let disk = find(&|handle| whole(handle) && base(handle) == base(first));
+    (disk, find(&|handle| numbered(handle, 4)))
+}
+
+/// Writes the first block of a disk or a partition.
+fn write_first(of: Handle, data: Address) {
+    let this = protocol(of, &BLOCK_IO);
+    let io = read::<BlockIo>(this);
+    let size = u64::from(read::<Media>(io.media).block_size);
+    same!(ask!(io, write(this, 0, 0, size, data)), DONE);
+}
+
+/// Has the firmware say that all is written.
+fn flush(of: Handle) {
+    let this = protocol(of, &BLOCK_IO);
+    same!(ask!(read::<BlockIo>(this), flush(this)), DONE);
+}
+
+/// Takes the fourth partition out of the table of the disk with an MBR.
+pub(crate) fn drop_fourth() -> Status {
+    let (disk, _) = classic();
+    let (_, data) = pool(2, 512);
+    let this = protocol(disk, &BLOCK_IO);
+    same!(
+        ask!(read::<BlockIo>(this), read(this, 0, 0, 512, data)),
+        DONE
+    );
+    write(data + 446 + 48, [0_u8; 16]);
+    write_first(disk, data);
+    call!(free_pool(data))
+}
+
+/// Partitions and file systems come and go as programs write to a disk.
+fn tables(options: &Options) {
+    let there = || (handles(&BLOCK_IO).1, handles(&FILE_SYSTEM).1);
+    let (disk, part) = classic();
+    let (before, first) = (handles(&BLOCK_IO), handles(&FILE_SYSTEM).0[0]);
+    let (_, kept) = pool(2, 4096);
+    let (_, data) = pool(2, 4096);
+    let this = protocol(disk, &BLOCK_IO);
+    same!(
+        ask!(read::<BlockIo>(this), read(this, 0, 0, 512, kept)),
+        DONE
+    );
+    let root = Opened::root(protocol(part, &FILE_SYSTEM));
+    let (calls, gone) = (root.calls(), protocol(part, &BLOCK_IO));
+    let block = read::<BlockIo>(gone);
+
+    // Nothing happens before the program says that it is done.
+    same!(drop_fourth(), DONE);
+    same!(there(), (11, 7));
+    flush(disk);
+    same!((there(), classic()), ((10, 6), (disk, 0)));
+    same!(protocol(part, &BLOCK_IO), 0);
+    // What was open can only be closed.
+    let changed = Status::MEDIA_CHANGED;
+    same!(root.read(ROOM, data).0, changed);
+    same!(root.try_open("EFI", 1).0, changed);
+    same!(root.info(&FILE_INFO, ROOM, data).0, changed);
+    same!(ask!(calls, close(root.0)), DONE);
+    same!(ask!(block, read(gone, 0, 0, 512, data)), BAD);
+    // It comes back with a new handle, and the others have kept theirs.
+    write_first(disk, kept);
+    same!(call!(connect_controller(disk, 0, 0, 0)), MISSING);
+    let (_, again) = classic();
+    same!((there(), again != 0 && again != part), ((11, 7), true));
+    let after = handles(&BLOCK_IO);
+    let stayed = before.0[..11].iter().filter(|&h| after.0.contains(h));
+    same!((stayed.count(), handles(&FILE_SYSTEM).0[0]), (10, first));
+    let root = Opened::root(protocol(again, &FILE_SYSTEM));
+    root.open(PIECES).close();
+    root.close();
+
+    // One that somebody holds on to stays until they let go.
+    let mut place = 0_u64;
+    let place = at(&raw mut place);
+    let status = call!(open_protocol(
+        again,
+        at(&BLOCK_IO),
+        place,
+        handle(),
+        0,
+        0x20
+    ));
+    same!(status, DONE);
+    same!(drop_fourth(), DONE);
+    flush(disk);
+    same!((there(), classic().1), ((11, 7), again));
+    let status = call!(close_protocol(again, at(&BLOCK_IO), handle(), 0));
+    same!(status, DONE);
+    flush(disk);
+    same!(there(), (10, 6));
+    write_first(disk, kept);
+    flush(disk);
+    same!(there(), (11, 7));
+
+    // A program that ends has said enough.
+    let mut image = 0;
+    let (file, length) = (options.file, options.length);
+    let place = at(&raw mut image);
+    same!(call!(load_image(0, handle(), 0, file, length, place)), DONE);
+    let part = Options {
+        part: child::REWRITES,
+        ..*options
+    };
+    same!(start(image, &part).0, DONE);
+    same!(there(), (10, 6));
+    write_first(disk, kept);
+    flush(disk);
+    same!(there(), (11, 7));
+
+    // A partition that gets another first block has another file system, or none.
+    let (_, part) = classic();
+    let this = protocol(part, &BLOCK_IO);
+    same!(
+        ask!(read::<BlockIo>(this), read(this, 0, 0, 512, data)),
+        DONE
+    );
+    let old: [u8; 512] = read(data);
+    write(data + 510, 0_u16);
+    write_first(part, data);
+    flush(part);
+    same!((there(), classic().1), ((11, 6), part));
+    write(data, old);
+    write_first(part, data);
+    flush(part);
+    same!(
+        (there(), protocol(part, &FILE_SYSTEM) != 0),
+        ((11, 7), true)
+    );
+    // The same block again changes nothing.
+    let now = protocol(part, &FILE_SYSTEM);
+    write_first(part, data);
+    flush(part);
+    same!((there(), protocol(part, &FILE_SYSTEM)), ((11, 7), now));
+
+    // A disk that is one volume gets a table, and loses it again.
+    let (found, count) = handles(&FILE_SYSTEM);
+    let of = |handle| {
+        let io = read::<BlockIo>(protocol(handle, &BLOCK_IO));
+        read::<Media>(io.media)
+    };
+    let whole = found[..count]
+        .iter()
+        .copied()
+        .find(|&h| of(h).partition == 0);
+    let whole = whole.unwrap_or(0);
+    let this = protocol(whole, &BLOCK_IO);
+    let io = read::<BlockIo>(this);
+    same!(ask!(io, read(this, 0, 0, 4096, data)), DONE);
+    let mut table = [0_u8; 4096];
+    // One partition of 10 blocks at block 100.
+    table[446 + 4] = 0x83;
+    table[446 + 8] = 100;
+    table[446 + 12] = 10;
+    table[510..512].copy_from_slice(&[0x55, 0xaa]);
+    write_first(whole, at(&table));
+    flush(whole);
+    same!((there(), protocol(whole, &FILE_SYSTEM)), ((12, 6), 0));
+    write_first(whole, data);
+    flush(whole);
+    same!(
+        (there(), protocol(whole, &FILE_SYSTEM) != 0),
+        ((11, 7), true)
+    );
+    for block in [kept, data] {
+        same!(call!(free_pool(block)), DONE);
+    }
+}
+
 /// What the functions below give, and how often they were asked: where the file is, its size,
 /// and the calls to load for a boot option, and otherwise.
 static GIVEN: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
@@ -869,6 +1130,7 @@ pub(crate) fn damaged() -> Status {
         same!(call!(free_pool(block)), DONE);
     }
     same!((free(), seen > 0 || count == 0), (before, true));
+    again();
     let _ = conclude("damaged disks");
     let _ = writeln!(
         Console,

@@ -35,6 +35,7 @@ FACE_CALLS = "rust/lean-boot-tree/build.rs"
 START = "rust/lean-boot/src/start.rs"
 IMAGES = "rust/lean-boot/src/images.rs"
 VIRTIO = "rust/lean-boot/src/virtio.rs"
+SYSTEMS = "rust/lean-boot/src/filesystems.rs"
 FILES = "rust/lean-boot/src/files.rs"
 HEADER = "-- SPDX-License-Identifier: MIT\n"
 DOC = "/-- Planted. -/\n"
@@ -264,8 +265,26 @@ CASES = [
     ("a partition that starts where its disk does",
      replace("rust/lean-boot/src/block.rs", "part.first.saturating_add(first)", "first"), firmware("files on"), "files.rs:"),
     ("blocks that are remembered after a write",
-     replace("rust/lean-boot/src/block.rs", "            volumes.forget(part.disk);\n", "            let _ = &volumes;\n"),
+     replace(SYSTEMS, "        self.cache.forget(disk);\n", ""),
      firmware("files on"), "files.rs:"),
+    ("partitions that are found only at the start",
+     replace("rust/lean-boot/src/block.rs", "        filesystems::look_again();\n", ""), firmware("files on"), "files.rs:"),
+    ("a program whose new partitions are not looked for",
+     replace(IMAGES, "    filesystems::look_again();\n", ""), firmware("files on"), "files.rs:"),
+    ("a partition that is taken from its user",
+     replace(SYSTEMS, "Err(Status::ACCESS_DENIED) => Err(Status::ACCESS_DENIED)", "Err(Status::ACCESS_DENIED) => Ok(())"),
+     firmware("files on"), "files.rs:"),
+    ("files of a volume that is gone",
+     replace(SYSTEMS, "        self.files.lose(system);\n", ""), firmware("files on"), "files.rs:"),
+    ("partitions whose memory is never given back",
+     replace(SYSTEMS, "                let _ = s.memory.free_pool(interface);\n", "                let _ = (&s, interface);\n"),
+     firmware("files on"), "files.rs:"),
+    ("partitions that go because a disk fails",
+     replace(SYSTEMS, "    if found.failed {", "    if found.failed && place > DISKS {"),
+     firmware("fails once"), "files.rs:"),
+    ("a disk that is forgotten when it fails",
+     replace(SYSTEMS, "Err(Status::DEVICE_ERROR) => done = Err(Status::DEVICE_ERROR),", "Err(Status::DEVICE_ERROR) => {}"),
+     firmware("fails once"), "files.rs:"),
     ("a file that is read past the room for it",
      replace(FILES, "let count = left.min(room);", "let count = left.min(room.saturating_add(1));"),
      firmware("damaged disks, seed 0"), "files.rs:"),

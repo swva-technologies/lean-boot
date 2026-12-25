@@ -18,7 +18,7 @@ use crate::protocols::{install, locate_path, path_bytes, protocol, take};
 use crate::registers::Console;
 use crate::services::serve;
 use crate::state::{State, with};
-use crate::{calls, controllers, files, processor, time};
+use crate::{calls, controllers, files, filesystems, processor, time};
 
 /// How many programs can be loaded at a time.
 pub(crate) const IMAGES: usize = 16;
@@ -547,6 +547,7 @@ pub(crate) extern "efiapi" fn start_image(
         }
     });
     time::return_to(level);
+    filesystems::look_again();
     connect_changed(changes);
     status
 }

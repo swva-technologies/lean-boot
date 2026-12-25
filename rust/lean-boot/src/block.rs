@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! `EFI_BLOCK_IO_PROTOCOL` (UEFI 2.11, section 13.9), of disks and of partitions.
 
+use core::mem::offset_of;
+
 use lean_boot::events::Events;
 use lean_boot::virtio::Progress;
 use lean_boot::virtio::disk::{Disk, Transfer, Work};
@@ -10,6 +12,7 @@ use lean_boot_uefi::devices::{BlockIo, Media};
 use lean_boot_uefi::{Address, Status};
 
 use crate::devices::{Devices, publish};
+use crate::filesystems;
 use crate::services::serve;
 use crate::shared::Shared;
 use crate::state::State;
@@ -31,6 +34,14 @@ pub(crate) struct Part {
     pub(crate) first: u64,
     /// How many there are.
     pub(crate) blocks: u64,
+}
+
+/// The protocol of a disk or a partition, and what it refers to.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Published {
+    interface: BlockIo,
+    media: Media,
 }
 
 /// Makes the protocol of a disk, or of so many blocks of it, and gives its address.
@@ -57,16 +68,19 @@ pub(crate) fn make(
         blocks_per_physical: 0,
         transfer_granularity: 0,
     };
-    let media = publish(s, media)?;
     let interface = BlockIo {
         revision: BlockIo::REVISION,
-        media,
+        media: 0,
         reset,
         read,
         write,
         flush,
     };
-    publish(s, interface)
+    // Both are one block of memory, so that a partition that goes can give it back.
+    let at = publish(s, Published { interface, media })?;
+    let media = at.saturating_add(offset_of!(Published, media) as u64);
+    s.reach.store(at, BlockIo { media, ..interface })?;
+    Ok(at)
 }
 
 /// What programs are told of a disk.
@@ -101,7 +115,7 @@ fn find(s: &State, this: Address) -> Result<Part, Status> {
             blocks: disk.driver.blocks(),
         })
     });
-    let mut all = disks.chain(s.volumes.parts.iter().flatten().copied());
+    let mut all = disks.chain(s.volumes.parts.iter().flatten().map(|known| known.part));
     let found = all.find(|part| part.interface == this);
     found.ok_or(Status::INVALID_PARAMETER)
 }
@@ -113,6 +127,8 @@ pub(crate) struct Drive<'s> {
     pub(crate) devices: &'s mut Devices,
     /// The place of the disk.
     pub(crate) place: usize,
+    /// Whether a read of blocks that are there has failed.
+    pub(crate) failed: bool,
 }
 
 impl Drive<'_> {
@@ -164,7 +180,9 @@ impl Blocks for Drive<'_> {
         let driver = self.driver().map_err(|_| Broken)?;
         let checked = driver.check(first, to.len() as u64);
         checked.map_err(|_| Broken)?;
-        self.carry_out(first, Work::Read(to)).map_err(|_| Broken)
+        let done = self.carry_out(first, Work::Read(to));
+        self.failed |= done.is_err();
+        done.map_err(|_| Broken)
     }
 }
 
@@ -198,6 +216,7 @@ fn transfer(
             clock,
             devices,
             place: part.disk,
+            failed: false,
         };
         let driver = drive.driver()?;
         if writes && driver.read_only() {
@@ -212,7 +231,7 @@ fn transfer(
         let first = part.first.saturating_add(first);
         if writes {
             let data = reach.bytes(data, size)?;
-            volumes.forget(part.disk);
+            volumes.changed(part.disk);
             drive.carry_out(first, Work::Write(data))
         } else {
             drive.carry_out(first, Work::Read(reach.bytes_mut(data, size)?))
@@ -236,9 +255,10 @@ extern "efiapi" fn write(
     transfer(this, media, first, size, data, true)
 }
 
-/// `FlushBlocks`. A disk without a cache has nothing to do.
+/// `FlushBlocks`. A disk without a cache has nothing to do. A program that has written a partition
+/// table is done with it now, so the partitions are looked for again.
 extern "efiapi" fn flush(this: Address) -> Status {
-    serve(|s| {
+    let done = serve(|s| {
         let place = find(s, this)?.disk;
         let State {
             events,
@@ -251,13 +271,18 @@ extern "efiapi" fn flush(this: Address) -> Status {
             clock,
             devices,
             place,
+            failed: false,
         };
         if drive.driver()?.flushes() {
             drive.carry_out(0, Work::Flush)
         } else {
             Ok(())
         }
-    })
+    });
+    if done == Status::SUCCESS {
+        filesystems::look_again();
+    }
+    done
 }
 
 /// `Reset`, which brings a disk back that did not answer.

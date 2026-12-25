@@ -120,6 +120,30 @@ def volumes(file):
             (disk_images.gpt([last], block=4096, damage=["header"]), 4096)]
 
 
+# The first read after a write fails, and later the first one of block 0x4e71, where the fourth
+# partition of the disk with an MBR begins.
+FAILS_ONCE = """[set-state]
+event = "write_aio"
+state = "1"
+new_state = "2"
+[inject-error]
+event = "read_aio"
+state = "2"
+errno = "5"
+once = "on"
+[set-state]
+event = "read_aio"
+state = "2"
+new_state = "3"
+[inject-error]
+event = "read_aio"
+state = "3"
+sector = "20081"
+errno = "5"
+once = "on"
+"""
+
+
 def damaged(seed):
     """Small disks with a few bytes changed in what the firmware reads first, from this seed."""
     numbers = random.Random(seed)
@@ -140,12 +164,15 @@ def damaged(seed):
 
 
 def attach_volumes(here, disks):
-    """Makes disks of these bytes, and gives QEMU's options for them."""
+    """Makes disks of these bytes, which may fail by QEMU's rules, and gives QEMU's options for them."""
     more = []
     # The last device is the first of the tree.
-    for i, (contents, block) in enumerate(disks):
+    for i, (contents, block, *rules) in enumerate(disks):
         (here / f"volume{i}").write_bytes(contents)
-        more += ["-drive", f"if=none,id=v{i},format=raw,file={here}/volume{i}", "-device",
+        if rules:
+            (here / f"rules{i}").write_text(*rules)
+        file = f"blkdebug:{here}/rules{i}:{here}/volume{i}" if rules else f"{here}/volume{i}"
+        more += ["-drive", f"if=none,id=v{i},format=raw,file={file}", "-device",
                  f"virtio-blk-device,drive=v{i},logical_block_size={block},physical_block_size={block}"]
     return more
 
@@ -371,7 +398,9 @@ def programs(planted, file):
         "has a second GUID partition table, and the first is damaged",
         "  partition 1 at 0x22 +", "  partition 5 at ", "  FAT12 at 0x22, 3000 clusters",
         "FAT16 at 0x8, 5000 clusters", "FAT16 at 0x0, 4200 clusters", ", 66000 clusters",
-        "FAT12 at 0x6, 1000 clusters", "\nfiles: 2422 checks, 0 failed"])
+        "FAT12 at 0x6, 1000 clusters", "\nfiles: 2482 checks, 0 failed", "  partition at 0x4e71 is gone"])
+    yield ("a disk that fails once", lambda: start(25, disks=[(*volumes(file)[1], FAILS_ONCE)])(),
+           ["\na failing disk: ", " checks, 0 failed"])
     for seed in range(4):
         yield (f"damaged disks, seed {seed}", lambda seed=seed: start(24, disks=damaged(seed))(),
                ["\ndamaged disks: ", " checks, 0 failed", " files and directories"])

@@ -196,7 +196,7 @@ Instructions for the whole of each task.
 
 CRC-32 is the one to know: the core works on a bit at a time, 28 instructions for each byte, and the
 Rust version, which looks bytes up in a table of 16 values, takes 7.5. The usual table of 128
-entries has 16 KiB, so its sum takes about 460,000 instructions, once at the start.
+entries has 16 KiB, so its sum takes about 460,000 instructions, each time a disk is looked at.
 
 | | CRC-32 | Partitions | FAT | Names |
 |---|---|---|---|---|
@@ -217,8 +217,8 @@ seven FAT volumes on them, the firmware makes 19 reads before it is ready.
 
 | | Bytes |
 |---|---|
-| Image file | 382,432 |
-| Memory it takes, `image_size` | 1,380,352 |
+| Image file | 394,864 |
+| Memory it takes, `image_size` | 1,392,640 |
 | of that, page tables | 524,288 |
 | of that, what their core remembers | 12,288 |
 | of that, stacks and their guard page | 274,432 |
@@ -232,8 +232,8 @@ A program runs on the firmware's stack of 256 KiB. UEFI asks for 128 KiB.
 On QEMU's `virt` board with 1 GiB of RAM and no devices, 6 of the 128 page tables are used at the
 start.
 
-**The test program.** It makes 4,137 checks on QEMU's `virt` board, 2,422 of them about partitions,
+**The test program.** It makes 4,197 checks on QEMU's `virt` board, 2,482 of them about partitions,
 files and programs that come from files. It makes more in sessions in which a script types, and on
-disks that are damaged from fixed seeds. The 1,119 of them that need no device were also made, by hand, on an emulated
+disks that are damaged from fixed seeds or fail. The 1,119 of them that need no device were also made, by hand, on an emulated
 Raspberry Pi 5, whose interrupt controller is a GIC-400. All passed on both, there with version
 0.6.0.
