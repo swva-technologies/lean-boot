@@ -125,7 +125,7 @@ def attached(here):
                 wanted[at] ^= (1 << 64) - 1
         same = (here / f"disk{i}").read_bytes() == wanted.tobytes()
         said += f"disk {i} is {'right' if same else 'WRONG'}\n"
-    return said + "console: " + ascii((here / "console").read_text(newline="")) + "\n"
+    return said + "console: " + ascii((here / "console").read_bytes().decode()) + "\n"
 
 
 def boot(image, base=None, at=QEMU_TREE, own=None, asked=0, guest=None, devices=False, more=(),
