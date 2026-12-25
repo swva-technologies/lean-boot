@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "lean-boot-init"
+description = "The only program of the Linux system in the tests, which reads UEFI's variables"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

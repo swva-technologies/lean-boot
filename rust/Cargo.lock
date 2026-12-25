@@ -4,8 +4,9 @@ version = 4
 
 [[package]]
 name = "lean-boot"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
+ "lean-boot-clock",
  "lean-boot-crc32",
  "lean-boot-device",
  "lean-boot-fat",
@@ -14,63 +15,92 @@ dependencies = [
  "lean-boot-mapping",
  "lean-boot-memory",
  "lean-boot-names",
+ "lean-boot-option",
+ "lean-boot-order",
  "lean-boot-partition",
  "lean-boot-queue",
+ "lean-boot-runtime",
  "lean-boot-tree",
  "lean-boot-uefi",
 ]
 
 [[package]]
+name = "lean-boot-clock"
+version = "0.8.0"
+
+[[package]]
 name = "lean-boot-crc32"
-version = "0.7.0"
+version = "0.8.0"
 
 [[package]]
 name = "lean-boot-device"
-version = "0.7.0"
+version = "0.8.0"
 
 [[package]]
 name = "lean-boot-fat"
-version = "0.7.0"
+version = "0.8.0"
 
 [[package]]
 name = "lean-boot-guest"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "lean-boot-uefi",
 ]
 
 [[package]]
 name = "lean-boot-handles"
-version = "0.7.0"
+version = "0.8.0"
+
+[[package]]
+name = "lean-boot-init"
+version = "0.8.0"
 
 [[package]]
 name = "lean-boot-loader"
-version = "0.7.0"
+version = "0.8.0"
 
 [[package]]
 name = "lean-boot-mapping"
-version = "0.7.0"
+version = "0.8.0"
 
 [[package]]
 name = "lean-boot-memory"
-version = "0.7.0"
+version = "0.8.0"
 
 [[package]]
 name = "lean-boot-names"
-version = "0.7.0"
+version = "0.8.0"
+
+[[package]]
+name = "lean-boot-option"
+version = "0.8.0"
+
+[[package]]
+name = "lean-boot-order"
+version = "0.8.0"
 
 [[package]]
 name = "lean-boot-partition"
-version = "0.7.0"
+version = "0.8.0"
 
 [[package]]
 name = "lean-boot-queue"
-version = "0.7.0"
+version = "0.8.0"
+
+[[package]]
+name = "lean-boot-runtime"
+version = "0.8.0"
+dependencies = [
+ "lean-boot-crc32",
+ "lean-boot-uefi",
+ "lean-boot-variables",
+]
 
 [[package]]
 name = "lean-boot-test"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
+ "lean-boot-clock",
  "lean-boot-crc32",
  "lean-boot-device",
  "lean-boot-fat",
@@ -79,15 +109,22 @@ dependencies = [
  "lean-boot-mapping",
  "lean-boot-memory",
  "lean-boot-names",
+ "lean-boot-option",
+ "lean-boot-order",
  "lean-boot-partition",
  "lean-boot-queue",
  "lean-boot-tree",
+ "lean-boot-variables",
 ]
 
 [[package]]
 name = "lean-boot-tree"
-version = "0.7.0"
+version = "0.8.0"
 
 [[package]]
 name = "lean-boot-uefi"
-version = "0.7.0"
+version = "0.8.0"
+
+[[package]]
+name = "lean-boot-variables"
+version = "0.8.0"

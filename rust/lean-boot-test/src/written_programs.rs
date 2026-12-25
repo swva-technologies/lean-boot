@@ -14,7 +14,7 @@ const PAGE: u64 = 4096;
 /// A program that was read.
 pub(crate) struct Read<'f> {
     file: &'f [u8],
-    numbers: [u64; 4],
+    numbers: [u64; 5],
     parts: [Part; PARTS],
     count: usize,
     /// In the table of relocations: what is read next, the end of its block, the end of the
@@ -168,6 +168,7 @@ fn open(file: &[u8], room: usize) -> Result<Read<'_>, Refusal> {
             entry,
             plus(field(24), field(28) << 32),
             subsystem,
+            pages(field(32)),
         ],
         parts,
         count: parts_.saturating_add(1),
@@ -179,7 +180,7 @@ fn open(file: &[u8], room: usize) -> Result<Read<'_>, Refusal> {
 }
 
 impl Reads for Read<'_> {
-    fn numbers(&self) -> [u64; 4] {
+    fn numbers(&self) -> [u64; 5] {
         self.numbers
     }
 

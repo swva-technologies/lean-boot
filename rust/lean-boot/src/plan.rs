@@ -118,6 +118,9 @@ pub const DISTRIBUTOR_EXTENT: u64 = 0xd00;
 /// The same, of its interface to a processor.
 pub const INTERFACE_EXTENT: u64 = 0x14;
 
+/// The bytes of a PL031's registers up to the end of the last one the firmware uses.
+pub const CLOCK_EXTENT: u64 = 0x10;
+
 /// The interrupt controller, and the number of the timer's interrupt.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Interrupts {

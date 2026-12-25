@@ -106,7 +106,7 @@ def makeCase (programs : Array (Array UInt8)) : StateM UInt64 Case := do
   for _ in [0:1 + (← below 2)] do
     let field ← match ← below 10 with
       | 0 => oneOf #[0, 0x3c, 64, 68, 70, 84, 86, 88]
-      | 1 | 2 => oneOf #[104, 112, 144, 148, 156, 196, 240, 244]
+      | 1 | 2 => oneOf #[104, 112, 120, 144, 148, 156, 196, 240, 244]
       | 3 | 4 | 5 => pure (248 + 40 * (← below 4) + (← oneOf #[8, 12, 16, 20, 36]))
       | 6 | 7 | 8 => pure (bytes.size - 64 + (← below 64))
       | _ => below bytes.size
@@ -135,7 +135,7 @@ def numbers (file : Bytes) : Except Refusal Program → List Nat
   | .error .tooMany => [4]
   | .ok p =>
     let (words, last) := gather file p.pages p.relocations
-    [0, p.pages, p.entry, p.base, p.subsystem, p.parts.length] ++
+    [0, p.pages, p.entry, p.base, p.subsystem, p.align, p.parts.length] ++
       p.parts.flatMap (fun q => [q.source.start, q.source.length, q.first, q.pages,
         match q.access with | .constants => 0 | .data => 1 | .code => 2]) ++
       words.length :: words ++ [last]

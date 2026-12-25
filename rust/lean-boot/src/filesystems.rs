@@ -24,16 +24,16 @@ use crate::services::serve;
 use crate::state::{State, with};
 
 /// The most partitions of all disks together that get a handle.
-const PARTITIONS: usize = 64;
+pub(crate) const PARTITIONS: usize = 64;
 /// The most file systems.
-const SYSTEMS: usize = 16;
+pub(crate) const SYSTEMS: usize = 16;
 
 /// A file system.
 pub(crate) struct System {
     /// The address of its protocol, by which a program names it.
     pub(crate) interface: Address,
     /// The handle that has it.
-    handle: Handle,
+    pub(crate) handle: Handle,
     /// The place of its disk.
     pub(crate) disk: usize,
     /// How it is laid out.
@@ -45,13 +45,24 @@ pub(crate) struct System {
 pub(crate) struct Known {
     /// Where it is, for its protocol.
     pub(crate) part: Part,
-    handle: Handle,
+    pub(crate) handle: Handle,
     /// The address of its device path.
     path: Address,
     /// The kind of its table, as [`Found::format`] has it.
     format: u8,
     /// What the table says.
     partition: Partition,
+}
+
+impl Known {
+    /// Whether the node of a device path means this partition, by its contents. As in EDK II, the
+    /// signature says which it is, with the number for an MBR, whose partitions share one.
+    pub(crate) fn is_named(&self, node: &[u8]) -> bool {
+        let number = node.first_chunk().map(|bytes| u32::from_le_bytes(*bytes));
+        let signature = node.get(20..36) == Some(&self.partition.signature[..]);
+        let sorts = node.get(36..38) == Some(&[self.format, self.format][..]);
+        signature && sorts && (self.format == 2 || number == Some(self.partition.number))
+    }
 }
 
 /// What the work with disks needs memory for. It is apart from [`Volumes`] because it is all zero at

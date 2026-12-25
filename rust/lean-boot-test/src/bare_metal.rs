@@ -17,9 +17,12 @@ use lean_boot_loader::Next;
 use lean_boot_mapping::{Firmware, Need, PAGE, Use};
 use lean_boot_memory::{ENTRIES, Kind, Place, words};
 use lean_boot_names::{Names, Wanted};
+use lean_boot_order::Attempt;
 use lean_boot_partition::words as partition_words;
 use lean_boot_queue::{Buffer, REQUESTS, Received, words as queue_words};
+use lean_boot_variables::Vendor;
 
+use crate::boot::{self, Answers};
 use crate::handles::{self, Calls as _, Handles};
 use crate::mapping::{self, Calls as _};
 use crate::memory::{Calls, Linked, Maps, Prepare, Space};
@@ -28,12 +31,14 @@ use crate::partitions::{self, Question, Tables};
 use crate::programs::{self, Opens, Reads as _};
 use crate::queue::{self, Calls as _, Queues};
 use crate::replay::{self, BLANK, Failure};
+use crate::variables::{self, Calls as _, Stores, Value};
 use crate::volumes::{self, Asked};
 use crate::written_memory::Written;
 use crate::{
-    DEVICES, LOADERS, MAPPERS, MAPS, NAMES, PARTITIONS, QUEUES, READERS, ROOM, TABLES, VOLUMES,
-    devices, written, written_devices, written_handles, written_mapping, written_names,
-    written_partitions, written_programs, written_queue, written_volumes,
+    BOOT, DEVICES, LOADERS, MAPPERS, MAPS, NAMES, PARTITIONS, QUEUES, READERS, ROOM, STORES,
+    TABLES, VOLUMES, devices, written, written_boot, written_devices, written_handles,
+    written_mapping, written_names, written_partitions, written_programs, written_queue,
+    written_variables, written_volumes,
 };
 
 global_asm!(
@@ -80,14 +85,27 @@ extern "C" fn run() -> ! {
         ("partition tables", PARTITIONS),
         ("FAT volumes", VOLUMES),
         ("directories", NAMES),
+        ("boot order, options and dates", BOOT),
     ] {
         for (name, read) in readers {
             good &= says(what, name, read());
         }
     }
     good &= measure_partitions().is_some() && measure_volume().is_some();
-    good &= measure_directory().is_some();
+    good &= measure_directory().is_some() && measure_boot().is_some();
+    good &= keep_variables();
     stop(u64::from(!good))
+}
+
+/// Replays and measures the stores of variables. Their room is given back at the end.
+#[inline(never)]
+fn keep_variables() -> bool {
+    let mut space = [0x5a5a_5a5a_5a5a_5a5a; _];
+    let mut good = true;
+    for (name, keep) in STORES {
+        good &= says("variables", name, keep(&mut space));
+    }
+    good && measure_variables(&mut space).is_some()
 }
 
 /// Replays and measures the page tables. Their room is given back at the end.
@@ -462,6 +480,88 @@ fn directory_calls<R: names::Reads>() -> Option<(u64, [u64; 2])> {
         slot = at.wrapping_add(1);
         entries = entries.wrapping_add(1);
     }
+}
+
+/// Counts the instructions of the choice of what to boot, of an option and of dates.
+#[inline(never)]
+fn measure_boot() -> Option<()> {
+    let linked = boot_calls::<boot::Linked>()?;
+    let direct = boot_calls::<written_boot::Written>()?;
+    writeln!(Console, "what to boot, and the clock, instructions:").ok()?;
+    let names = [
+        "to choose the third thing to try",
+        "to read an option of 60 bytes",
+        "to give the last date",
+        "to count its seconds",
+    ];
+    compare(&names, &linked, &direct)
+}
+
+/// The instructions of each.
+fn boot_calls<A: Answers>() -> Option<[u64; 4]> {
+    let next = black_box([1, 0]);
+    let order = black_box([2, 0, 3, 0, 4, 0]);
+    let option = black_box(
+        b"\x01\0\0\0\x1c\0L\0i\0n\0u\0x\0\0\0\
+          \x04\x04\x18\0\\\0l\0i\0n\0u\0x\0.\0e\0f\0i\0\x7f\xff\x04\0a=b c=d e=",
+    );
+    let mut counts = [0; 4];
+    let [choose, read, date, seconds] = &mut counts;
+    let third = count(choose, || A::attempt(&next, &order, 4, black_box(2)))?;
+    let path = count(read, || A::read(option)).ok()?.path;
+    let last = count(date, || A::date(black_box(u32::MAX)));
+    let same = count(seconds, || A::seconds(black_box(&last)));
+    let good = third == Attempt::Option(3) && path.len() == 28 && same == Some(u32::MAX);
+    good.then_some(counts)
+}
+
+/// Counts the instructions of calls on a store of 20 variables.
+fn measure_variables(space: &mut variables::Space) -> Option<()> {
+    let linked = variable_calls::<variables::Linked>(space)?;
+    let direct = variable_calls::<written_variables::Written>(space)?;
+    writeln!(Console, "store of 20 variables, instructions:").ok()?;
+    let names = [
+        "to write one more, of 64 bytes",
+        "to find it",
+        "to find what follows the first",
+        "to write the first again",
+        "to add 4 KiB to it",
+        "to take it away",
+    ];
+    compare(&names, &linked, &direct)
+}
+
+/// The instructions of one call of each sort.
+fn variable_calls<S: Stores>(space: &mut variables::Space) -> Option<[u64; 6]> {
+    let vendor = black_box(Vendor(1, 2));
+    let bytes = black_box([7; 4096]);
+    let value = |length: usize, more| {
+        Some(Value {
+            attributes: 7,
+            data: bytes.get(..length)?,
+            more,
+        })
+    };
+    let mut store = S::start(space);
+    let mut name = *b"B\0o\0o\0t\0A\0A\0A\0A\0";
+    for i in 0..20 {
+        name[14] = i;
+        store.set(vendor, &name, value(64, false)?).ok()?;
+    }
+    let first = black_box(*b"B\0o\0o\0t\0A\0A\0A\0\0\0");
+    let last = black_box(*b"B\0o\0o\0t\0A\0A\0A\0\x14\0");
+    let mut counts = [0; 6];
+    let [write, find, next, again, more, remove] = &mut counts;
+    let (one, large) = (value(64, false)?, value(4096, true)?);
+    let nothing = value(0, false)?;
+    count(write, || store.set(vendor, &last, one)).ok()?;
+    let found = count(find, || store.find(vendor, &last).is_some());
+    let follows = count(next, || matches!(store.next(vendor, &first), Some(Some(_))));
+    count(again, || store.set(vendor, &first, one)).ok()?;
+    count(more, || store.set(vendor, &first, large)).ok()?;
+    count(remove, || store.set(vendor, &first, nothing)).ok()?;
+    // Each of the 20 takes five words, two for its name and eight for its data.
+    (found && follows && store.used() == 20 * 15 * 8).then_some(counts)
 }
 
 /// Counts the instructions of calls on a small map and on one that is nearly full.

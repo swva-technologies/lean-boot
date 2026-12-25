@@ -95,7 +95,7 @@ def refusal : Nat → Refusal
 noncomputable def outcome (m : Mem w) : Except Refusal Program :=
   if m.read 0 = 0 then
     .ok ⟨(m.read 1).toNat, (m.read 2).toNat, (m.read 3).toNat, (m.read 4).toNat,
-      (List.range (m.read 5).toNat).map (partAt m), cursor m⟩
+      (m.read 14).toNat, (List.range (m.read 5).toNat).map (partAt m), cursor m⟩
   else .error (refusal (m.read 0).toNat)
 
 /-- What opening a file does. -/
@@ -132,12 +132,12 @@ theorem Read.all {a : Asked} {ps : List Part} (r : Read m a ps) :
   exact r.each i h'
 
 /-- How the specification ends, once it has the parts. -/
-def ended (a : Asked) (pages base subsystem : Nat) (x : Except Refusal (List Part)) :
+def ended (a : Asked) (pages base subsystem align : Nat) (x : Except Refusal (List Part)) :
     Except Refusal Program := do
   let parts ← x
   if a.entry.toNat % 4 = 0 ∧ parts.any (·.runs a.entry.toNat) then
     let relocations ← Spec.Loader.table parts a.address.toNat a.length.toNat
-    .ok ⟨pages, a.entry.toNat, base, subsystem, parts, relocations⟩
+    .ok ⟨pages, a.entry.toNat, base, subsystem, align, parts, relocations⟩
   else .error .malformed
 
 theorem settle_did (a : Asked) {count : UInt64} {size pages : Nat} {m0 : Mem w}
@@ -146,7 +146,7 @@ theorem settle_did (a : Asked) {count : UInt64} {size pages : Nat} {m0 : Mem w}
     (few : count.toNat < 65536) (c : cursor m = ⟨0, 0, 0, 0⟩) (p : (m.read 1).toNat ≤ 2 ^ 20)
     (e : m.read 2 = a.entry) (r : m.rounds ≤ m0.rounds + room w) :
     Opened m0 (settle m count a.entry a.length) size
-      (ended a (m.read 1).toNat (m.read 3).toNat (m.read 4).toNat x) := by
+      (ended a (m.read 1).toNat (m.read 3).toNat (m.read 4).toNat (m.read 14).toNat x) := by
   have zero : word m 0 = m.read 0 := Mem.word_eq ..
   have eleven : word m 11 = m.read 11 := Mem.word_eq ..
   unfold settle
@@ -258,7 +258,8 @@ theorem body_did {optional table count size headers : UInt64} (m0 : Mem w)
         .ok ⟨Spec.Loader.up size.toNat, t.view.little (optional.toNat + 16) 4,
           t.view.little (optional.toNat + 24) 4 +
             2 ^ 32 * t.view.little (optional.toNat + 28) 4,
-          t.view.little (optional.toNat + 68) 2, parts, relocations⟩
+          t.view.little (optional.toNat + 68) 2,
+          Spec.Loader.up (t.view.little (optional.toNat + 32) 4), parts, relocations⟩
       else .error .malformed) := by
   have off : ∀ k : UInt64, k.toNat < 256 → (optional + k).toNat = optional.toNat + k.toNat := by
     intro k hk; rw [UInt64.toNat_add]; omega
@@ -271,13 +272,14 @@ theorem body_did {optional table count size headers : UInt64} (m0 : Mem w)
   have n16 := num 16 (by decide)
   have n24 := num 24 (by decide)
   have n28 := num 28 (by decide)
+  have n32 := num 32 (by decide)
   have n108 := num 108 (by decide)
   have n152 := num 152 (by decide)
   have n156 := num 156 (by decide)
   have o68 := off 68 (by decide)
   have n68 := half_eq t (optional + 68) (by rw [o68]; simp; omega)
   rw [o68] at n68
-  simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod] at n16 n24 n28 n108 n152 n156 n68
+  simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod] at n16 n24 n28 n32 n108 n152 n156 n68
   have slot0 : 0 < slots w := by rw [slot_lt m]; simp; omega
   unfold body
   rw [dite_eq_left slot0]
@@ -285,11 +287,12 @@ theorem body_did {optional table count size headers : UInt64} (m0 : Mem w)
   generalize load t (optional + 16) = entry at n16
   generalize load t (optional + 24) = low at n24
   generalize load t (optional + 28) = high at n28
+  generalize load t (optional + 32) = align at n32
   generalize load t (optional + 108) = many at n108
   generalize load t (optional + 152) = address at n152
   generalize load t (optional + 156) = length at n156
   generalize t.half (optional + 68) = subsystem at n68
-  rw [← n16.1, ← n24.1, ← n28.1, ← n108.1, ← n152.1, ← n156.1, ← n68]
+  rw [← n16.1, ← n24.1, ← n28.1, ← n32.1, ← n108.1, ← n152.1, ← n156.1, ← n68]
   have five : (5 < many) ↔ 5 < many.toNat := by
     rw [UInt64.lt_iff_toNat_lt]; exact Iff.rfl
   have ea : (if 5 < many.toNat then address.toNat else 0) =
@@ -308,19 +311,21 @@ theorem body_did {optional table count size headers : UInt64} (m0 : Mem w)
   let a : Asked := ⟨entry, address, length, n16.2, a1, a2⟩
   have hu := up_eq hz
   have hu' := up_eq hh
+  have hu2 := up_eq n32.2
   have b : (low + 4294967296 * high).toNat = low.toNat + 2 ^ 32 * high.toNat := by
     simp only [UInt64.toNat_add, UInt64.toNat_mul, UInt64.toNat_ofNat, Nat.reducePow,
       Nat.reduceMod]
     omega
-  rw [← b, ← hu]
+  rw [← b, ← hu, ← hu2]
   rw [← hu] at h1
   have most : (up size).toNat ≤ 2 ^ 20 := by rw [hu, Spec.Loader.up]; omega
-  generalize hm : put (put (put (put m 1 (up size)) 2 entry) 3 (low + 4294967296 * high)) 4
-    subsystem = m1
+  generalize hm : put (put (put (put (put m 1 (up size)) 2 entry) 3 (low + 4294967296 * high)) 4
+    subsystem) 14 (up align) = m1
   have k1 : m1.read 1 = up size := by simp [← hm]
   have k2 : m1.read 2 = entry := by simp [← hm]
   have k3 : m1.read 3 = low + 4294967296 * high := by simp [← hm]
   have k4 : m1.read 4 = subsystem := by simp [← hm]
+  have k14 : m1.read 14 = up align := by simp [← hm]
   have k0 : m1.read 0 = 0 := by simpa [← hm] using z
   have c1 : cursor m1 = ⟨0, 0, 0, 0⟩ := by rw [← c]; simp [← hm, cursor]
   have r1 : m1.rounds = m0.rounds := by rw [← hm]; exact r
@@ -347,6 +352,7 @@ theorem body_did {optional table count size headers : UInt64} (m0 : Mem w)
   have q2 := q 2 (by decide) (by decide) (by decide) (by decide) (by decide)
   have q3 := q 3 (by decide) (by decide) (by decide) (by decide) (by decide)
   have q4 := q 4 (by decide) (by decide) (by decide) (by decide) (by decide)
+  have q14 := q 14 (by decide) (by decide) (by decide) (by decide) (by decide)
   have c3 : cursor m3 = ⟨0, 0, 0, 0⟩ := by
     rw [← c1]
     unfold cursor
@@ -356,7 +362,7 @@ theorem body_did {optional table count size headers : UInt64} (m0 : Mem w)
       q 9 (by decide) (by decide) (by decide) (by decide) (by decide)]
   have := settle_did (m0 := m0) a listed good few c3 (by rw [q1, k1]; exact most) (q2.trans k2)
     (by omega)
-  rw [q1, q3, q4, k1, k3, k4, p2] at this
+  rw [q1, q3, q4, q14, k1, k3, k4, k14, p2] at this
   exact this
 
 theorem open_did (m : Mem w) : Opened m (openProgram t m) t.view.size

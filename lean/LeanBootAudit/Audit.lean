@@ -142,14 +142,17 @@ run_cmd do
   -- is each declaration asked on its own, to name the culprits.
   let (_, _, found) := (decls.forM (gatherAxioms env)).run ({}, {})
   let clean := found.all allowedAxioms.contains
+  -- What a declaration without a forbidden axiom rests on has none either, and is not visited again.
+  let mut good : NameSet := {}
   for decl in decls do
     if let some (.axiomInfo _) := env.find? decl then
       violations := violations.push s!"{decl} is an axiom declaration"
     unless clean do
-      let (_, _, found) := (gatherAxioms env decl).run ({}, {})
-      for ax in found do
-        unless allowedAxioms.contains ax do
-          violations := violations.push s!"{decl} depends on {ax}"
+      let (_, seen, found) := (gatherAxioms env decl).run (good, {})
+      let forbidden := found.toList.filter (!allowedAxioms.contains ·)
+      if forbidden.isEmpty then good := seen
+      for ax in forbidden do
+        violations := violations.push s!"{decl} depends on {ax}"
   if promised.isEmpty then
     violations := violations.push "no promises found: the audit read nothing"
   let src : System.FilePath := "lean"

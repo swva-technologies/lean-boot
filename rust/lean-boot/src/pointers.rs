@@ -17,7 +17,9 @@ use core::ops::Range;
 use core::ptr;
 
 use lean_boot_mapping::{Need, PAGE, Tables};
+use lean_boot_runtime::{Memory, Own};
 use lean_boot_uefi::devices::KeyData;
+use lean_boot_uefi::files::Time;
 use lean_boot_uefi::protocols::{DriverBinding, LoadedImage};
 use lean_boot_uefi::tables::{ConfigurationTable, SystemTable};
 use lean_boot_uefi::{Guid, Status};
@@ -46,9 +48,10 @@ unsafe impl Plain for DriverBinding {}
 unsafe impl Plain for SystemTable {}
 // SAFETY: as above.
 unsafe impl Plain for ConfigurationTable {}
-
 // SAFETY: as above.
 unsafe impl Plain for KeyData {}
+// SAFETY: as above.
+unsafe impl Plain for Time {}
 
 /// How many characters of a string are read at a time.
 pub(crate) const PART: usize = 64;
@@ -60,6 +63,8 @@ pub(crate) struct Reach {
     tables: RefCell<Tables<'static>>,
     /// The firmware's own data, without the stack.
     own: Range<u64>,
+    /// What the runtime part keeps, once there is one.
+    kept: Range<u64>,
 }
 
 impl Reach {
@@ -68,6 +73,7 @@ impl Reach {
         Self {
             tables: RefCell::new(tables),
             own,
+            kept: 0..0,
         }
     }
 
@@ -85,12 +91,27 @@ impl Reach {
     /// Whether a range can be read, or written.
     fn may(&self, at: u64, length: u64, need: Need) -> Result<(), Status> {
         let end = at.checked_add(length).ok_or(Status::INVALID_PARAMETER)?;
-        let own = at < self.own.end && self.own.start < end;
+        let own = [&self.own, &self.kept];
+        let own = own.into_iter().any(|r| at < r.end && r.start < end);
         if at != 0 && !own && self.usable(at, length, need) {
             Ok(())
         } else {
             Err(Status::INVALID_PARAMETER)
         }
+    }
+
+    /// Takes memory of the firmware's for what the runtime part keeps. It happens once, and no
+    /// program can name this memory any more.
+    pub(crate) fn keep(&mut self, at: u64) -> Result<&'static mut Own, Status> {
+        let size = size_of::<Own>() as u64;
+        if self.kept.end != 0 || !at.is_multiple_of(align_of::<Own>() as u64) {
+            return Err(Status::INVALID_PARAMETER);
+        }
+        self.bytes_mut(at, size)?.fill(0);
+        self.kept = at..at.saturating_add(size);
+        // SAFETY: the memory can be written and is aligned, zeros are an `Own`, and from here on
+        // `may` refuses it, so this is the only reference while boot services run.
+        Ok(unsafe { &mut *pointer(at) })
     }
 
     /// Whether there is code at an address.
@@ -200,6 +221,15 @@ impl Reach {
                 core::slice::from_raw_parts_mut(pointer(program.start), size),
             ))
         }
+    }
+}
+
+impl Memory for Reach {
+    fn bytes(&self, at: u64, length: u64) -> Result<&[u8], Status> {
+        Self::bytes(self, at, length)
+    }
+    fn bytes_mut(&mut self, at: u64, length: u64) -> Result<&mut [u8], Status> {
+        Self::bytes_mut(self, at, length)
     }
 }
 

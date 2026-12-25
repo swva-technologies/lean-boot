@@ -53,6 +53,17 @@ pub struct ConfigurationTable {
     pub table: Address,
 }
 
+/// `EFI_MEMORY_ATTRIBUTES_TABLE`, up to its entries, which are memory descriptors.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(missing_docs)]
+pub struct MemoryAttributes {
+    pub version: u32,
+    pub count: u32,
+    pub each: u32,
+    pub flags: u32,
+}
+
 /// `EFI_OPEN_PROTOCOL_INFORMATION_ENTRY`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

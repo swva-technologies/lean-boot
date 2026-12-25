@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Reads the built firmware: it allocates nothing, and its header is right."""
+"""Reads the built firmware: it allocates nothing, its header is right, and its runtime part leaves
+the platform's register alone."""
 
+import pathlib
+import re
 import struct
 import sys
+import tempfile
 
-from rust_tools import firmware, llvm, run
+from rust_tools import build, firmware, llvm, run
 
 # A name in Rust's allocation interface, in the `alloc` crate, or in C's or Lean's.
 ALLOCATES = ("__rust_alloc", "__rust_dealloc", "__rust_realloc", "__rg_", "__rdl_",
@@ -20,7 +24,8 @@ def problems(elf, image):
     for core in ["lean_boot_tree_read", "lean_boot_memory_take", "lean_boot_handles_install",
                  "lean_boot_loader_next", "lean_boot_mapping_permit", "lean_boot_queue_receive",
                  "lean_boot_disk_refusal", "lean_boot_crc32", "lean_boot_gpt_entries",
-                 "lean_boot_fat_follow", "lean_boot_names_next"]:
+                 "lean_boot_fat_follow", "lean_boot_names_next", "lean_boot_variables_set",
+                 "lean_boot_boot_attempt", "lean_boot_option_read", "lean_boot_clock_date"]:
         if not any(core in name for name in names):
             yield f"the firmware has no {core}: its symbols are missing, or a core is"
     for name in names:
@@ -39,6 +44,24 @@ def problems(elf, image):
         yield "the header is not at the start of the image"
 
 
+def runtime_problems(image):
+    """What is wrong with the part that stays for the operating system. It is a file of
+    instructions without symbols, some constants among them."""
+    part = build("runtime", "-p", "lean-boot-runtime") / "lean-boot-runtime"
+    if part.read_bytes() not in image.read_bytes():
+        yield "the image does not hold the runtime part that was looked at"
+    with tempfile.TemporaryDirectory() as directory:
+        elf = pathlib.Path(directory) / "part.elf"
+        run([llvm("llvm-objcopy"), "-I", "binary", "-O", "elf64-littleaarch64", "--rename-section",
+             ".data=.text,code", part, elf])
+        listed = run([llvm("llvm-objdump"), "-d", "--no-show-raw-insn", elf])
+    if "\tret" not in listed:
+        yield "the runtime part could not be read"
+    for line in listed.splitlines():
+        if re.search(r"\b[xw]18\b", line):
+            yield f"the runtime part uses the platform's register: {line.strip()}"
+
+
 def found_at_zero(elf):
     """Whether the symbol `head` is at 0."""
     listed = run([llvm("llvm-nm"), elf]).splitlines()
@@ -48,7 +71,7 @@ def found_at_zero(elf):
 
 def main():
     elf, image = firmware()
-    found = list(problems(elf, image))
+    found = [*problems(elf, image), *runtime_problems(image)]
     for problem in found:
         print(problem, file=sys.stderr)
     size = struct.unpack_from("<Q", image.read_bytes(), 16)[0]

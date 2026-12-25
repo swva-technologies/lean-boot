@@ -17,17 +17,19 @@ use lean_boot::plan::{self, Problem};
 use lean_boot_handles::Table;
 use lean_boot_mapping::{Firmware, Tables, Words};
 use lean_boot_tree::{Findings, Kind};
-use lean_boot_uefi::tpl;
+use lean_boot_uefi::{Status, tpl};
 
+use crate::dates::Dates;
 use crate::devices::{self, Devices};
 use crate::filesystems::{Buffers, Volumes};
+use crate::hii::Packages;
 use crate::images::{self, Images};
 use crate::pointers::Reach;
 use crate::registers::{Console, Interrupts};
 use crate::shared::Around;
 use crate::state::{self, HANDLE_WORDS, LOADER_WORDS, State};
 use crate::time::{self, Clock};
-use crate::{collation, pages, path_services, processor, system, terminal};
+use crate::{collation, hii, manager, pages, path_services, processor, runtime, system, terminal};
 
 /// Findings there is room for. QEMU's `virt` board has 39.
 const FINDINGS: usize = 256;
@@ -369,6 +371,7 @@ fn boot(
         plan::map_console(&mut tables, found)?;
     }
     let interrupts = plan::interrupts(&mut tables, &findings)?;
+    let dates = Dates::find(&mut tables, &findings);
     // SAFETY: the core has found the image and the device tree in RAM, and mapped both: code
     // to execute, constants to read, and the rest, stack and borrowed memory included, as
     // data. That stays so whatever it is asked later. The tables live in memory borrowed for
@@ -386,11 +389,14 @@ fn boot(
     processor::allow_floating_point();
     // SAFETY: both sets of registers were just mapped as those of a device.
     let interrupts = unsafe { Interrupts::new(&interrupts) };
+    let mut memory_services = Services::new(map);
+    // The stack is not among what programs may not name, since they run on it.
+    let mut reach = Reach::new(tables, image.data..image.stack);
+    let (system, own) = runtime::load(&mut memory_services, &mut reach).map_err(full)?;
     state::begin(State {
-        memory: Services::new(map),
+        memory: memory_services,
         told: 0,
-        // The stack is not among what programs may not name, since they run on it.
-        reach: Reach::new(tables, image.data..image.stack),
+        reach,
         handles: Table::new(&mut memory.handles),
         uses: Uses::new(),
         watches: Watches::new(),
@@ -400,9 +406,13 @@ fn boot(
         devices: Devices::new(),
         volumes,
         buffers: &mut memory.buffers,
+        packages: Packages::new(),
         images: Images::new(),
         loader: &mut memory.loader,
-        system: 0,
+        own,
+        dates,
+        memory_attributes: 0,
+        system,
         leaving: false,
         ended: false,
     });
@@ -411,6 +421,7 @@ fn boot(
         images::name_firmware(s, &image.whole())?;
         path_services::make(s)?;
         collation::make(s)?;
+        hii::make(s)?;
         let around = Around {
             findings: &findings,
             tree: &place,
@@ -418,13 +429,24 @@ fn boot(
         };
         devices::start(s, &around)
     })
-    .map_err(|_| Problem::Memory(lean_boot_memory::Refusal::OutOfResources))?;
+    .map_err(full)?;
     time::return_to(tpl::APPLICATION);
     #[cfg(feature = "planted-faults")]
     planted::run(asked, &image, console);
     #[cfg(not(feature = "planted-faults"))]
     let _ = asked;
+    manager::run();
     Ok(())
+}
+
+/// The problem when there is no memory for what the firmware needs at the start.
+const fn full(_: Status) -> Problem {
+    Problem::Memory(lean_boot_memory::Refusal::OutOfResources)
+}
+
+/// How PSCI is called, as the runtime part has it.
+pub(crate) fn psci() -> u64 {
+    PSCI.load(Ordering::Relaxed).into()
 }
 
 /// Says what was found.
@@ -508,8 +530,8 @@ mod planted {
     use lean_boot_mapping::PAGE;
     use lean_boot_memory::{Kind, Place};
     use lean_boot_tree::Finding;
+    use lean_boot_uefi::Address;
     use lean_boot_uefi::protocols::{LOADED_IMAGE, LoadedImage};
-    use lean_boot_uefi::{Address, Status};
 
     /// Runs the program that the tests have put into memory, or causes the fault they ask for.
     ///

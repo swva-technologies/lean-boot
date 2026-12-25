@@ -5,7 +5,7 @@ Every UEFI service, and every protocol EBBR names or a boot loader is likely to 
 The first release follows UEFI 2.11, reduced to EBBR 2.4.0 (11 March 2026, the latest
 release when this was written on 24 December 2026).
 
-- **Yes**: implemented. The number is the plan's step. Those of steps 1 to 6
+- **Yes**: implemented. The number is the plan's step. Those of steps 1 to 7
   are built.
 - **Unsupported**: the function exists and returns `EFI_UNSUPPORTED`, or the other error
   named.
@@ -56,22 +56,22 @@ UEFI forbids its functions to allocate or free memory. One that does is called a
 
 ## Runtime services
 
-Until step 7 all of these exist and return `EFI_UNSUPPORTED`, but for `ResetSystem`, which works
-before the operating system sets its own addresses.
+These are in a small program of its own, in memory that stays for the operating system (D48).
 
 | Service | Before `ExitBootServices` | After | Notes |
 |---|---|---|---|
-| `GetTime`, `SetTime` | Yes, 7, if there is a clock; else unsupported | Unsupported | afterwards the clock is the operating system's, by EBBR |
+| `GetTime`, `SetTime` | Yes, 7, if there is a clock; else unsupported | Unsupported | seconds, from 1970 to 2106. The time zone is only given back. Afterwards the clock is the operating system's, by EBBR |
 | `GetWakeupTime`, `SetWakeupTime` | Unsupported | Unsupported | no wake-up device |
-| `SetVirtualAddressMap`, `ConvertPointer` | Unsupported | Yes, 7 | defined only for run time |
+| `SetVirtualAddressMap` | Unsupported | Yes, 7 | once. A map that does not hold all of the runtime part gives `EFI_NO_MAPPING`, and nothing changes |
+| `ConvertPointer` | Unsupported | Unsupported | only a program's own runtime driver calls it, while the addresses change. Such a driver is not told of that here, so none can go on after it (D48) |
 | `GetVariable`, `GetNextVariableName`, `QueryVariableInfo` | Yes, 7 | Yes, 7 | afterwards only variables marked for run time |
-| `SetVariable` | Yes, 7 | Unsupported | lost at power-off and at restart; see gap G9 of the [contract](PLATFORM_CONTRACT.md) |
+| `SetVariable` | Yes, 7 | Unsupported | 64 KiB for all, names among them, and 32 KiB for one (D11). Lost at power-off and at restart; see gap G9 of the [contract](PLATFORM_CONTRACT.md) |
 | `ResetSystem` | Yes, 4 | Yes, 7 | PSCI; every reset is a cold one. Before `ExitBootServices` the group `RESET_SYSTEM` is notified first, but not when the watchdog resets |
 | `GetNextHighMonotonicCount` | Unsupported | Unsupported | goes with the counter above |
 | `UpdateCapsule`, `QueryCapsuleCapabilities` | Unsupported | Unsupported | Odo replaces the firmware's image file, which EBBR calls an out-of-band update |
 
-`EFI_RT_PROPERTIES_TABLE` states `RuntimeServicesSupported = 0x25b0`: reading variables,
-their sizes, the two address services and reset.
+`EFI_RT_PROPERTIES_TABLE` states `RuntimeServicesSupported = 0x24b0`: reading variables,
+their sizes, setting the addresses and reset.
 
 **Variables with a special meaning.** `BootNext`, `BootOrder`, `Boot####` and `BootCurrent`
 work as UEFI says; `BootNext` is deleted before its option starts. `OsIndicationsSupported` is
@@ -91,7 +91,7 @@ work as UEFI says; `BootNext` is deleted before its option starts. `OsIndication
 | `EFI_RNG_PROTOCOL` | Yes, 5 | if there is an entropy device. One algorithm, `EFI_RNG_ALGORITHM_RAW` |
 | `EFI_SIMPLE_FILE_SYSTEM_PROTOCOL`, `EFI_FILE_PROTOCOL` | Yes, 6 | FAT12, FAT16, FAT32; read-only, so opening to write and writing return `EFI_WRITE_PROTECTED`, and `Delete` closes the file with `EFI_WARN_DELETE_FAILURE`. Revision 1, without the calls that do not wait. At most 64 files open at a time, and paths of 255 characters from the root on (D42, D45) |
 | `EFI_UNICODE_COLLATION_PROTOCOL` | Yes, 6 | required by EBBR. English, with the letters of Latin-1, and strings of at most 1,024 characters. Only under the GUID of the second protocol, which has the same functions (D46) |
-| `EFI_HII_DATABASE_PROTOCOL`, `EFI_HII_STRING_PROTOCOL` | Yes, 7 | required by EBBR "by EFI shell and for compliance testing". No boot loader we know of needs them; see the open point in [`DECISIONS.md`](DECISIONS.md) |
+| `EFI_HII_DATABASE_PROTOCOL`, `EFI_HII_STRING_PROTOCOL` | Yes, 7 | required by EBBR "by EFI shell and for compliance testing". No boot loader we know of needs them (D53). At most 64 lists of packages, and 32 functions that hear of changes. Forms, images and animations are kept and given back, and not read |
 | `EFI_MEMORY_ATTRIBUTE_PROTOCOL` | Absent | not in EBBR 2.4.0, though its next draft asks for it from firmware that enforces W^X. Some released arm64 shims crash when it is there ([Ubuntu bug 2037137](https://bugs.launchpad.net/bugs/2037137)). Decided with D8 |
 | `EFI_SIMPLE_NETWORK_PROTOCOL`, HTTP and PXE boot | Absent | network boot is out of scope. **Known gap**: EBBR requires the first on a platform with a network device, which an Odo guest may have |
 | `EFI_LOAD_FILE_PROTOCOL`, `EFI_LOAD_FILE2_PROTOCOL` | Absent | the firmware uses the first if a program installs it. GRUB and Linux use the second between themselves |
@@ -130,6 +130,23 @@ other programs beside them, and the 6.8.0-31 kernel. It also accepts all 23 arm6
 read from the packages of Debian 12 and 13: shim 16.1 with its two helpers, GRUB 2.06 and 2.12
 in four forms each, systemd-boot 252 and 257 with its stubs, and the kernels 6.1.0-50 and
 6.12.117, plain and for clouds. Fedora's have not been read yet.
+
+## What is started, and in which order
+
+1. `BootNext`, if it is set. It is deleted first, so it counts once.
+2. The options that `BootOrder` names.
+3. `\EFI\BOOT\BOOTAA64.EFI` on each file system, in the order in which they were found.
+
+An option that is missing, damaged, not active or not of the category for booting is passed over, and
+so is one whose file is missing or no program. A program that comes back is followed by the next thing
+to try. The debug console says each time what happened. When nothing is left, the firmware powers the
+guest off (D12). While a program of this list runs, `BootCurrent` holds its option's number, and the
+watchdog is set to five minutes.
+
+The device path of an option can be whole, or begin with a partition or with a file. A partition is
+found by its number and signature on any disk, and a file on every file system in turn. A path that ends with a disk
+or a partition stands for the fallback program there. The program gets a copy of the option's
+bytes for it.
 
 ## What is checked of a program's pointers
 
@@ -212,3 +229,30 @@ is one that the firmware made and that is not closed. The one of the name compar
 | `GetInfo` | the GUID: read. Size: read and write. Buffer: write, if it is large enough |
 | `SetInfo` | the GUID: read |
 | `StriColl`, `MetaiMatch`, `StrLwr`, `StrUpr`, `FatToStr`, `StrToFat` | these have no status, so with a bad pointer they change nothing or answer 0. Strings: read, up to the zero, within 1,024 characters, and write for those that are changed |
+
+The runtime services, until boot services end. After that the addresses are the operating system's,
+and nothing can check them.
+
+| Call | Checked |
+|---|---|
+| `GetVariable` | name: read, up to its zero, and at most 32 KiB. Vendor: read. Size: read and write. Attributes: write, if not 0. Data: write, if it is large enough |
+| `GetNextVariableName` | size: read and write. Name and vendor: read, and write for the answer. The name has its zero within the size |
+| `SetVariable` | name, vendor and data: read |
+| `QueryVariableInfo` | the three places: write |
+| `GetTime`, `SetTime` | time: write, or read. Capabilities: write, if not 0 |
+
+The HII protocols of step 7. Their first argument is not used.
+
+| Call | Checked |
+|---|---|
+| `NewPackageList`, `UpdatePackageList` | the list: read, all of the length it states. Its packages have to fill it, and each package of strings or of keyboard layouts has to make sense from its first byte to its last, or `EFI_INVALID_PARAMETER`. It is copied. The place: write |
+| `RemovePackageList`, `UnregisterPackageNotify` | the handle is one that was given out and is still there |
+| `ListPackageLists`, `ExportPackageLists` | size: read and write. GUID: read, for the kind that has one. Buffer: write, if it is large enough |
+| `RegisterPackageNotify` | GUID as above. The function: code. The place: write |
+| `FindKeyboardLayouts`, `GetKeyboardLayout`, `SetKeyboardLayout` | size: read and write. GUID: read. Buffer: write, if it is large enough |
+| `GetPackageListHandle` | the place: write |
+| `NewString`, `SetString` | strings: read, up to the zero. Languages: read, at most 127 characters. A font: read, and one that the database has. The number's place: write |
+| `GetString`, `GetLanguages`, `GetSecondaryLanguages` | size: read and write. Buffer: write, if it is large enough. The font's place: write, if not 0 |
+
+A function that hears of changes learns where the package is in the database, so a program can write
+there. Each use reads the package with the same care again.

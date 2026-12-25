@@ -40,25 +40,25 @@ pub(crate) fn make(s: &mut State) -> Result<(), Status> {
 }
 
 /// Bytes copied out of the memory of programs, since the answer goes there too.
-struct Copied {
+pub(crate) struct Copied {
     bytes: [u8; 2 * LONGEST_PATH],
     length: usize,
 }
 
 impl Copied {
-    const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             bytes: [0; _],
             length: 0,
         }
     }
 
-    fn get(&self) -> &[u8] {
+    pub(crate) fn get(&self) -> &[u8] {
         self.bytes.get(..self.length).unwrap_or_default()
     }
 
     /// Adds bytes. `None` if there is no room.
-    fn add(&mut self, bytes: &[u8]) -> Option<()> {
+    pub(crate) fn add(&mut self, bytes: &[u8]) -> Option<()> {
         let end = self.length.checked_add(bytes.len())?;
         let place = self.bytes.get_mut(self.length..end)?;
         place.copy_from_slice(bytes);
@@ -80,7 +80,7 @@ impl Copied {
     }
 
     /// Puts all of it into a new block, unless it is longer than a path may be.
-    fn publish(&self, s: &mut State) -> Option<Address> {
+    pub(crate) fn publish(&self, s: &mut State) -> Option<Address> {
         if self.length > LONGEST_PATH {
             return None;
         }

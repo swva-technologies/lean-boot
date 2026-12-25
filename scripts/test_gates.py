@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: MIT
 """Breaks what each gate checks, in a copy of the tree, and expects the gate to fail."""
 
+import os
 import pathlib
+import queue
 import shutil
 import subprocess
 import sys
@@ -37,6 +39,8 @@ IMAGES = "rust/lean-boot/src/images.rs"
 VIRTIO = "rust/lean-boot/src/virtio.rs"
 SYSTEMS = "rust/lean-boot/src/filesystems.rs"
 FILES = "rust/lean-boot/src/files.rs"
+MANAGER = "rust/lean-boot/src/manager.rs"
+PART = "rust/lean-boot-runtime/src/part.rs"
 HEADER = "-- SPDX-License-Identifier: MIT\n"
 DOC = "/-- Planted. -/\n"
 
@@ -296,18 +300,101 @@ CASES = [
     ("another answer about page tables",
      replace("rust/lean-boot-test/MappingVectors.lean", ".inRam => 5", ".inRam => 4"),
      REPLAY, "page tables, compiled from Lean: after"),
+    ("a variable that is changed with other attributes",
+     replace("lean/LeanBoot/Core/Variables.lean", "load m (p + 4) ≠ attributes then", "load m (p + 4) < attributes then"),
+     LEAN, "Refinement/Variables"),
+    ("a boot order that goes past its end",
+     replace("lean/LeanBoot/Core/BootOrder.lean", "if i < d / 2 then", "if i ≤ d / 2 then"), LEAN, "Refinement/BootOrder"),
+    ("a load option that starts though it is not active",
+     replace("lean/LeanBoot/Core/LoadOption.lean", "t.word 0 % 2 = 1 &&", "t.word 0 % 2 < 2 &&"),
+     LEAN, "Refinement/LoadOption"),
+    ("a leap day in the year 2100",
+     replace("lean/LeanBoot/Core/Clock.lean", "(year % 100 != 0 || year % 400 == 0)", "(year % 100 != 0 || year % 100 == 0)"),
+     LEAN, "Refinement/Clock"),
+    ("another answer about the variables",
+     replace("rust/lean-boot-test/VariableVectors.lean", "| none => [1, 0]", "| none => [2, 0]"),
+     REPLAY, "variables, compiled from Lean: after"),
+    ("another answer about a load option",
+     replace("rust/lean-boot-test/BootVectors.lean", "| .off => [2, 0", "| .off => [1, 0"), REPLAY, "compiled from Lean: after"),
+    ("a runtime part that uses the platform's register",
+     replace(PART, '    "mov x3, x0",\n', '    "mov x18, x0",\n    "mov x3, x18",\n'),
+     IMAGE, "uses the platform's register"),
+    ("a runtime part that can panic",
+     replace(PART, "    own.moved = 1;\n", "    own.moved = 1;\n    assert!(size != 77);\n"),
+     IMAGE, "the_runtime_part_can_panic"),
+    ("a runtime part that holds an address",
+     append(PART, "#[used]\nstatic PLANTED: extern \"efiapi\" fn(u32, Status, u64, Address) = reset_system;\n"),
+     IMAGE, "the runtime part holds an address"),
+    ("a runtime table that is moved and not sealed",
+     replace(PART, "(*table).crc32 = sum;", "(*table).crc32 = !sum;"), firmware("new addresses"), "moved.rs:"),
+    ("a next option that counts more than once",
+     replace(MANAGER, "if next.0 != 0 {", "if next.0 == 1 {"), firmware("load options"), "FAILED  load options"),
+    ("a program that is started without its load options",
+     replace(MANAGER, "with(|s| give(s, handle, what.data));", "with(|s| give(s, handle, what.data).or(Ok((0, 0))));"),
+     firmware("load options"), "FAILED  a machine without memory"),
+    ("an option's program without a watchdog",
+     replace(MANAGER, "        time::set_watchdog(s, PATIENCE);\n", "        time::set_watchdog(s, PATIENCE * 0);\n"),
+     firmware("does not end"), "FAILED  a started option"),
+    ("an update that takes packages with another GUID",
+     replace("rust/lean-boot/src/packages.rs", "(found.kind, found.guid) == (of.kind, of.guid)", "found.kind == of.kind"),
+     firmware("every service"), "packages.rs:"),
+    ("strings that are not looked at",
+     replace("rust/lean-boot/src/packages.rs", "measure(package).is_some()", "!package.is_empty()"),
+     firmware("every service"), "packages.rs:"),
 ]
 
 
-def run(case):
+WORKERS = 4
+# What builds make. That of Cargo is used again for the next fault in the same copy.
+BUILT = {".git", ".lake", "target", "__pycache__"}
+
+
+def contents(tree):
+    """Every file that is not built."""
+    found = {}
+    for directory, names, files in os.walk(tree):
+        names[:] = [name for name in names if name not in BUILT]
+        paths = [pathlib.Path(directory) / name for name in files]
+        found |= {path: path.read_bytes() for path in paths}
+    return found
+
+
+class Copy:
+    """A copy of the tree, which one fault after the other is planted in."""
+
+    def __init__(self, directory):
+        self.tree = pathlib.Path(directory) / "tree"
+        shutil.copytree(ROOT, self.tree, ignore=shutil.ignore_patterns(".git", "target"))
+        subprocess.run(["git", "init", "-q"], cwd=self.tree, check=True)
+        self.good = contents(self.tree)
+
+    def restore(self):
+        """Takes a fault out. Each file that it changed is written again, and so is newer than
+        what was built from it."""
+        now = contents(self.tree)
+        changed = {path for path in now.keys() | self.good.keys() if now.get(path) != self.good.get(path)}
+        for path in changed:
+            if path in self.good:
+                path.write_bytes(self.good[path])
+            else:
+                path.unlink()
+        # Lean's own builds go by what files hold, so those of the good tree are good again.
+        if any(path.is_relative_to(self.tree / "lean") for path in changed):
+            shutil.rmtree(self.tree / ".lake", ignore_errors=True)
+            if (ROOT / ".lake").exists():
+                shutil.copytree(ROOT / ".lake", self.tree / ".lake")
+
+
+def run(case, copies):
     """What the gate missed, or `None` if it caught the fault."""
     _, change, gate, expected = case
-    with tempfile.TemporaryDirectory() as directory:
-        tree = pathlib.Path(directory) / "tree"
-        shutil.copytree(ROOT, tree, ignore=shutil.ignore_patterns(".git", "target"))
-        subprocess.run(["git", "init", "-q"], cwd=tree, check=True)
-        change(tree)
-        done = subprocess.run(gate, cwd=tree, capture_output=True, text=True)
+    copy = copies.get()
+    try:
+        change(copy.tree)
+        done = subprocess.run(gate, cwd=copy.tree, capture_output=True, text=True)
+        copy.restore()
+    finally:
+        copies.put(copy)
     said = done.stdout + done.stderr
     if done.returncode != 0 and expected in said:
         return None
@@ -319,8 +406,11 @@ def main():
     words = sys.argv[1:]
     cases = [c for c in CASES if not words or any(word in c[0] for word in words)]
     failed = 0
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        for case, missed in zip(cases, pool.map(run, cases)):
+    with tempfile.TemporaryDirectory() as directory, ThreadPoolExecutor(WORKERS) as pool:
+        copies = queue.SimpleQueue()
+        for i in range(min(WORKERS, len(cases))):
+            copies.put(Copy(pathlib.Path(directory) / str(i)))
+        for case, missed in zip(cases, pool.map(lambda case: run(case, copies), cases)):
             failed += missed is not None
             print(f"MISSED  {case[0]}: {missed}" if missed else f"ok      {case[0]}")
     print(f"gates: {len(cases) - failed} of {len(cases)} planted faults caught")

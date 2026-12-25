@@ -115,6 +115,37 @@ impl<'w, const W: usize> Services<'w, W> {
         self.0.allocate_pages(kind, place, count).map_err(status)
     }
 
+    /// Allocates pages that start at a multiple of `align` pages. Answers with an address.
+    ///
+    /// # Errors
+    ///
+    /// UEFI's status.
+    pub fn allocate_aligned(&mut self, kind: Kind, count: u64, align: u64) -> Result<u64, Status> {
+        const FULL: Status = Status::OUT_OF_RESOURCES;
+        let align = align.max(1);
+        // Enough for such a start to be in it, and then the rest goes back.
+        let more = align.saturating_sub(1);
+        let all = count.checked_add(more).ok_or(FULL)?;
+        let step = align.checked_mul(PAGE).ok_or(FULL)?;
+        let first = self.allocate_pages(Place::ANY, kind, all)?;
+        let start = first.checked_next_multiple_of(step).ok_or(FULL)?;
+        let before = start.saturating_sub(first).div_ceil(PAGE);
+        let end = start.saturating_add(count.saturating_mul(PAGE));
+        for (from, pages) in [(first, before), (end, more.saturating_sub(before))] {
+            if pages == 0 {
+                continue;
+            }
+            if let Err(status) = self.free_pages(from, pages) {
+                // The map has no room for one more entry. All that is left goes back.
+                let left = if from == first { first } else { start };
+                let gone = left.saturating_sub(first).div_ceil(PAGE);
+                let _ = self.free_pages(left, all.saturating_sub(gone));
+                return Err(status);
+            }
+        }
+        Ok(start)
+    }
+
     /// `FreePages`.
     ///
     /// # Errors
@@ -176,6 +207,17 @@ impl<'w, const W: usize> Services<'w, W> {
     #[must_use]
     pub const fn key(&self) -> u64 {
         self.0.key()
+    }
+
+    /// How many entries there are.
+    #[must_use]
+    pub const fn count(&self) -> u64 {
+        self.0.count()
+    }
+
+    /// One of them.
+    pub fn entry(&mut self, i: u64) -> Option<Entry> {
+        self.0.entry(i)
     }
 
     /// The entry that holds an address.
@@ -252,6 +294,30 @@ mod tests {
                 [6, 0x400f_0000, 16, 1 << 63 | 8]
             ]
         );
+    }
+
+    #[test]
+    fn what_is_aligned_takes_no_more_than_it_needs() {
+        let mut words = [0; WORDS];
+        let mut services = services(&mut words);
+        let data = Kind::LOADER_DATA;
+        services.allocate_pages(Place::ANY, data, 1).unwrap();
+        let free = |s: &mut Services<'_, WORDS>| -> u64 {
+            let (entries, _) = read(s);
+            entries.iter().filter(|e| e[0] == 7).map(|e| e[2]).sum()
+        };
+        let before = free(&mut services);
+        for (count, align) in [(3, 16), (16, 16), (1, 0), (5, 1), (2, 3), (1, 64)] {
+            let start = services.allocate_aligned(data, count, align).unwrap();
+            assert_eq!(start % (align.max(1) * PAGE), 0);
+            assert_eq!(free(&mut services), before - count);
+            assert_eq!(services.free_pages(start, count), Ok(()));
+            assert_eq!(free(&mut services), before);
+        }
+        for (count, align) in [(1, 257), (1, u64::MAX), (u64::MAX, 2)] {
+            assert!(services.allocate_aligned(data, count, align).is_err());
+            assert_eq!(free(&mut services), before);
+        }
     }
 
     #[test]

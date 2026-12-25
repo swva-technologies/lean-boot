@@ -10,6 +10,7 @@
 
 pub mod devices;
 pub mod files;
+pub mod hii;
 pub mod protocols;
 pub mod tables;
 
@@ -57,6 +58,12 @@ impl Status {
     pub const NOT_FOUND: Self = Self::error(14);
     /// `EFI_ACCESS_DENIED`.
     pub const ACCESS_DENIED: Self = Self::error(15);
+    /// `EFI_ABORTED`.
+    pub const ABORTED: Self = Self::error(21);
+    /// `EFI_INVALID_LANGUAGE`.
+    pub const INVALID_LANGUAGE: Self = Self::error(32);
+    /// `EFI_NO_MAPPING`.
+    pub const NO_MAPPING: Self = Self::error(17);
     /// `EFI_ALREADY_STARTED`.
     pub const ALREADY_STARTED: Self = Self::error(20);
     /// `EFI_WARN_UNKNOWN_GLYPH`, which is a warning.
@@ -171,6 +178,13 @@ pub mod groups {
         0x13fb,
         0x485a,
         [0xa8, 0xda, 0xa3, 0xdd, 0x79, 0x12, 0xcb, 0x6b],
+    );
+    /// `EFI_HII_SET_KEYBOARD_LAYOUT_EVENT_GUID`.
+    pub const KEYBOARD_LAYOUT: Guid = Guid::new(
+        0x1498_2a4f,
+        0xb0ed,
+        0x45b8,
+        [0xa8, 0x11, 0x5a, 0x7a, 0x9b, 0xc2, 0x32, 0xdf],
     );
 }
 

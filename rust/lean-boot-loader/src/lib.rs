@@ -149,6 +149,12 @@ impl<const W: usize> Program<'_, '_, W> {
         self.read::<4>()
     }
 
+    /// It has to start at a multiple of so many pages. 0 is as good as 1.
+    #[must_use]
+    pub const fn align(&self) -> u64 {
+        self.read::<14>()
+    }
+
     /// The headers and the sections, in the order of their addresses.
     pub fn parts(&self) -> impl Iterator<Item = Part> {
         let (rows, _) = self

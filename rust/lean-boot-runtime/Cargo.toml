@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "lean-boot-runtime"
+description = "The part of the firmware that stays for the operating system"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lean-boot-crc32 = { path = "../lean-boot-crc32" }
+lean-boot-uefi = { path = "../lean-boot-uefi" }
+lean-boot-variables = { path = "../lean-boot-variables" }
+
+[lints]
+workspace = true

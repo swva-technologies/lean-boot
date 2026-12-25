@@ -4,7 +4,10 @@
 
 use lean_boot_mapping::PAGE;
 use lean_boot_memory::{Kind, Place};
-use lean_boot_uefi::protocols::DEVICE_TREE_TABLE;
+use lean_boot_runtime::{Properties, TABLES, Tables, VENDOR};
+use lean_boot_uefi::protocols::{
+    DEVICE_TREE_TABLE, MEMORY_ATTRIBUTES_TABLE, RUNTIME_PROPERTIES_TABLE,
+};
 use lean_boot_uefi::tables::{
     BootServices, ConfigurationTable, Header, REVISION, RuntimeServices, SystemTable,
 };
@@ -13,25 +16,10 @@ use lean_boot_uefi::{Address, Guid, Handle, Status, groups};
 use crate::protocols as p;
 use crate::services::{self, serve};
 use crate::state::{State, with};
-use crate::{calls, controllers, images, terminal, time};
-
-/// The most configuration tables.
-const TABLES: usize = 32;
-/// Who made the firmware.
-const VENDOR: &[u8] = b"lean-boot\0";
-
-/// The tables that stay for the operating system.
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct Kept {
-    system: SystemTable,
-    runtime: RuntimeServices,
-    configuration: [ConfigurationTable; TABLES],
-    vendor: [u16; VENDOR.len()],
-}
+use crate::{calls, controllers, images, runtime, terminal, time};
 
 /// A header, whose checksum is set later.
-fn header(signature: u64, size: usize) -> Header {
+pub(crate) fn header(signature: u64, size: usize) -> Header {
     Header {
         signature,
         revision: REVISION,
@@ -93,38 +81,6 @@ fn boot_services() -> BootServices {
     }
 }
 
-/// Makes a function that takes some arguments and refuses.
-macro_rules! refuses {
-    ($($type:ty),*) => {{
-        extern "efiapi" fn refuse($(_: $type),*) -> Status {
-            Status::UNSUPPORTED
-        }
-        refuse
-    }};
-}
-
-/// The runtime services. Until the firmware has a part that outlives boot services, all but
-/// the reset refuse.
-fn runtime_services() -> RuntimeServices {
-    RuntimeServices {
-        header: header(RuntimeServices::SIGNATURE, size_of::<RuntimeServices>()),
-        get_time: refuses!(Address, Address),
-        set_time: refuses!(Address),
-        get_wakeup_time: refuses!(Address, Address, Address),
-        set_wakeup_time: refuses!(u8, Address),
-        set_virtual_address_map: refuses!(u64, u64, u32, Address),
-        convert_pointer: refuses!(u64, Address),
-        get_variable: refuses!(Address, Address, Address, Address, Address),
-        get_next_variable_name: refuses!(Address, Address, Address),
-        set_variable: refuses!(Address, Address, u32, u64, Address),
-        get_next_high_monotonic_count: refuses!(Address),
-        reset_system: services::reset_system,
-        update_capsule: refuses!(Address, u64, Address),
-        query_capsule_capabilities: refuses!(Address, u64, Address, Address),
-        query_variable_info: refuses!(u32, Address, Address, Address),
-    }
-}
-
 /// Sets the checksum of the table at an address, which starts with a header.
 fn seal(s: &mut State, at: Address, size: usize) -> Result<(), Status> {
     let place = at.saturating_add(core::mem::offset_of!(Header, crc32) as u64);
@@ -133,14 +89,13 @@ fn seal(s: &mut State, at: Address, size: usize) -> Result<(), Status> {
     s.reach.store(place, sum)
 }
 
-/// Makes the tables, in memory of their own, with a copy of the device tree.
+/// Makes the tables, in the memory of the runtime part, with a copy of the device tree.
 pub(crate) fn make(s: &mut State, tree: &[u8]) -> Result<(), Status> {
     let pages = |size: usize| (size as u64).div_ceil(PAGE);
-    let kept = s
-        .memory
-        .allocate_pages(Place::ANY, Kind::RUNTIME_DATA, pages(size_of::<Kept>()))?;
+    let kept = s.system;
     let boot_size = size_of::<BootServices>();
     let boot = s.memory.allocate_pool(Kind::BOOT_DATA, boot_size as u64)?;
+    s.memory_attributes = s.memory.allocate_pages(Place::ANY, Kind::BOOT_DATA, 1)?;
     let copy = Kind::ACPI_RECLAIM;
     let copy = s
         .memory
@@ -150,26 +105,28 @@ pub(crate) fn make(s: &mut State, tree: &[u8]) -> Result<(), Status> {
         .copy_from_slice(tree);
 
     let at = |offset: usize| kept.saturating_add(offset as u64);
-    let runtime = at(core::mem::offset_of!(Kept, runtime));
+    let services = at(core::mem::offset_of!(Tables, runtime));
     let nothing = ConfigurationTable {
         name: Guid([0; 16]),
         table: 0,
     };
     let mut configuration = [nothing; TABLES];
-    if let Some(first) = configuration.first_mut() {
-        *first = ConfigurationTable {
-            name: DEVICE_TREE_TABLE,
-            table: copy,
-        };
+    let told = [
+        (DEVICE_TREE_TABLE, copy),
+        (RUNTIME_PROPERTIES_TABLE, runtime::properties(kept)),
+        (MEMORY_ATTRIBUTES_TABLE, s.memory_attributes),
+    ];
+    for (to, (name, table)) in configuration.iter_mut().zip(told) {
+        *to = ConfigurationTable { name, table };
     }
     let mut vendor = [0; VENDOR.len()];
     for (to, from) in vendor.iter_mut().zip(VENDOR) {
         *to = u16::from(*from);
     }
-    let tables = Kept {
+    let tables = Tables {
         system: SystemTable {
             header: header(SystemTable::SIGNATURE, size_of::<SystemTable>()),
-            firmware_vendor: at(core::mem::offset_of!(Kept, vendor)),
+            firmware_vendor: at(core::mem::offset_of!(Tables, vendor)),
             firmware_revision: 0,
             padding: 0,
             // `set_console` fills these in.
@@ -179,20 +136,21 @@ pub(crate) fn make(s: &mut State, tree: &[u8]) -> Result<(), Status> {
             console_out: 0,
             standard_error_handle: 0,
             standard_error: 0,
-            runtime_services: runtime,
+            runtime_services: services,
             boot_services: boot,
-            configuration_count: 1,
-            configuration_tables: at(core::mem::offset_of!(Kept, configuration)),
+            configuration_count: told.len() as u64,
+            configuration_tables: at(core::mem::offset_of!(Tables, configuration)),
         },
-        runtime: runtime_services(),
+        runtime: runtime::services(kept),
+        properties: Properties::AFTER,
         configuration,
         vendor,
     };
     s.reach.store(kept, tables)?;
     s.reach.store(boot, boot_services())?;
-    s.system = kept;
+    runtime::describe(s, s.memory_attributes)?;
     seal(s, boot, boot_size)?;
-    seal(s, runtime, size_of::<RuntimeServices>())?;
+    seal(s, services, size_of::<RuntimeServices>())?;
     seal(s, kept, size_of::<SystemTable>())
 }
 
@@ -203,7 +161,7 @@ extern "efiapi" fn install_configuration_table(name: Address, table: Address) ->
         let mut system: SystemTable = s.reach.load(s.system)?;
         let at = s
             .system
-            .saturating_add(core::mem::offset_of!(Kept, configuration) as u64);
+            .saturating_add(core::mem::offset_of!(Tables, configuration) as u64);
         let mut tables = [None; TABLES];
         let count = usize::try_from(system.configuration_count).unwrap_or(TABLES);
         let places = (at..).step_by(size_of::<ConfigurationTable>());
@@ -307,6 +265,9 @@ pub(crate) fn exit_boot_services(image: Handle, key: u64) -> Result<(), Status> 
     crate::processor::mask();
     with(|s| {
         s.ended = true;
+        runtime::end(s.own);
+        // Every entry of the map is what the operating system was told.
+        let _ = runtime::describe(s, s.memory_attributes);
         let _ = withdraw(s);
     });
     Ok(())

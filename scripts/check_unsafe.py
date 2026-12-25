@@ -19,6 +19,8 @@ from rust_tools import PROGRAM_TARGET, RUST, TARGET, run
 # Each file, and how many uses of `unsafe` the compiler sees in it.
 ALLOWED = {
     # The faces of the cores, with the declarations their build scripts write.
+    "lean-boot-clock/src/lib.rs": 2,
+    "lean-boot-clock: calls.rs": 1,
     "lean-boot-crc32/src/lib.rs": 1,
     "lean-boot-crc32: calls.rs": 1,
     "lean-boot-device/src/calls.rs": 1,
@@ -35,12 +37,18 @@ ALLOWED = {
     "lean-boot-memory: calls.rs": 1,
     "lean-boot-names/src/lib.rs": 2,
     "lean-boot-names: calls.rs": 1,
+    "lean-boot-option/src/lib.rs": 1,
+    "lean-boot-option: calls.rs": 1,
+    "lean-boot-order/src/lib.rs": 1,
+    "lean-boot-order: calls.rs": 1,
     "lean-boot-partition/src/lib.rs": 4,
     "lean-boot-partition: calls.rs": 1,
     "lean-boot-queue/src/lib.rs": 3,
     "lean-boot-queue: calls.rs": 1,
     "lean-boot-tree/src/lib.rs": 2,
     "lean-boot-tree: calls.rs": 1,
+    "lean-boot-variables/src/lib.rs": 6,
+    "lean-boot-variables: calls.rs": 1,
     # The firmware: startup, page tables, device registers, and memory that devices share.
     "lean-boot/src/start.rs": 15,
     "lean-boot/src/pages.rs": 6,
@@ -48,14 +56,17 @@ ALLOWED = {
     "lean-boot/src/shared.rs": 3,
     "lean-boot/src/processor.rs": 8,
     # Its calls into programs, the pointers they give it, and its one shared state.
-    "lean-boot/src/calls.rs": 17,
-    "lean-boot/src/pointers.rs": 17,
+    "lean-boot/src/calls.rs": 19,
+    "lean-boot/src/pointers.rs": 19,
     "lean-boot/src/state.rs": 1,
+    # The part that stays for the operating system, which gives it pointers too.
+    "lean-boot-runtime/src/part.rs": 24,
     # The test programs, which are never part of the firmware.
     "lean-boot-test/src/bare_metal.rs": None,
+    "lean-boot-init/src/main.rs": None,
     **{f"lean-boot-guest/src/{name}.rs": None for name in (
         "child", "devices", "drivers", "events", "faults", "files", "guest", "handles", "images", "leave",
-        "memory", "paths", "tables")},
+        "memory", "moved", "options", "packages", "paths", "tables", "variables")},
 }
 
 

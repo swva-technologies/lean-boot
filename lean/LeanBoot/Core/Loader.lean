@@ -19,6 +19,7 @@ The answers and what has to be remembered are in the caller's words:
 | 11 | 1 once a part holds the start of the program |
 | 12 | where the table of relocations is in the file, plus 1, or 0 |
 | 13 | the word to relocate |
+| 14 | of how many pages its start has to be a multiple |
 | 32 on | the parts, 4 words each: place in the file, length, first page, `4 * pages + access` |
 
 An access is 0 for constants, 1 for data and 2 for code. `LeanBoot.Refinement.Loader` proves
@@ -103,8 +104,9 @@ def body (t : @& Input n) (optional table count size headers : UInt64) (m : Mem 
     let many := 5 < load t (optional + 108)
     let address := if many then load t (optional + 152) else 0
     let length := if many then load t (optional + 156) else 0
-    let m := put (put (put (put m 1 (up size)) 2 entry)
-      3 (load t (optional + 24) + 4294967296 * load t (optional + 28))) 4 (t.half (optional + 68))
+    let m := put (put (put (put (put m 1 (up size)) 2 entry)
+      3 (load t (optional + 24) + 4294967296 * load t (optional + 28))) 4 (t.half (optional + 68)))
+      14 (up (load t (optional + 32)))
     let m := add m 0 0 headers 0 (up headers) 0 entry address length h
     settle (sections t table count entry address length m) count entry length
   else put m 0 4

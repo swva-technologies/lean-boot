@@ -14,6 +14,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use lean_boot::events::Notification;
 use lean_boot_uefi::devices::{KeyData, KeyNotify};
 use lean_boot_uefi::files::LoadFile;
+use lean_boot_uefi::hii::{List, PackageNotify};
 use lean_boot_uefi::protocols::{Offer, Stop, Unload};
 use lean_boot_uefi::tables::Notify;
 use lean_boot_uefi::{Address, Handle, Status};
@@ -212,4 +213,18 @@ pub(crate) fn tell_of_key(function: Address, key: &KeyData) {
     let function = function!(function, KeyNotify);
     // SAFETY: the program registered the function for this. What it answers does not matter.
     let _ = unsafe { function(ptr::from_ref(key).expose_provenance() as u64) };
+}
+
+/// Calls a function that hears of changes in the HII database.
+pub(crate) fn tell_of_package(
+    function: Address,
+    kind: u8,
+    guid: Address,
+    package: Address,
+    list: List,
+    news: u64,
+) {
+    let function = function!(function, PackageNotify);
+    // SAFETY: the program registered the function for this. What it answers does not matter.
+    let _ = unsafe { function(kind, guid, package, list, news) };
 }
