@@ -84,7 +84,7 @@ theorem Stands.tick {first base p : Nat} {o : List Node} {reading : Bool} {found
   have ht := s.top
   cases reading with
   | false =>
-    simp only [Bool.false_eq_true, if_false, Mem.rounds_tick] at ht ⊢; omega
+    simp only [Bool.false_eq_true, ite_false, Mem.rounds_tick] at ht ⊢; omega
   | true =>
     obtain ⟨a, rest, e, h1, h2, hk, hr⟩ := ht
     refine ⟨a, rest, e, h1, h2, fun hl => (hk hl).keeps (Keeps.refl [] m) (by simp), ?_⟩
@@ -102,7 +102,7 @@ theorem Stands.quiet {l : List Nat} {m' : Mem w} {r first base p : Nat} {o : Lis
     s.settled.keeps q.keeps ⟨no 6 (by omega), no 7 (by omega), no 8 (by omega)⟩, ?_, s.after⟩
   have ht := s.top
   cases reading with
-  | false => simp only [Bool.false_eq_true, if_false] at ht ⊢; omega
+  | false => simp only [Bool.false_eq_true, ite_false] at ht ⊢; omega
   | true =>
     obtain ⟨a, rest, e, h1, h2, hk, hr⟩ := ht
     exact ⟨a, rest, e, h1, h2, fun hl' => (hk hl').keeps q.keeps fun j hj => Or.inl (hl j hj),
@@ -116,7 +116,7 @@ theorem Stands.advance {first base base' p p' : Nat} {o : List Node} {reading : 
     Nat.le_trans s.after hp⟩
   have ht := s.top
   cases reading with
-  | false => simp only [Bool.false_eq_true, if_false] at ht ⊢; omega
+  | false => simp only [Bool.false_eq_true, ite_false] at ht ⊢; omega
   | true =>
     obtain ⟨a, rest, e, h1, h2, hk, hr⟩ := ht
     refine ⟨a, rest, e, h1, by omega, fun hl => ?_, by omega⟩
@@ -130,7 +130,7 @@ theorem Stands.refuse {first base base' p : Nat} {o : List Node} {reading : Bool
   refine ⟨s.status, ?_⟩
   have ht := s.top
   cases reading with
-  | false => simp only [Bool.false_eq_true, if_false] at ht; omega
+  | false => simp only [Bool.false_eq_true, ite_false] at ht; omega
   | true => obtain ⟨a, rest, e, h1, h2, hk, hr⟩ := ht; omega
 
 theorem walk_did (hf : Fits n h) {strings size stop p : UInt64} {found : List Finding}
@@ -169,16 +169,16 @@ theorem walk_did (hf : Fits n h) {strings size stop p : UInt64} {found : List Fi
   rw [Spec.DeviceTree.walk, ← he] at e
   simp only [lt]
   by_cases c : stop.toNat < p'.toNat + 4
-  · simp only [if_pos c]
+  · simp only [ite_eq_left c]
     exact refused e (by simp [token?, c])
-  simp only [if_neg c]
+  simp only [ite_eq_right c]
   have hT := cell_eq t p' (by omega)
   have is_ : ∀ k : UInt64, (t.cell p' = k) = (t.view.big p'.toNat 4 = k.toNat) := by
     intro k; rw [← UInt64.toNat_inj, hT]
   simp only [is_, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
   by_cases t3 : t.view.big p'.toNat 4 = 3
   case pos =>
-    simp only [t3, if_true, Mem.word_eq, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
+    simp only [t3, ite_true, Mem.word_eq, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
     have e8 : (p' + 8).toNat = p'.toNat + 8 := by
       simp only [UInt64.toNat_add, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega
     have e12 : (p' + 12).toNat = p'.toNat + 12 := by
@@ -187,7 +187,7 @@ theorem walk_did (hf : Fits n h) {strings size stop p : UInt64} {found : List Fi
       rw [UInt64.lt_iff_toNat_lt, e12]
     simp only [l12]
     by_cases c12 : stop.toNat < p'.toNat + 12
-    · simp only [c12, or_true, if_true]
+    · simp only [c12, or_true, ite_true]
       exact refused e (by simp [token?, c, t3, c12])
     have h4 := cell_eq t (p' + 4) (by omega)
     have h8 := cell_eq t (p' + 8) (by omega)
@@ -202,7 +202,7 @@ theorem walk_did (hf : Fits n h) {strings size stop p : UInt64} {found : List Fi
     simp only [llen]
     have hph := s.phase
     by_cases cl : stop.toNat < p'.toNat + 12 + t.view.big (p'.toNat + 4) 4
-    · simp only [cl, if_true]
+    · simp only [cl, ite_true]
       rw [ite_self]
       exact refused e (by simp [token?, c, t3, c12, cl])
     have tok : token? t.view stop.toNat p'.toNat = some (.property (t.view.big (p'.toNat + 8) 4)
@@ -213,12 +213,12 @@ theorem walk_did (hf : Fits n h) {strings size stop p : UInt64} {found : List Fi
     have al := align_le (p'.toNat + 12 + t.view.big (p'.toNat + 4) 4)
     cases reading with
     | false =>
-      simp only [hph, Bool.false_eq_true, if_false, true_or, if_true]
+      simp only [hph, Bool.false_eq_true, ite_false, true_or, ite_true]
       exact refused e rfl
     | true =>
       obtain ⟨a, rest, rfl, g1, g2, hk, hr⟩ := s.top
       simp only at e
-      simp only [hph, if_true, c12, cl, or_false, if_false, show ((1 : UInt64) = 0) = False by decide]
+      simp only [hph, ite_true, c12, cl, or_false, ite_false, show ((1 : UInt64) = 0) = False by decide]
       have eal := align_eq (p' + 12 + t.cell (p' + 4)) (by omega)
       rw [elen] at eal
       refine ⟨by omega, _, true, found', ?_, by rw [eal]; exact e⟩
@@ -240,8 +240,8 @@ theorem walk_did (hf : Fits n h) {strings size stop p : UInt64} {found : List Fi
       · have := q.rounds; simp only; omega
   by_cases t1 : t.view.big p'.toNat 4 = 1
   case pos =>
-    simp only [t1, if_true, Mem.word_eq, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-      show (1 = 3) = False by simp, if_false]
+    simp only [t1, ite_true, Mem.word_eq, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
+      show (1 = 3) = False by simp, ite_false]
     have fz := firstZero_eq (t := t) (m := m1) (p' + 4) stop (by omega) (by omega)
     rw [e4] at fz
     have tok : token? t.view stop.toNat p'.toNat =
@@ -255,7 +255,7 @@ theorem walk_did (hf : Fits n h) {strings size stop p : UInt64} {found : List Fi
     | none =>
       obtain ⟨q, hz13⟩ := fz
       rw [e4] at q
-      simp only [hz13, if_true]
+      simp only [hz13, ite_true]
       have s2 := s.quiet q (by simp)
       simp only [Option.map_none] at e
       subst e
@@ -263,13 +263,13 @@ theorem walk_did (hf : Fits n h) {strings size stop p : UInt64} {found : List Fi
       have ht := s2.top
       have := s2.after
       cases reading with
-      | false => simp only [Bool.false_eq_true, if_false] at ht; omega
+      | false => simp only [Bool.false_eq_true, ite_false] at ht; omega
       | true => obtain ⟨a, rest, e, h1, h2, hk, hr⟩ := ht; omega
     | some z =>
       obtain ⟨q, hz13, z1, z2, -, -⟩ := fz
       rw [e4] at q z1
       have ne : m2.read 13 ≠ stop := by intro e; rw [e] at hz13; omega
-      simp only [ne, if_false]
+      simp only [ne, ite_false]
       have s2 := s.quiet q (by simp)
       clear s
       simp only [Option.map_some] at e
@@ -280,7 +280,7 @@ theorem walk_did (hf : Fits n h) {strings size stop p : UInt64} {found : List Fi
       generalize hm3 : DeviceTree.settle t m2 = m3 at *
       by_cases z0 : m3.read 0 = 0
       · obtain ⟨found2, rfl, hh2⟩ := sh.zero z0
-        simp only [z0, if_true]
+        simp only [z0, ite_true]
         have ez : (m2.read 13 + 1).toNat = z + 1 := by
           simp only [UInt64.toNat_add, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, hz13]
           omega
@@ -305,25 +305,25 @@ theorem walk_did (hf : Fits n h) {strings size stop p : UInt64} {found : List Fi
         have := pu.quiet.rounds
         simp only; omega
       · obtain ⟨e2, rfl⟩ := sh.nonzero z0
-        simp only [z0, if_false]
+        simp only [z0, ite_false]
         subst e
         exact ⟨sh, by omega⟩
   by_cases t2 : t.view.big p'.toNat 4 = 2
   case pos =>
-    simp only [t2, if_true, Mem.word_eq, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-      show (2 = 3) = False by simp, show (2 = 1) = False by simp, if_false]
+    simp only [t2, ite_true, Mem.word_eq, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
+      show (2 = 3) = False by simp, show (2 = 1) = False by simp, ite_false]
     have tok : token? t.view stop.toNat p'.toNat = some (.closes, p'.toNat + 4) := by
       simp [token?, c, t2]
     rw [tok] at e
     match o with
     | [] =>
       have : m1.read 2 = 0 := UInt64.toNat_inj.mp s.depth
-      simp only [this, if_true]
+      simp only [this, ite_true]
       exact refused e rfl
     | a :: rest =>
       have ne : m1.read 2 ≠ 0 := by
         intro e0; have := s.depth; rw [e0] at this; simp at this
-      simp only [ne, if_false]
+      simp only [ne, ite_false]
       simp only at e
       obtain ⟨r, d, st, hr⟩ := s.settle
       have sh := d.shows_
@@ -333,17 +333,17 @@ theorem walk_did (hf : Fits n h) {strings size stop p : UInt64} {found : List Fi
       generalize DeviceTree.settle t m1 = m3 at *
       by_cases z0 : m3.read 0 = 0
       · obtain ⟨found2, rfl, hh2⟩ := sh.zero z0
-        simp only [z0, if_true]
+        simp only [z0, ite_true]
         have hd3 : (m3.read 2).toNat = rest.length + 1 := by
           rw [d.keeps 2 (by omega) (by simp)]; exact s.depth
         have one : (m3.read 2 = 1) ↔ rest = [] := by
           rw [← UInt64.toNat_inj, hd3, ← List.length_eq_zero_iff]; simp
         simp only [one]
         by_cases r0 : rest = []
-        · simp only [r0, if_true] at e ⊢
+        · simp only [r0, ite_true] at e ⊢
           subst e
           exact ⟨sh, by omega⟩
-        · simp only [r0, if_false] at e ⊢
+        · simp only [r0, ite_false] at e ⊢
           have hsh := s.shallow
           simp only [List.length_cons] at hsh
           have haf := s.after
@@ -357,22 +357,22 @@ theorem walk_did (hf : Fits n h) {strings size stop p : UInt64} {found : List Fi
           refine ⟨by simp, q.holds _ hh2, by simpa using hd4, by omega, by simp,
             Settled.keeps (o := rest) q.keeps (by simp) st.tail, ?_, by omega⟩
           have := q.rounds
-          simp only [Bool.false_eq_true, if_false]
+          simp only [Bool.false_eq_true, ite_false]
           omega
       · obtain ⟨e2, rfl⟩ := sh.nonzero z0
-        simp only [z0, if_false]
+        simp only [z0, ite_false]
         subst e
         exact ⟨sh, by omega⟩
   by_cases t4 : t.view.big p'.toNat 4 = 4
   case pos =>
-    simp only [t4, if_true, show (4 = 3) = False by simp, show (4 = 1) = False by simp,
-      show (4 = 2) = False by simp, if_false]
+    simp only [t4, ite_true, show (4 = 3) = False by simp, show (4 = 1) = False by simp,
+      show (4 = 2) = False by simp, ite_false]
     have tok : token? t.view stop.toNat p'.toNat = some (.nothing, p'.toNat + 4) := by
       simp [token?, c, t4]
     rw [tok] at e
     exact ⟨by omega, o, reading, found', by rw [e4]; exact s.advance (by omega) (by omega),
       by rw [e4]; exact e⟩
-  simp only [t1, t2, t3, t4, if_false]
+  simp only [t1, t2, t3, t4, ite_false]
   exact refused e (by simp [token?, c, t1, t2, t3, t4])
 
 end LeanBoot.Core.DeviceTree

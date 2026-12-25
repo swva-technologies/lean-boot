@@ -94,7 +94,7 @@ theorem mem_blocks {b : Span} :
     split at e
     next o => exact ⟨r, hr, o, (Option.some.inj e).symm⟩
     next => cases e
-  · rintro ⟨r, hr, o, rfl⟩; exact ⟨r, hr, if_pos o⟩
+  · rintro ⟨r, hr, o, rfl⟩; exact ⟨r, hr, ite_eq_left o⟩
 
 theorem only_owner (h : Good room s) {r : Run} (hr : r ∈ s.runs) {p : Nat}
     (hp : r.first ≤ p ∧ p < r.stop) {Q : Kind → Owner → Prop} (q : s.In Q p) :
@@ -157,7 +157,7 @@ theorem Did.own {call : Call} {reply : Reply} (h : Good room s) (d : Did room s 
     s'.In Q p := by
   rcases d.cases with ⟨e, -⟩ | ⟨r, new, no, c⟩
   · simpa only [State.In, e] using q
-  · rw [c.in_, if_neg fun x => no (only_owner h c.was (c.held x) o)]; exact q
+  · rw [c.in_, ite_eq_right fun x => no (only_owner h c.was (c.held x) o)]; exact q
 
 /-! ## After any calls -/
 
@@ -237,7 +237,7 @@ theorem handed_right {call : Call} {a : Nat}
     refine ⟨by simp only at this; omega, by simp only [Call.wants]; omega, fun x hx => ?_,
       by omega, fun k hk x hx => ?_⟩
     · exact ⟨r, c.was, o, c.held (in_ x hx)⟩
-    · cases hk; rw [c.in_]; exact (if_pos (in_ x hx)).mpr rfl
+    · cases hk; rw [c.in_]; exact (ite_eq_left (in_ x hx)).mpr rfl
   | block kind bytes first _ e live g =>
     cases hy; subst e
     obtain ⟨r, o, c⟩ := g.changed
@@ -249,7 +249,7 @@ theorem handed_right {call : Call} {a : Nat}
     refine ⟨by simp only at this; omega, by simp only [Call.wants]; omega, fun x hx => ?_,
       by omega, fun k hk x hx => ?_⟩
     · exact ⟨r, c.was, o, c.held (in_ x hx)⟩
-    · cases hk; rw [c.in_]; exact (if_pos (in_ x hx)).mpr rfl
+    · cases hk; rw [c.in_]; exact (ite_eq_left (in_ x hx)).mpr rfl
 
 theorem Changed.paged {r new : Run} (c : Changed room s s' r new) (p : Nat) :
     s'.Paged p ↔ if new.first ≤ p ∧ p < new.stop then new.Paged p else s.Paged p :=
@@ -321,9 +321,10 @@ theorem hands_over_right (h : Good room s) {call : Call} {reply : Reply}
       rw [b1, b2]; simp [Run.block?, mine]
     · show s'.Paged p ↔ s.Paged p ∧ _
       rw [c.paged, Nat.mul_div_cancel_left _ (by decide)]
-      simp only [Span.Holds, Run.stop]
+      simp only [Span.Holds]
       split
       next x =>
+        replace x : first ≤ p ∧ p < first + pages := x
         have : ¬ Run.Paged ⟨first, pages, .free, .free, 0⟩ p := by simp [Run.Paged]
         simp only [this, false_iff, not_and]
         rintro ⟨r', hr', q⟩
@@ -331,6 +332,7 @@ theorem hands_over_right (h : Good room s) {call : Call} {reply : Reply}
         have := q.2.2.2
         rcases all with y | y <;> omega
       next x =>
+        replace x : ¬ (first ≤ p ∧ p < first + pages) := x
         refine ⟨fun y => ⟨y, ?_⟩, And.left⟩
         rcases all with y | y <;> omega
   | freePool r _ e live mine c =>
@@ -359,7 +361,7 @@ theorem live_stays (h : Good room s) {call : Call} {reply : Reply} (d : Did room
     rw [c.in_] at lo' ⊢
     split
     next y =>
-      rw [if_pos y] at lo'
+      rw [ite_eq_left y] at lo'
       have := only_owner h c.was (c.held y) lo
       rcases f with f | f <;> simp [f] at this lo'
     next => exact q
@@ -440,9 +442,9 @@ theorem gives (h : Good room s) (live : s.ended = false) {kind : Kind} {first co
   have g : grain kind = 1 := by rcases hk with rfl | rfl <;> rfl
   have a : askable kind = true := by rcases hk with rfl | rfl <;> rfl
   show ∃ a, (ite _ _ _ : State × Reply).2 = _
-  rw [if_pos fits]
+  rw [ite_eq_left fits]
   unfold step
-  simp only [live, a, Nat.pos_iff_ne_zero.mp hc, g, if_true, Bool.false_eq_true, if_false,
+  simp only [live, a, Nat.pos_iff_ne_zero.mp hc, g, ite_true, Bool.false_eq_true, ite_false,
     ne_eq, not_false_eq_true, and_self]
   have u1 : up count 1 = count := by simp [up]
   unfold State.give
@@ -452,7 +454,7 @@ theorem gives (h : Good room s) (live : s.ended = false) {kind : Kind} {first co
     have := last_none e r hr
     have ne : spot .any r count 1 ≠ 0 := by
       simp only [spot, spot.under, Nat.div_one, Nat.mul_one, Run.stop]
-      rw [if_pos (by omega)]; omega
+      rw [ite_eq_left (by omega)]; omega
     simp [o, ne] at this
   next i r' e =>
     obtain ⟨s', e⟩ := change_room (s := s) (i := i) (r := r')
@@ -592,10 +594,9 @@ theorem model_kept (room : Nat) : Promise (model room) where
   stale_key mem s key h live ne := by
     have live : s.ended = false := live
     have ne : key ≠ s.key := ne
-    show ite _ _ _ = _
-    split
-    · simp [step, live, ne]
-    · simp [State.misfit, live]
+    by_cases fits : Fits (.exit key)
+    · exact (ite_eq_left fits).trans (by simp [step, live, ne]; rfl)
+    · exact (ite_eq_right fits).trans (by simp [State.misfit, live]; rfl)
   ends_at_exit mem s call h := by
     have g := (always h).good
     have d := model_did g call
@@ -613,10 +614,9 @@ theorem model_kept (room : Nat) : Promise (model room) where
     constructor
     · intro e
       have e : s.ended = true := e
-      show ite _ _ _ = _
-      split
-      · simp [step, e]
-      · simp [State.misfit, e]
+      by_cases fits : Fits call
+      · exact (ite_eq_left fits).trans (by simp [step, e]; rfl)
+      · exact (ite_eq_right fits).trans (by simp [State.misfit, e]; rfl)
     · intro e
       have e : s.ended = false := e
       have d := model_did (always h).good call

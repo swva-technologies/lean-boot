@@ -69,8 +69,7 @@ theorem last_did (hh : Holds m s) (fits : s.runs.length ≤ room w)
     have e := g rs[left] (List.getElem_mem lt) _ _ _ _ (part_eq (k := 0) c (by decide) a)
       (part_eq (k := 1) c (by decide) a) (part_eq (k := 2) c (by decide) a)
       (part_eq (k := 3) c (by decide) a)
-    dsimp only
-    rw [dif_pos c, e]
+    rw [dite_eq_left c, e]
     cases t : good' rs[left]
     case false =>
       refine ⟨hp, by omega, k, z, by simp only [Mem.rounds_tick]; omega, fun r hr => ?_⟩
@@ -79,7 +78,7 @@ theorem last_did (hh : Holds m s) (fits : s.runs.length ≤ room w)
       · exact t
       · exact n r hr
     case true =>
-      simp only [if_true]
+      simp only [ite_true]
       have el : rs = rs.take left ++ rs[left] :: rs.drop (left + 1) := by
         rw [← List.drop_eq_getElem_cons lt, List.take_append_drop]
       have f : Spec.MemoryMap.last good' rs = some (left, rs[left]) := by
@@ -88,7 +87,7 @@ theorem last_did (hh : Holds m s) (fits : s.runs.length ≤ room w)
         exact this
       rw [f]
       refine ⟨fun j hj => ?_, by simp only [Mem.rounds_put, Mem.rounds_tick]; omega, ?_, lt, rfl⟩
-      · rw [Mem.read_put]; exact (if_neg hj).trans (k j hj)
+      · rw [Mem.read_put]; exact (ite_eq_right hj).trans (k j hj)
       · simp [hx]
   · rintro x m' ⟨hx, le, k, z, r, n⟩
     have : Spec.MemoryMap.last good' rs = none := by
@@ -99,7 +98,7 @@ theorem last_did (hh : Holds m s) (fits : s.runs.length ≤ room w)
         have := n y.2 (by simp); rw [t] at this; cases this
     rw [this]; exact ⟨k, by omega, z⟩
   · refine ⟨by simp, by simp [hc], fun j hj => ?_, by simp, by simp [hc], ?_⟩
-    · rw [Mem.read_put]; exact if_neg hj
+    · rw [Mem.read_put]; exact ite_eq_right hj
     · intro r hr; simp [hc] at hr
 
 /-! ## Making room -/
@@ -131,8 +130,7 @@ theorem gap_did {pre post : List Run} {i up : UInt64} (hc : (m.read 2).toNat = (
     have a : At m'.tick (x - 1).toNat post[left] := by
       rw [List.length_append, List.length_take, Nat.min_eq_left (by omega), Nat.zero_add] at a
       rw [hp]; exact a
-    dsimp only
-    rw [dif_pos ⟨c1, c2⟩]
+    rw [dite_eq_left ⟨c1, c2⟩]
     refine ⟨hp, by omega, fun j hj => (write_low hj).trans (k j hj), ?_, ?_, ?_⟩
     · refine Lays.write (m := m'.tick) l0 (.inr ?_)
       rw [hu, List.length_append, List.length_take, Nat.min_eq_left (by omega)]; omega
@@ -219,7 +217,7 @@ theorem joinRuns_did {pre l : List Run} {a : Run} {k : UInt64}
     simp only [Run.stop, small] at lc lb
     simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, field] at x0 x1 x3 y0 y1 y3
     dsimp only
-    rw [dif_pos ⟨c0, c1, c2⟩]
+    rw [dite_eq_left ⟨c0, c1, c2⟩]
     have same : (part m'.tick (m'.tick.word 6) 0 c1 + part m'.tick (m'.tick.word 6) 1 c1 =
           part m'.tick x 0 c0 ∧ part m'.tick (m'.tick.word 6) 2 c1 = part m'.tick x 2 c0 ∧
         part m'.tick (m'.tick.word 6) 3 c1 = 0 ∧ part m'.tick x 3 c0 = 0) ↔ joins cur b := by
@@ -230,15 +228,15 @@ theorem joinRuns_did {pre l : List Run} {a : Run} {k : UInt64}
     rw [show tidyFrom cur (b :: rest) = if joins cur b then tidyFrom (cur.with b) rest
       else cur :: tidyFrom b rest from rfl] at e
     by_cases j : joins cur b
-    · rw [if_pos (same.mpr j)]
-      rw [if_pos j] at e
+    · rw [ite_eq_left (same.mpr j)]
+      rw [ite_eq_left j] at e
       have sum : (part m'.tick (m'.tick.word 6) 1 c1 + part m'.tick x 1 c0).toNat =
           cur.count + b.count := by rw [UInt64.toNat_add, x1, y1]; omega
       refine ⟨done_, cur.with b, rest, e, hr, by rw [hx1]; omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-      · rw [setCount_read, if_neg (by omega)]; exact h6
-      · rw [setCount_read, if_neg (by omega), hx1]
+      · rw [setCount_read, ite_eq_right (by omega)]; exact h6
+      · rw [setCount_read, ite_eq_right (by omega), hx1]
         show (m'.read 6).toNat < _; omega
-      · intro j hj n; rw [setCount_read, if_neg (by omega)]; exact keeps j hj n
+      · intro j hj n; rw [setCount_read, ite_eq_right (by omega)]; exact keeps j hj n
       · refine Lays.setCount (m := m'.tick) l0 (.inr ?_)
         rw [h6', List.length_append]; omega
       · have := setCount_at (h := c1) (v := part m'.tick (m'.tick.word 6) 1 c1 +
@@ -252,19 +250,19 @@ theorem joinRuns_did {pre l : List Run} {a : Run} {k : UInt64}
         · exact hs r (by simp [hr])
       · show m'.tick.rounds + left = _
         rw [Mem.rounds_tick]; omega
-    · rw [if_neg fun x => j (same.mp x)]
-      rw [if_neg j] at e
+    · rw [ite_eq_right fun x => j (same.mp x)]
+      rw [ite_eq_right j] at e
       refine ⟨done_ ++ [cur], b, rest, by simpa using e, hr, by rw [hx1]; omega, ?_, ?_, ?_, ?_, ?_,
         ?_, ?_, ?_⟩
       · rw [Mem.read_put]
-        refine (congrArg UInt64.toNat (if_pos rfl)).trans ?_
+        refine (congrArg UInt64.toNat (ite_eq_left rfl)).trans ?_
         rw [h61, List.length_append]; rfl
       · rw [Mem.read_put]
-        refine Nat.lt_of_le_of_lt (Nat.le_of_eq (congrArg UInt64.toNat (if_pos rfl))) ?_
+        refine Nat.lt_of_le_of_lt (Nat.le_of_eq (congrArg UInt64.toNat (ite_eq_left rfl))) ?_
         rw [h61, hx1]; omega
       · intro j hj n
         rw [Mem.read_put]
-        exact (if_neg n).trans ((write_low hj).trans (keeps j hj n))
+        exact (ite_eq_right n).trans ((write_low hj).trans (keeps j hj n))
       · refine Lays.put ?_ _ _ _
         rw [← List.append_assoc, Lays.append, Lays.cons]
         refine ⟨Lays.write (m := m'.tick) l0 (.inr ?_), ?_, Lays.nil⟩
@@ -298,11 +296,10 @@ theorem joinRuns_did {pre l : List Run} {a : Run} {k : UInt64}
     obtain ⟨l0, la, ll⟩ := hl
     rw [Nat.zero_add] at la ll
     rw [e]
-    dsimp only
     rw [e1]
     refine ⟨[], a, l, rfl, rfl, by omega, by simp [hk], by simp [hk], fun j hj n => ?_, ?_,
       la.put _ _ _, ll.put _ _ _, sound, rfl⟩
-    · rw [Mem.read_put]; exact if_neg n
+    · rw [Mem.read_put]; exact ite_eq_right n
     · simpa using l0.put 6 k (by decide)
 
 theorem join_did {pre l : List Run} {a : Run} {k : UInt64}
@@ -319,9 +316,9 @@ theorem join_did {pre l : List Run} {a : Run} {k : UInt64}
     simp only [List.length_append, List.length_cons]; omega
   unfold join
   refine ⟨fun j hj n2 n6 => ?_, ?_, h.lays.put _ _ _, h.rounds⟩
-  · rw [Mem.read_put]; exact (if_neg n2).trans (h.keeps j hj n6)
+  · rw [Mem.read_put]; exact (ite_eq_right n2).trans (h.keeps j hj n6)
   · rw [Mem.read_put]
-    refine (congrArg UInt64.toNat (if_pos rfl)).trans ?_
+    refine (congrArg UInt64.toNat (ite_eq_left rfl)).trans ?_
     have := h.last
     rw [Mem.word_eq, UInt64.toNat_add]
     simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]

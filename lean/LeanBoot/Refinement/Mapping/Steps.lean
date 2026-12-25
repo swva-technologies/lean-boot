@@ -210,19 +210,19 @@ theorem Ready.answer {n : Nat} (r : Ready m m1 base s s' n) (v : UInt64) :
     Ready m (put m1 0 v) base s s' n where
   told := r.told.keep fun j o _ => by
     rw [Mem.read_put]
-    exact if_neg (by unfold Other at o; simp only [UInt64.toNat_zero]; omega)
+    exact ite_eq_right (by unfold Other at o; simp only [UInt64.toNat_zero]; omega)
   regions := r.regions
   access := r.access
   stage := r.stage
   words j h := by
-    rw [Mem.read_put, if_neg (by simp only [UInt64.toNat_zero]; omega)]; exact r.words j h
-  old := by rw [Mem.read_put]; exact (if_neg (by decide)).trans r.old
+    rw [Mem.read_put, ite_eq_right (by simp only [UInt64.toNat_zero]; omega)]; exact r.words j h
+  old := by rw [Mem.read_put]; exact (ite_eq_right (by decide)).trans r.old
   rounds := r.rounds
 
 /-- A refusal. -/
 theorem did_refuse {n : Nat} (i : Inv m base s) (r : Ready m m1 base s s' n) (a : Answer) :
     Did m (put m1 0 (answerNum a)) base s (s', a) n :=
-  did_same i (r.answer _) (by rw [Mem.read_put]; exact if_pos rfl)
+  did_same i (r.answer _) (by rw [Mem.read_put]; exact ite_eq_left rfl)
 
 /-- After more looking. -/
 theorem Ready.more {n k : Nat} (r : Ready m m1 base s s' n)
@@ -253,16 +253,16 @@ theorem begin_read (j : Nat) : (begin m).read j =
 
 theorem begin_ready (i : Inv m base s) : Ready m (begin m) base s s 0 where
   told := i.told.keep fun j o h => by
-    rw [begin_read, if_neg h, if_neg (by unfold Other at o; omega)]
+    rw [begin_read, ite_eq_right h, ite_eq_right (by unfold Other at o; omega)]
   regions := rfl
   access := rfl
   stage := ⟨id, rfl⟩
-  words j h := by rw [begin_read, if_neg (by omega), if_neg (by omega)]
-  old := by rw [begin_read]; exact if_pos rfl
+  words j h := by rw [begin_read, ite_eq_right (by omega), ite_eq_right (by omega)]
+  old := by rw [begin_read]; exact ite_eq_left rfl
   rounds := Nat.le_refl _
 
 theorem begin_zero : (begin m).read 0 = 0 := by
-  rw [begin_read]; exact (if_neg (by decide)).trans (if_pos rfl)
+  rw [begin_read]; exact (ite_eq_right (by decide)).trans (ite_eq_left rfl)
 
 /-! ## Giving tables, and changing a range -/
 
@@ -302,8 +302,8 @@ theorem cut_step {n : Nat} (i : Inv m base s) (r : Ready m m1 base s s' n) (z : 
       rw [gv.status]
       show _ = answerNum (if x.2 then .done else .full)
       by_cases h : x.2 = true
-      · rw [if_pos h, if_pos h]; rfl
-      · rw [if_neg h, if_neg h]; rfl
+      · rw [ite_eq_left h, ite_eq_left h]; rfl
+      · rw [ite_eq_right h, ite_eq_right h]; rfl
     old := by rw [gv.kept 3 (.inr (.inl (by omega))), r.old]; exact i.tables.count
     more := Nat.le_trans (Nat.le_of_eq (by rw [r.regions])) gv.more
     cells := fun t y h j hj => .inl (same t (get_lt h) j hj)
@@ -328,7 +328,7 @@ theorem fill_step {n : Nat} {x : State} {a0 : Answer} (d : Did m m1 base s (x, a
       exact ⟨k.place, k.stage, k.count, k.fits, k.ram, k.parts⟩
     good := ⟨d.good.shaped, d.good.even.fill d.good.shaped a c c', fun p hp => by
       show (if _ then _ else _) = _
-      rw [if_neg (by omega)]; exact d.good.high p hp, d.good.layout⟩
+      rw [ite_eq_right (by omega)]; exact d.good.high p hp, d.good.layout⟩
     tables := f.tables
     find := fun _ => pl'
     status := (f.low 0 (by decide)).trans d.status
@@ -344,7 +344,8 @@ theorem fill_step {n : Nat} {x : State} {a0 : Answer} (d : Did m m1 base s (x, a
         rcases before with b | ⟨b, -⟩
         · rw [← b]; exact ne
         · exact b
-    rounds := by have := f.rounds; have := d.rounds; omega }
+    rounds := Nat.le_trans f.rounds (by
+      rw [← Nat.add_assoc]; exact Nat.add_le_add_right d.rounds _) }
 
 /-- A change of a range, with the tables that it takes. -/
 theorem change_did {n : Nat} (i : Inv m base s) (r : Ready m m1 base s s' n) (z : m1.read 0 = 0)
@@ -357,7 +358,7 @@ theorem change_did {n : Nat} (i : Inv m base s) (r : Ready m m1 base s s' n) (z 
   by_cases h : first < last
   · have h' := UInt64.lt_iff_toNat_lt.mp h
     have low : first.toNat ≤ 2 ^ 27 := by omega
-    rw [if_pos h, if_neg (show ¬ last.toNat ≤ first.toNat by omega)]
+    rw [ite_eq_left h, ite_eq_right (show ¬ last.toNat ≤ first.toNat by omega)]
     obtain ⟨d, pre, -, pl, c⟩ := cut_step i r z (p h) (edges := [first, last]) (by
       intro e he
       simp only [List.mem_cons, List.not_mem_nil, or_false] at he
@@ -367,16 +368,16 @@ theorem change_did {n : Nat} (i : Inv m base s) (r : Ready m m1 base s s' n) (z 
     have st := d.status
     rw [Mem.word_eq, nat0]
     by_cases y : (cuts (room w) s'.regions [first.toNat, last.toNat]).2 = true
-    · rw [if_pos y] at st d
-      rw [if_pos (show (cut (cut m1 first) last).read 0 = 0 from st), if_pos y]
+    · rw [ite_eq_left y] at st d
+      rw [ite_eq_left (show (cut (cut m1 first) last).read 0 = 0 from st), ite_eq_left y]
       exact (fill_step d pl pre a hl (c y _ (by simp)) (c y _ (by simp)) mild).1.le (by
         rw [Nat.add_assoc]
         exact Nat.add_le_add_left (show 2016 * 2 + 127224 ≤ 131256 by decide) n)
-    · rw [if_neg y] at st d
-      rw [if_neg (by rw [st]; exact (by decide : ¬ (3 : UInt64) = 0)), if_neg y]
+    · rw [ite_eq_right y] at st d
+      rw [ite_eq_right (by rw [st]; exact (by decide : ¬ (3 : UInt64) = 0)), ite_eq_right y]
       exact d.le (Nat.add_le_add_left (show 2016 * 2 ≤ 131256 by decide) n)
   · have h' := mt UInt64.lt_iff_toNat_lt.mpr h
-    rw [if_neg h, if_pos (by omega)]
+    rw [ite_eq_right h, ite_eq_left (by omega)]
     exact (did_same (a := .done) i r z).le (by omega)
 
 end LeanBoot.Core.Mapping

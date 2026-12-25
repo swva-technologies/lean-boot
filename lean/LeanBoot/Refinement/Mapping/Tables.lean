@@ -76,7 +76,7 @@ theorem mem_get {r : Nat × Nat} (h : r ∈ l) : ∃ t : Nat, l[t]? = some r := 
 
 theorem get_once (s : Shaped l) {t u : Nat} {r : Nat × Nat} (h : l[t]? = some r)
     (h' : l[u]? = some r) : t = u := by
-  exact List.getElem?_inj (get_lt h) s.once (h.trans h'.symm)
+  exact (List.Nodup.getElem?_inj (get_lt h) s.once).mp (h.trans h'.symm)
 
 /-- Words that hold tables still do if only words of the core's own changed. -/
 theorem Tables.same (t : Tables m base l n access) (h : ∀ j, j = 2 ∨ 32 ≤ j → m'.read j = m.read j) :
@@ -158,33 +158,33 @@ theorem give_did (t : Tables m base (whole regions) n access) (p : Placed m base
   have z1 : (seek m first size).read 0 = 0 := (k 0 (by decide)).trans z
   unfold give
   simp only [Mem.word_eq, nat0, nat1, nat2, nat14]
-  rw [if_pos z]
+  rw [ite_eq_left z]
   change Given m (if (seek m first size).read 14 = 0 then _ else _) _ _ _ _ _ _
   rcases found with ⟨z14, new⟩ | ⟨u, hu, z14⟩
   case inr =>
     have old : (first.toNat, size.toNat) ∈ regions :=
       (mem_whole f.size).mp (get_mem hu)
-    rw [if_neg (fun e => by rw [e] at z14; simp at z14)]
+    rw [ite_eq_right (fun e => by rw [e] at z14; simp at z14)]
     unfold Spec.Mapping.give
-    rw [if_pos old]
+    rw [ite_eq_left old]
     exact ⟨t1, Nat.le_refl _, z1, k1, fun a ha i hi => k _ (by omega), by omega⟩
   have new' : (first.toNat, size.toNat) ∉ regions := mt (mem_whole f.size).mpr new
-  rw [if_pos z14]
+  rw [ite_eq_left z14]
   have n2 : ((seek m first size).read 2).toNat = (whole regions).length := t1.count
   unfold Spec.Mapping.give
-  rw [if_neg new']
+  rw [ite_eq_right new']
   change Given m (if hn : (seek m first size).read 2 < slots w then _ else _) _ _ _ _ _ _
   by_cases c : (seek m first size).read 2 < slots w
   case neg =>
-    rw [dif_neg c, if_neg (by rw [slots_lt] at c; omega)]
+    rw [dite_eq_right c, ite_eq_right (by rw [slots_lt] at c; omega)]
     refine ⟨t1.same fun j h => ?_, Nat.le_refl _, by rw [Mem.read_put]; rfl, k1.trans fun j o => ?_,
       fun a ha i hi => ?_, by rw [Mem.rounds_put]; omega⟩
-    · rw [Mem.read_put]; exact if_neg (by simp only [UInt64.toNat_zero]; omega)
-    · rw [Mem.read_put]; exact if_neg (by unfold Other at o; simp only [UInt64.toNat_zero]; omega)
-    · unfold cellAt; rw [Mem.read_put, if_neg (by simp only [UInt64.toNat_zero]; omega)]
+    · rw [Mem.read_put]; exact ite_eq_right (by simp only [UInt64.toNat_zero]; omega)
+    · rw [Mem.read_put]; exact ite_eq_right (by unfold Other at o; simp only [UInt64.toNat_zero]; omega)
+    · unfold cellAt; rw [Mem.read_put, ite_eq_right (by simp only [UInt64.toNat_zero]; omega)]
       exact k _ (by omega)
   have c' := slots_lt.mp c
-  rw [dif_pos c, if_pos (by omega)]
+  rw [dite_eq_left c, ite_eq_left (by omega)]
   -- The table above.
   generalize hs : seek m first size = m1 at *
   obtain ⟨a, ha, a', il, pg, asz⟩ := f.above (by simp [whole])
@@ -213,7 +213,7 @@ theorem give_did (t : Tables m base (whole regions) n access) (p : Placed m base
     simp only [UInt64.toNat_one]; omega
   have cu : m2.read 14 - 1 < slots w := slots_lt.mpr (by omega)
   change Given m (if ht : m2.read 14 - 1 < slots w then _ else _) _ _ _ _ _ _
-  rw [dif_pos cu]
+  rw [dite_eq_left cu]
   have ei : (first / (size * 512) % 512).toNat = first.toNat / (size.toNat * 512) % 512 := by
     rw [UInt64.toNat_mod, div_nat, e512]; rfl
   -- What the new table is filled with.
@@ -244,10 +244,10 @@ theorem give_did (t : Tables m base (whole regions) n access) (p : Placed m base
   have old : ∀ j, j ≠ 14 → j ≠ 2 → j < 32 + 4 * (whole regions).length ∨
       32 + 4 * (whole regions).length + 4 ≤ j ∧ j < 1536 + 512 * (whole regions).length →
       m4.read j = m.read j := fun j h1 h2 h3 => by
-    rw [rd, if_neg h2, if_neg (by omega), if_neg (by omega), if_neg (by omega), if_neg (by omega),
-      d, if_neg (by omega), k' j h1, k j h1]
+    rw [rd, ite_eq_right h2, ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
+      d, ite_eq_right (by omega), k' j h1, k j h1]
   have link_ : m3.read 1 + (m1.read 2 + 3) * 4096 + 3 = link base (whole regions).length := by
-    have b1 : (m3.read 1).toNat = base := by rw [d 1, if_neg (by omega), k' 1 (by decide), k 1 (by decide)]; exact p.told
+    have b1 : (m3.read 1).toNat = base := by rw [d 1, ite_eq_right (by omega), k' 1 (by decide), k 1 (by decide)]; exact p.told
     have := p.low
     rw [← UInt64.toNat_inj, link_nat p.even (p.fits (by omega))]
     simp only [UInt64.toNat_add, UInt64.toNat_mul, UInt64.toNat_ofNat, Nat.reducePow,
@@ -283,21 +283,21 @@ theorem give_did (t : Tables m base (whole regions) n access) (p : Placed m base
   · rw [← hm, Mem.rounds_put, write_rounds, d']; omega
   show Tables m4 base (whole regions ++ [(first.toNat, size.toNat)]) n access
   exact {
-    count := by rw [rd, if_pos rfl, n1, List.length_append]; rfl
+    count := by rw [rd, ite_eq_left rfl, n1, List.length_append]; rfl
     fits := by rw [List.length_append, List.length_singleton]; omega
     root := rfl
     rows := fun v r hv => by
       rcases last hv with ⟨lt, hv⟩ | ⟨rfl, rfl⟩
       · rw [row_ v lt]; exact t.rows v r hv
       · unfold rowOf
-        rw [rd, rd, if_neg (by omega), if_pos rfl, if_neg (by omega), if_neg (by omega), if_pos rfl]
+        rw [rd, rd, ite_eq_right (by omega), ite_eq_left rfl, ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left rfl]
     leaves := fun v r hv i hi un => by
       rcases last hv with ⟨lt, hv⟩ | ⟨rfl, rfl⟩
       · rw [cell_ v lt i hi]
         exact t.leaves v r hv i hi (un.imp id fun un h => un (List.mem_append_left _ h))
       · unfold cellAt
-        rw [rd, if_neg (by omega), if_neg (by omega), if_neg (by omega), if_neg (by omega),
-          if_neg (by omega), d, if_pos (by omega), Nat.add_sub_cancel_left]
+        rw [rd, ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
+          ite_eq_right (by omega), d, ite_eq_left (by omega), Nat.add_sub_cancel_left]
         have i2 : i * size.toNat ≤ 511 * size.toNat := Nat.mul_le_mul_right _ (by omega)
         have e1 : first + UInt64.ofNat i * size = UInt64.ofNat (page (first.toNat, size.toNat) i) := by
           have := f.1
@@ -326,8 +326,8 @@ theorem give_did (t : Tables m base (whole regions) n access) (p : Placed m base
             (h1.trans pg.symm) (h2.trans asz.symm)
           cases get_once s hv hu
           refine ⟨fun h => absurd h (by omega), fun _ => ?_⟩
-          rw [rd, rd, if_neg (by omega), if_neg (by omega), if_neg (by omega), if_pos rfl,
-            if_neg (by omega), if_neg (by omega), if_neg (by omega), if_neg (by omega), if_pos rfl]
+          rw [rd, rd, ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left rfl,
+            ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left rfl]
           exact ⟨place_, link_⟩
       · exact absurd (get_mem hx) ((s.fresh f new hi).resolve_left ne) }
 

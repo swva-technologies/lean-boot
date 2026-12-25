@@ -79,12 +79,12 @@ theorem tell_did (s : Shaped l) (ev : Even l access) {t i : Nat} {r : Nat × Nat
   unfold tell
   refine ⟨fun j h1 h2 => ?_, rfl, ?_, t, i, r, h, ?_⟩
   · rw [Mem.read_put, Mem.read_put]
-    exact (if_neg h2).trans (if_neg h1)
+    exact (ite_eq_right h2).trans (ite_eq_right h1)
   · rw [Mem.read_put, Mem.read_put]
-    refine (if_neg (by decide)).trans ((if_pos rfl).trans ?_)
+    refine (ite_eq_right (by decide)).trans ((ite_eq_left rfl).trans ?_)
     rw [accessOf_entry (by omega) (by omega), ev r (get_mem h.row) i h.lt h.alone _ hf hl]
   · rw [Mem.read_put]
-    refine (congrArg UInt64.toNat (if_pos rfl)).trans ?_
+    refine (congrArg UInt64.toNat (ite_eq_left rfl)).trans ?_
     have : p.toNat / size.toNat * size.toNat = page r i := by
       rw [hs]
       rcases z1 with ⟨z, -⟩ | ⟨z, -⟩ | ⟨z, -⟩ <;> rw [z] at al hl ⊢ <;> omega
@@ -107,31 +107,31 @@ theorem look_did (t : Tables m base l n access) (pl : 1 < l.length → Placed m 
     rw [Mem.word_eq]
     exact link_target pl.even (pl.fits hv) pl.told
   unfold look
-  rw [dif_pos h1]
+  rw [dite_eq_left h1]
   have c1 := (rootCell_eq (m := m) h1 (remainder (p / 262144))).trans (congrArg _ i1)
   generalize rootCell m (p / 262144 % 512) h1 (remainder _) = x at c1
   subst c1
   dsimp only
   rcases t.reads pl s hn t.root (Nat.mod_lt (p.toNat / 2 ^ 18) (by decide : 0 < 512)) with
     ⟨un, e, ne⟩ | ⟨v, -, hv, vr, e, y, pl⟩
-  · rw [if_neg (ne (by decide)), e]
+  · rw [ite_eq_right (ne (by decide)), e]
     refine tell_did s ev ⟨t.root, Nat.mod_lt _ (by decide), un, ?_, ?_⟩ rfl <;>
       simp only [page] <;> omega
-  rw [if_pos y, e]
+  rw [ite_eq_left y, e]
   have h2 : target m (link base v) < slots w := slots_lt.mpr (by rw [target_ pl v vr]; exact vr)
-  rw [dif_pos h2]
+  rw [dite_eq_left h2]
   have c2 := cell_eq (m := m) h2 (remainder (p / 512))
   rw [target_ pl v vr, i2] at c2
   generalize cell m (target m (link base v)) (p / 512 % 512) h2 (remainder _) = x at c2
   subst c2
   rcases t.reads (fun _ => pl) s hn hv (Nat.mod_lt (p.toNat / 512) (by decide : 0 < 512)) with
     ⟨un, e, ne⟩ | ⟨u, -, hu, ur, e, y, -⟩
-  · rw [if_neg (ne (show 2 ^ 18 / 512 ≠ 1 by decide)), e]
+  · rw [ite_eq_right (ne (show 2 ^ 18 / 512 ≠ 1 by decide)), e]
     refine tell_did s ev ⟨hv, Nat.mod_lt _ (by decide), un, ?_, ?_⟩ rfl <;>
       simp only [page] <;> omega
-  rw [if_pos y, e]
+  rw [ite_eq_left y, e]
   have h3 : target m (link base u) < slots w := slots_lt.mpr (by rw [target_ pl u ur]; exact ur)
-  rw [dif_pos h3]
+  rw [dite_eq_left h3]
   rw [cell_eq, target_ pl u ur, i3]
   rcases t.reads (fun _ => pl) s hn hu (Nat.mod_lt p.toNat (by decide : 0 < 512)) with
     ⟨un, e, -⟩ | ⟨-, ne, -⟩
@@ -156,10 +156,10 @@ theorem countP_lt {α : Type} {f g : α → Bool} : ∀ {l : List α} {x : α}, 
     have mono := List.countP_mono_left (l := l) fun y _ => le y
     rw [List.countP_cons, List.countP_cons]
     rcases List.mem_cons.mp hx with rfl | hx
-    · rw [hf, hg]; simp only [if_true, if_false, Bool.false_eq_true]; omega
+    · rw [hf, hg]; simp only [ite_true, ite_false, Bool.false_eq_true]; omega
     · have := countP_lt le hx hf hg
       cases h : g a
-      · simp only [if_false, Bool.false_eq_true]; omega
+      · simp only [ite_false, Bool.false_eq_true]; omega
       · rw [le a h]; omega
 
 theorem after_lt {p t i : Nat} {r : Nat × Nat} (h : Holds l p t i r) :
@@ -170,12 +170,11 @@ theorem after_lt {p t i : Nat} {r : Nat × Nat} (h : Holds l p t i r) :
   have e1 : (t * 512 + i) / 512 = t := by omega
   have e2 : (t * 512 + i) % 512 = i := by omega
   refine countP_lt (x := t * 512 + i) (fun k => ?_) (List.mem_range.mpr (by omega)) ?_ ?_
-  · dsimp only
-    cases l[k / 512]? with
+  · cases l[k / 512]? with
     | none => exact id
     | some r => simp only [decide_eq_true_eq]; omega
-  · dsimp only; rw [e1, e2, h.row]; exact decide_eq_true this
-  · dsimp only; rw [e1, e2, h.row]; exact decide_eq_false (Nat.lt_irrefl _)
+  · rw [e1, e2, h.row]; exact decide_eq_true this
+  · rw [e1, e2, h.row]; exact decide_eq_false (Nat.lt_irrefl _)
 
 theorem after_le (p : Nat) : after l p ≤ l.length * 512 := by
   have := List.countP_le_length (l := List.range (l.length * 512)) (p := fun k =>
@@ -224,7 +223,7 @@ theorem every_did (t : Tables m base l n access) (pl : 1 < l.length → Placed m
   · rintro left p m' ⟨a, r, k, z, le, ok⟩
     dsimp only
     by_cases c : p < last
-    · rw [if_pos c]
+    · rw [ite_eq_left c]
       have c' := UInt64.lt_iff_toNat_lt.mp c
       obtain ⟨k', r', e, u, i, row, h, e'⟩ := look_did (m := m'.tick) (p := p)
         (t.same (m' := m'.tick) fun j h => k j (by omega) (by omega) (by omega))
@@ -236,7 +235,7 @@ theorem every_did (t : Tables m base l n access) (pl : 1 < l.length → Placed m
       have z2 : (look m'.tick p).read 14 = 0 := (k' 14 (by decide) (by decide)).trans z
       cases y : (access p.toNat).meets need with
       | true =>
-        rw [if_pos rfl]
+        rw [ite_eq_left rfl]
         have := after_lt h
         have hf := h.first
         have hl := h.last
@@ -250,21 +249,21 @@ theorem every_did (t : Tables m base l n access) (pl : 1 < l.length → Placed m
         · have ee := ev row (get_mem h.row) i h.lt h.alone
           rw [ee q (by omega) h2, ← ee p.toNat hf hl, y]
       | false =>
-        rw [if_neg (by decide)]
+        rw [ite_eq_right (by decide)]
         exact ⟨k2, by rw [r']; simp only [Mem.rounds_tick]; omega,
           goal _ (.inl ⟨z2, p.toNat, le, c', y⟩)⟩
-    · rw [if_neg c]
+    · rw [ite_eq_right c]
       rw [UInt64.lt_iff_toNat_lt] at c
       refine ⟨fun j h1 h2 h3 => ?_, by simp only [Mem.rounds_put, Mem.rounds_tick]; omega,
         goal _ (.inr ⟨?_, fun q h1 h2 => ok q h1 (by omega) h2⟩)⟩
-      · rw [Mem.read_put]; exact (if_neg h3).trans (k j h1 h2 h3)
-      · rw [Mem.read_put]; exact if_pos rfl
+      · rw [Mem.read_put]; exact (ite_eq_right h3).trans (k j h1 h2 h3)
+      · rw [Mem.read_put]; exact ite_eq_left rfl
   · rintro p m' ⟨a, -⟩
     exact absurd a (Nat.not_lt_zero _)
   · have := after_le (l := l) first.toNat
     refine ⟨by omega, by rw [Mem.rounds_put]; omega, fun j h1 h2 h3 => ?_, ?_, Nat.le_refl _,
       fun q h1 h2 => absurd h1 (by omega)⟩
-    · rw [Mem.read_put]; exact if_neg h3
-    · rw [Mem.read_put]; exact if_pos rfl
+    · rw [Mem.read_put]; exact ite_eq_right h3
+    · rw [Mem.read_put]; exact ite_eq_left rfl
 
 end LeanBoot.Core.Mapping

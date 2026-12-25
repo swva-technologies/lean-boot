@@ -20,7 +20,7 @@ variable {w : UInt64} {m m' : Mem w} {base n : Nat} {l regions : List (Nat × Na
 
 theorem give_not (z : m.read 0 ≠ 0) (first size : UInt64) : give m first size = m := by
   unfold give
-  rw [Mem.word_eq, nat0, if_neg z]
+  rw [Mem.word_eq, nat0, ite_eq_right z]
 
 theorem cut_not (z : m.read 0 ≠ 0) (edge : UInt64) : cut m edge = m := by
   unfold cut
@@ -62,8 +62,8 @@ theorem cut_did (t : Tables m base (whole regions) n access) (p : Placed m base)
   unfold cut Spec.Mapping.cut
   dsimp only
   by_cases c : edge.toNat % 2 ^ 18 = 0
-  · rw [if_pos (e1.mpr c), if_pos c]; exact (Given.none t z).most (by decide)
-  rw [if_neg (mt e1.mp c), if_neg c]
+  · rw [ite_eq_left (e1.mpr c), ite_eq_left c]; exact (Given.none t z).most (by decide)
+  rw [ite_eq_right (mt e1.mp c), ite_eq_right c]
   have f := fit_large (l := whole regions) he c
   have g : Given m (give m (edge / 262144 * 262144) 512) base n (whole regions) access
       (Spec.Mapping.give (room w) regions (edge.toNat / 2 ^ 18 * 2 ^ 18, 512)) 1008 := by
@@ -72,21 +72,21 @@ theorem cut_did (t : Tables m base (whole regions) n access) (p : Placed m base)
     rw [e3] at g; exact g
   obtain ⟨gv, gm⟩ := give_gave (room := room w) s ev f
   by_cases c' : edge.toNat % 512 = 0
-  · rw [if_pos (e2.mpr c'), if_pos c']; exact g.most (by decide)
-  rw [if_neg (mt e2.mp c'), if_neg c']
+  · rw [ite_eq_left (e2.mpr c'), ite_eq_left c']; exact g.most (by decide)
+  rw [ite_eq_right (mt e2.mp c'), ite_eq_right c']
   have st := g.status
   by_cases y : (Spec.Mapping.give (room w) regions (edge.toNat / 2 ^ 18 * 2 ^ 18, 512)).2 = true
-  · rw [if_pos y]
+  · rw [ite_eq_left y]
     have f' := fit_small he c' (gm y)
     have q := g.trans (give_did g.tables (p.keep g.kept) gv.shaped gv.even
-      (Nat.le_trans hn g.more) (st.trans (if_pos y)) (first := edge / 512 * 512) (size := 1)
+      (Nat.le_trans hn g.more) (st.trans (ite_eq_left y)) (first := edge / 512 * 512) (size := 1)
       (by rw [e4]; exact f'))
     rw [e4] at q; exact q
-  · rw [if_neg y, give_not (by rw [st]; rw [if_neg y]; decide)]
+  · rw [ite_eq_right y, give_not (by rw [st]; rw [ite_eq_right y]; decide)]
     have y' : (Spec.Mapping.give (room w) regions (edge.toNat / 2 ^ 18 * 2 ^ 18, 512)).2 = false := by
       simpa using y
     refine ⟨g.tables, g.more, ?_, g.kept, g.cells, Nat.le_trans g.rounds (by omega)⟩
-    rw [st, if_neg y]; rfl
+    rw [st, ite_eq_right y]; rfl
 
 theorem cuts_not {edges : List UInt64} (z : m.read 0 ≠ 0) : edges.foldl cut m = m := by
   induction edges with
@@ -109,12 +109,12 @@ theorem cuts_did {edges : List UInt64} : ∀ {m : Mem w} {regions},
     unfold cuts
     dsimp only
     by_cases y : (Spec.Mapping.cut (room w) regions e.toNat).2 = true
-    · rw [if_pos y]
+    · rw [ite_eq_left y]
       exact (g.trans (ih g.tables (p.keep g.kept) gv.shaped gv.even (Nat.le_trans hn g.more)
-        (g.status.trans (if_pos y)) fun e h => he e (by simp [h]))).most
+        (g.status.trans (ite_eq_left y)) fun e h => he e (by simp [h]))).most
           (by rw [List.length_cons]; omega)
-    · rw [if_neg y, cuts_not (by rw [g.status, if_neg y]; decide)]
-      exact ⟨g.tables, g.more, by rw [g.status, if_neg y]; rfl, g.kept, g.cells,
+    · rw [ite_eq_right y, cuts_not (by rw [g.status, ite_eq_right y]; decide)]
+      exact ⟨g.tables, g.more, by rw [g.status, ite_eq_right y]; rfl, g.kept, g.cells,
         Nat.le_trans g.rounds (by rw [List.length_cons]; omega)⟩
 
 /-! ## Filling -/
@@ -151,7 +151,7 @@ theorem fill_tables (t : Tables m base l n access) (p : Placed m base) (s : Shap
         cellAt (fill m first last (num a)) u i = entry (page r i) r.2 a ∨
       ¬ Hit first.toNat last.toNat (page r i) r.2 (cellAt m u i) ∧
         cellAt (fill m first last (num a)) u i = cellAt m u i := fun u r h i hi => by
-    rw [cells u i hi, if_pos (by have := get_lt h; omega), t.rows u r h]
+    rw [cells u i hi, ite_eq_left (by have := get_lt h; omega), t.rows u r h]
     exact hitCell_nat
   refine ⟨?_, low, fun u r h i hi => ?_, by omega⟩
   · exact {
@@ -168,8 +168,8 @@ theorem fill_tables (t : Tables m base l n access) (p : Placed m base) (s : Shap
         have b := s.beside c (get_mem h) un
         have b' := s.beside c' (get_mem h) un
         rcases cell_ u r h i hi with ⟨y, e⟩ | ⟨y, e⟩
-        · rw [e, if_pos ⟨y.1, by have := y.2.1; omega⟩]
-        · rw [e, old, if_neg fun q => y ⟨q.1, by omega, ?_⟩]
+        · rw [e, ite_eq_left ⟨y.1, by have := y.2.1; omega⟩]
+        · rw [e, old, ite_eq_right fun q => y ⟨q.1, by omega, ?_⟩]
           by_cases o : r.2 = 1
           · exact .inl o
           · rw [old]; exact .inr (entry_mod (by omega) (by omega) o)

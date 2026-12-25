@@ -8,18 +8,18 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 pin="$(tr -d '\r\n' <"${root}/lean-toolchain")"
-if [ "${pin}" != "leanprover/lean4:v4.28.0" ]; then
+if [ "${pin}" != "leanprover/lean4:v4.37.1" ]; then
   echo "error: no checksum is recorded for ${pin}" >&2
   exit 1
 fi
 case "$(uname -m)" in
   x86_64 | amd64)
-    archive="lean-4.28.0-linux"
-    sum="ceb3a3f844f7aebf63245e2b51c28d5b0ed38942c19f93cf3febd520302160bd"
+    archive="lean-4.37.1-linux"
+    sum="dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1"
     ;;
   aarch64 | arm64)
-    archive="lean-4.28.0-linux_aarch64"
-    sum="c865801261c747d4f15d08beca9abc20aca907904abbb284de25a37f4b4558bc"
+    archive="lean-4.37.1-linux_aarch64"
+    sum="58a922df91f3ffb084639f0cacc2cf370716c520a41d26c2a4da7e22fc31078f"
     ;;
   *)
     echo "error: unsupported architecture $(uname -m)" >&2
@@ -28,13 +28,13 @@ case "$(uname -m)" in
 esac
 
 home="${ELAN_HOME:-${HOME}/.elan}"
-toolchain="${home}/toolchains/leanprover-lean4-v4.28.0"
+toolchain="${home}/toolchains/leanprover-lean4-v4.37.1"
 if [ ! -x "${toolchain}/bin/lean" ]; then
   command -v zstd >/dev/null || { echo "error: zstd is needed to unpack Lean" >&2; exit 1; }
   work="$(mktemp -d)"
   trap 'rm -rf "${work}"' EXIT
   curl -fsSL -o "${work}/lean.tar.zst" \
-    "https://github.com/leanprover/lean4/releases/download/v4.28.0/${archive}.tar.zst"
+    "https://github.com/leanprover/lean4/releases/download/v4.37.1/${archive}.tar.zst"
   echo "${sum}  ${work}/lean.tar.zst" | sha256sum --check --quiet
   zstd -dqf "${work}/lean.tar.zst" -o "${work}/lean.tar"
   tar -xf "${work}/lean.tar" -C "${work}"

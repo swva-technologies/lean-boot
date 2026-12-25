@@ -229,7 +229,7 @@ theorem tidy_append {pre : List Run} : ∀ {a : Run} {l : List Run}, Neat (pre +
       have h' : ¬ joins b c ∧ Neat (c :: pre ++ [a]) := h
       have := ih (a := a) (l := l) h'.2
       simp only [tidy, List.cons_append] at this ⊢
-      rw [tidyFrom, if_neg h'.1, this]
+      rw [tidyFrom, ite_eq_right h'.1, this]
 
 /-! ## Searching -/
 
@@ -345,8 +345,8 @@ theorem replaced_ordered (h : Ordered (pre ++ r :: post)) (hw : Within r new)
   obtain ⟨w1, w2, -⟩ := hw
   have mid : Ordered (before r new ++ new :: after r new) ∧
       ∀ x ∈ before r new ++ new :: after r new, r.first ≤ x.first ∧ x.stop ≤ r.stop := by
-    simp only [Ordered, before, after, Run.stop] at *
-    split <;> split <;> simp <;> omega
+    simp only [Ordered, before, after] at *
+    split <;> split <;> simp only [Run.stop] at * <;> simp <;> omega
   unfold Ordered at *
   simp only [List.pairwise_append, List.pairwise_cons, List.mem_cons, forall_eq_or_imp] at h
   obtain ⟨p1, ⟨p2, p3⟩, p4⟩ := h

@@ -50,7 +50,7 @@ def Holding (m : Mem w) (base : Nat) (s : State) (h : List (Ask × Answer)) : Pr
 theorem start_did (hw : 2048 ≤ w.toNat) (a : Parts) (m : Mem w) :
     Holding (a.begin m) a.base.toNat (fresh a.base.toNat a.layout) [] ∧
       (a.begin m).read 0 = 0 ∧ (a.begin m).rounds = m.rounds + 512 := by
-  have r1 : 0 < room w := by unfold room; rw [if_neg (by omega)]; omega
+  have r1 : 0 < room w := by unfold room; rw [ite_eq_right (by omega)]; omega
   unfold Parts.begin start
   dsimp only
   have good : (a.code < a.constants && a.constants ≤ a.data && a.data ≤ a.guard &&
@@ -79,23 +79,23 @@ theorem start_did (hw : 2048 ≤ w.toNat) (a : Parts) (m : Mem w) :
   have h0 : (0 : UInt64) < slots w := slots_lt.mpr r1
   obtain ⟨la, lr⟩ := lay_did (m := m1) (t := 0) r1 0 262144 0
   generalize lay m1 0 0 262144 0 = m2 at la lr ⊢
-  rw [dif_pos h0]
+  rw [dite_eq_left h0]
   generalize hm : Rows.write m2 0 0 262144 0 0 _ = m3
   have rd : ∀ j, j < 32 ∨ 36 ≤ j → m3.read j = m2.read j := fun j h => by
     rw [← hm, Rows.write_read]
     simp only [nat0]
-    rw [if_neg (by omega), if_neg (by omega), if_neg (by omega), if_neg (by omega)]
+    rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega)]
   have row : m3.read 32 = 0 ∧ m3.read 33 = 262144 := by
     rw [← hm, Rows.write_read, Rows.write_read]
-    exact ⟨if_pos rfl, (if_neg (by decide)).trans (if_pos rfl)⟩
+    exact ⟨ite_eq_left rfl, (ite_eq_right (by decide)).trans (ite_eq_left rfl)⟩
   have rr : m3.rounds = m2.rounds := by rw [← hm]; rfl
   clear hm
   have lo : ∀ j, j < 12 → m3.read j = m1.read j := fun j h => by
-    rw [rd j (.inl (by omega)), la, if_neg (by simp only [nat0]; omega)]
+    rw [rd j (.inl (by omega)), la, ite_eq_right (by simp only [nat0]; omega)]
   have zero : ∀ i < 512, cellAt m3 0 i = 0 := fun i hi => by
     unfold cellAt
-    rw [rd _ (by omega), la, if_pos (by simp only [nat0]; omega)]
-    exact if_pos rfl
+    rw [rd _ (by omega), la, ite_eq_left (by simp only [nat0]; omega)]
+    exact ite_eq_left rfl
   have p := past_fresh a.base.toNat a.layout
   refine ⟨⟨{ told := ?_, good := p.good, tables := ?_, find := ?_ }, p⟩,
     (lo 0 (by decide)).trans (low 0 (by decide)), by rw [rr, lr, rm]⟩

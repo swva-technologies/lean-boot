@@ -74,7 +74,7 @@ theorem entry_nat {first size : Nat} {a : Access} (hf : first < 2 ^ 27) (hs : si
     rw [← UInt64.toNat_inj, ofNat_small hs]; rfl
   have lt := bitsNat_lt a
   unfold entry leaf
-  rw [if_neg n0]
+  rw [ite_eq_right n0]
   simp only [UInt64.toNat_add, UInt64.toNat_mul, bits_eq h, ofNat_small (Nat.lt_trans hf (by decide)),
     e1]
   split <;> simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod] <;> omega
@@ -90,7 +90,7 @@ theorem accessOf_entry {first size : Nat} {a : Access} (hf : first < 2 ^ 27) (hs
     simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
     split at e <;> cases a <;> simp only [bitsNat] at e <;> first | exact absurd rfl h | omega
   unfold accessOf
-  rw [if_neg e2]
+  rw [ite_eq_right e2]
   simp only [← UInt64.toNat_inj, UInt64.toNat_div, UInt64.toNat_mod, UInt64.toNat_ofNat,
     Nat.reducePow, Nat.reduceMod]
   split at e <;> cases a <;> simp only [bitsNat, Nat.reducePow, Nat.reduceMul, Nat.reduceAdd] at e <;>
@@ -104,7 +104,7 @@ theorem entry_mod {first size : Nat} {a : Access} (hf : first < 2 ^ 27) (hs : si
   by_cases n : a = .nothing
   · subst n; rw [entry_nothing]; decide
   have e := entry_nat (a := a) hf hs n
-  rw [if_neg h] at e
+  rw [ite_eq_right h] at e
   rw [ne_eq, ← UInt64.toNat_inj, UInt64.toNat_mod]
   simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
   cases a <;> simp only [bitsNat] at e <;> first | exact absurd rfl n | omega
@@ -152,11 +152,12 @@ theorem leafEntry_entry {first size : Nat} {a : Access} (hf : first < 2 ^ 27)
     split <;> cases a <;> first | exact absurd rfl h | skip
     all_goals
       refine ⟨_, rfl, ?_⟩
-      simp only [bitsNat, Use.rights, Rights.mk.injEq, decide_eq_true_eq, decide_eq_false_iff_not]
-      and_intros <;> omega
+      simp only [bitsNat, Use.rights, Rights.mk.injEq]
+      and_intros <;>
+        first | omega | exact decide_eq_true (by omega) | exact decide_eq_false (by omega)
   obtain ⟨r, hr, f1, f2, f3, f4, f5, f6, f7⟩ := fs
   unfold leafEntry Access.shown
-  rw [f6, if_pos ⟨f1, f2, f3, f4, f5, hm⟩, f7, key, hr]
+  rw [f6, ite_eq_left ⟨f1, f2, f3, f4, f5, hm⟩, f7, key, hr]
 
 theorem entry_valid {first size : Nat} {a : Access} (hf : first < 2 ^ 27) (hs : size < 2 ^ 64)
     (h : a ≠ .nothing) : field (entry first size a) 0 1 = 1 ∧

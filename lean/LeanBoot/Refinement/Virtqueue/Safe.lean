@@ -170,8 +170,8 @@ theorem fresh_good (room offered : Nat) (pool : Span) : Good pool (fresh room of
     simp only [fresh]
     generalize (if pool.start + pool.length < 2 ^ 64 then sizeFor offered else 0) = z
     by_cases h : z = 0
-    · exact .inr (if_pos h)
-    · exact .inl (if_neg h)
+    · exact .inr (ite_eq_left h)
+    · exact .inl (ite_eq_right h)
   counts := ⟨show 0 < 2 ^ 16 by decide, show 0 < 2 ^ 16 by decide⟩
 
 theorem submit_good {pool : Span} (g : Good pool s) (buffers : List Span) (writable : Nat) :

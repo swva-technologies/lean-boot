@@ -109,7 +109,7 @@ theorem describe_did {most : Nat} {found : List Finding} (k : Known t h m node m
   rw [inUse_eq k.slots]
   cases node.inUse t.view h
   case false => exact nothing_did hh _ _ (by simp)
-  simp only [if_true, Mem.word_eq, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
+  simp only [ite_true, Mem.word_eq, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
   have hv := k.slots.get 5 (by decide) (by decide)
   generalize value m 5 _ = x at hv
   have hv' : Packs n x (node.value? t.view h "device_type") := hv
@@ -125,12 +125,12 @@ theorem describe_did {most : Nat} {found : List Finding} (k : Known t h m node m
   rw [mem]
   cases (node.value? t.view h "device_type").any (is t.view · "memory")
   case true =>
-    simp only [if_true]
+    simp only [ite_true]
     exact (finding_placed k hh h0 (f := { kind := .memory, name := node.name }) rfl rfl rfl rfl rfl
       hc).mono (List.Subset.refl _) (by omega)
   obtain ⟨q, hk⟩ := firstKnown_eq k.slots (kind := device t) (known := devices) device_eq
     (k.short "compatible")
-  simp only [Bool.false_eq_true, if_false]
+  simp only [Bool.false_eq_true, ite_false]
   generalize Option.bind (node.value? t.view h "compatible") _ = o at hk
   generalize firstKnown t m (device t) = m1 at *
   have q' := q.mono (l' := [0, 1, 9, 10, 11, 12, 13]) (by simp) (Nat.le_refl _)
@@ -178,7 +178,7 @@ theorem describe_did {most : Nat} {found : List Finding} (k : Known t h m node m
       have ne : x ≠ 0 := by
         rintro rfl; have h1 := hi'.1; have h2 := hi'.2.1; simp at h1; omega
       have hx := halves hi'.1
-      rw [if_neg ne]
+      rw [ite_eq_right ne]
       exact finding_append k1 hh1 rfl rfl hx.1 hx.2 rfl rfl
   case psci =>
     have hv := k1.slots.get 7 (by decide) (by decide)
@@ -218,14 +218,14 @@ theorem describe_did {most : Nat} {found : List Finding} (k : Known t h m node m
     | none, _ => obtain rfl : x = 0 := hi; exact malformed_did h01 _ _
     | some (i, edge), none =>
       obtain rfl : y = 4294967296 := hp
-      rw [if_pos (Or.inr rfl)]; exact malformed_did h01 _ _
+      rw [ite_eq_left (Or.inr rfl)]; exact malformed_did h01 _ _
     | some (i, edge), some r =>
       have ne : ¬ (x = 0 ∨ y = 4294967296) := by
         rintro (rfl | rfl)
         · have h1 := hi.1; have h2 := hi.2.1; simp at h1; omega
         · have h1 := hp.1; have h2 := hp.2; simp at h1; omega
       have hx := halves hi.1
-      rw [if_neg ne]
+      rw [ite_eq_right ne]
       exact finding_placed k1 hh1 h01 rfl rfl hx.1 hx.2 hp.1 hc1
 
 theorem reserve_did {most : Nat} {found : List Finding} (k : Known t h m node most)
@@ -239,7 +239,7 @@ theorem reserve_did {most : Nat} {found : List Finding} (k : Known t h m node mo
   case false => exact nothing_did hh _ _ (by simp)
   have hp : Reads (number t (value m 9) 0) (node.number? t.view h "phandle" 0) :=
     number_eq (text := "phandle") (k.slots.get 9 (by decide) (by decide)) (by decide)
-  simp only [if_true, Mem.word_eq, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
+  simp only [ite_true, Mem.word_eq, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
   generalize node.number? t.view h "phandle" 0 = r at hp
   generalize number t (value m 9) 0 = y at hp
   match r with
@@ -249,7 +249,7 @@ theorem reserve_did {most : Nat} {found : List Finding} (k : Known t h m node mo
   | some r =>
     have ne : y ≠ 4294967296 := by
       rintro rfl; have h1 := hp.1; have h2 := hp.2; simp at h1; omega
-    simp only [if_neg ne]
+    simp only [ite_eq_right ne]
     have hv : Packs n (value m 10) (node.value? t.view h "no-map") :=
       k.slots.get 10 (by decide) (by decide)
     unfold Node.reservation
@@ -257,13 +257,13 @@ theorem reserve_did {most : Nat} {found : List Finding} (k : Known t h m node mo
     generalize value m 10 _ = x at hv
     match v with
     | some v =>
-      rw [if_neg hv.ne_zero]
+      rw [ite_eq_right hv.ne_zero]
       exact (finding_placed k hh h0 rfl rfl rfl rfl hp.1 hc).mono (List.Subset.refl _) (by omega)
     | none =>
       obtain rfl : x = 0 := hv
       obtain ⟨q, hk⟩ := firstKnown_eq k.slots (kind := poolKind t)
         (known := [("restricted-dma-pool", .pool)]) poolKind_eq (k.short "compatible")
-      simp only [if_true, Option.isSome_none, Bool.false_eq_true, if_false]
+      simp only [ite_true, Option.isSome_none, Bool.false_eq_true, ite_false]
       generalize Option.bind (node.value? t.view h "compatible") _ = o at hk
       generalize firstKnown t m (poolKind t) = m1 at *
       have q' := q.mono (l' := [0, 1, 9, 10, 11, 12, 13]) (by simp) (Nat.le_refl _)
@@ -273,11 +273,11 @@ theorem reserve_did {most : Nat} {found : List Finding} (k : Known t h m node mo
         (List.Subset.refl _) (by omega)
       rcases o with _ | o
       · have : m1.read 13 = 0 := UInt64.toNat_inj.mp hk
-        rw [if_pos this]; rfl
+        rw [ite_eq_left this]; rfl
       · have : m1.read 13 ≠ 0 := by
           intro e; rw [e] at hk
           have := code_pos o
           simp [codeOf] at hk; omega
-        rw [if_neg this]; rfl
+        rw [ite_eq_right this]; rfl
 
 end LeanBoot.Core.DeviceTree

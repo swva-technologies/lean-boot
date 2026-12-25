@@ -53,7 +53,7 @@ theorem Does.change {ask : Ask} {s0 : State} {first last : Nat} {a : Access}
   rcases c5 with ⟨c5, c6⟩ | ⟨c5, c6⟩
   · rw [e] at c6
     exact ⟨c1.trans l, fun h => absurd c5 h, fun p h => by
-      rw [c6, if_neg fun c => h (about p c.1 c.2)], fun _ => right _ c6⟩
+      rw [c6, ite_eq_right fun c => h (about p c.1 c.2)], fun _ => right _ c6⟩
   · exact .same (c1.trans l) (c6.trans e) fun h => by rw [c5] at h; cases h
 
 theorem step_does (g : s.stage ≠ .closed → s.layout.good = true) (ask : Ask) :
@@ -74,7 +74,7 @@ theorem step_does (g : s.stage ≠ .closed → s.layout.good = true) (ask : Ask)
     · exact .same rfl rfl nofun
     split
     · exact .same rfl rfl nofun
-    refine .change rfl rfl (fun p h1 h2 => ⟨n0, ?_⟩) fun s1 h p h1 h2 => by rw [h, if_pos ⟨h1, h2⟩]
+    refine .change rfl rfl (fun p h1 h2 => ⟨n0, ?_⟩) fun s1 h p h1 h2 => by rw [h, ite_eq_left ⟨h1, h2⟩]
     unfold inside at h1 h2; unfold touched; dsimp only at *; omega
   | hide a n =>
     unfold step
@@ -114,10 +114,10 @@ theorem step_does (g : s.stage ≠ .closed → s.layout.good = true) (ask : Ask)
     refine ⟨rfl, fun h => absurd rfl h, fun p h => ?_, fun _ => ⟨by omega, fun p h1 h2 => ?_⟩⟩
     · unfold About at h
       simp only [State.fill]
-      rw [if_neg (by omega), if_neg (by omega), if_neg (by omega)]
+      rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega)]
     · refine ⟨?_, by omega⟩
       simp only [State.fill]
-      rw [if_neg (by omega), if_neg (by omega), if_neg (by omega)]
+      rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega)]
       exact of_decide_eq_true (every_iff.mp z2 p h1 h2)
   | device a n least align =>
     unfold step
@@ -135,7 +135,7 @@ theorem step_does (g : s.stage ≠ .closed → s.layout.good = true) (ask : Ask)
     · cases f
     next n1 =>
     exact .change rfl rfl (fun p h1 h2 => ⟨by omega, h1, h2⟩) fun s1 h =>
-      ⟨by omega, by omega, by omega, fun p h1 h2 => by rw [h, if_pos ⟨h1, h2⟩]⟩
+      ⟨by omega, by omega, by omega, fun p h1 h2 => by rw [h, ite_eq_left ⟨h1, h2⟩]⟩
   | divide a n =>
     unfold step
     dsimp only
@@ -156,7 +156,7 @@ theorem step_does (g : s.stage ≠ .closed → s.layout.good = true) (ask : Ask)
     unfold State.programs at f
     simp only [Bool.and_eq_true, decide_eq_true_eq] at f
     exact .change rfl rfl (fun p h1 h2 => ⟨f.1.1.1.1, h1, h2⟩) fun s1 h =>
-      ⟨f.1.1.1.1, fun p h1 h2 => by rw [h, if_pos ⟨h1, h2⟩]⟩
+      ⟨f.1.1.1.1, fun p h1 h2 => by rw [h, ite_eq_left ⟨h1, h2⟩]⟩
 
 /-- There is a table left for what was divided. -/
 theorem permit_fits {a n : Nat} {use : Use} (c1 : Cut (whole s.regions) (a / 4096))
@@ -172,7 +172,7 @@ theorem permit_fits {a n : Nat} {use : Use} (c1 : Cut (whole s.regions) (a / 409
   split
   · nofun
   have : cuts room s.regions [a / 4096, a / 4096 + n] = (s.regions, true) := by
-    simp only [cuts, cut_again c1, cut_again c2, if_true]
-  rw [this, if_pos rfl]; nofun
+    simp only [cuts, cut_again c1, cut_again c2, ite_true]
+  rw [this, ite_eq_left rfl]; nofun
 
 end LeanBoot.Core.Mapping

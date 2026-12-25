@@ -97,12 +97,12 @@ def part (file : Bytes) (table pages i at_ : Nat) : Except Refusal Part :=
   let header := table + 40 * i
   let stated := file.little (header + 8) 4
   let address := file.little (header + 12) 4
-  let given := file.little (header + 16) 4
+  let held := file.little (header + 16) 4
   let place := file.little (header + 20) 4
   let flags := file.little (header + 36) 4
   -- A size of 0 in memory means the size in the file. Some old tools write that.
-  let size := if stated = 0 then given else stated
-  let length := min given size
+  let size := if stated = 0 then held else stated
+  let length := min held size
   let written := flags / 2 ^ 31 % 2 = 1
   let executed := flags / 2 ^ 29 % 2 = 1
   if size = 0 then .ok ⟨⟨0, 0⟩, at_, 0, .constants⟩

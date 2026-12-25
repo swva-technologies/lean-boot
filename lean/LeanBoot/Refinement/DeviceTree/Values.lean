@@ -36,15 +36,15 @@ theorem number_eq {x absent : UInt64} {text : String}
     have hl := hv.length
     have hs := hv.start
     have hi := hv.2.2.1
-    rw [if_neg hv.ne_zero]
+    rw [ite_eq_right hv.ne_zero]
     by_cases c : v.length = 4
     · have c' : length x = 4 := UInt64.toNat_inj.mp (hl.trans c)
-      rw [if_pos c']
-      simp only [c, if_true]
+      rw [ite_eq_left c']
+      simp only [c, ite_true]
       exact ⟨by rw [cell_eq t _ (by omega), hs], big4_lt _ _⟩
     · have c' : length x ≠ 4 := fun e => c (by rw [← hl, e]; rfl)
-      rw [if_neg c']
-      simp only [c, if_false]
+      rw [ite_eq_right c']
+      simp only [c, ite_false]
       rfl
 
 /-- A word stands for the cells of a node's children, or for cells that are of no use. -/
@@ -108,8 +108,8 @@ theorem edge_eq (x : UInt64) :
   have : x % 4 = 0 ↔ x.toNat % 4 = 0 := by
     rw [← UInt64.toNat_inj, UInt64.toNat_mod]; simp
   by_cases c : x % 4 = 0
-  · rw [if_pos c]; simp [this.mp c]
-  · rw [if_neg c, decide_eq_true (p := x.toNat % 4 ≠ 0) fun e => c (this.mpr e)]; rfl
+  · rw [ite_eq_left c]; simp [this.mp c]
+  · rw [ite_eq_right c, decide_eq_true (p := x.toNat % 4 ≠ 0) fun e => c (this.mpr e)]; rfl
 
 /-- A word stands for an interrupt, or for none that makes sense. -/
 def Interrupts (x : UInt64) : Option (Nat × Bool) → Prop
@@ -138,8 +138,8 @@ theorem interrupt_eq (s : Slots t h m node) (i : UInt64) (hi : i.toNat < 4) :
       rw [UInt64.lt_iff_toNat_lt, hl, e12]
     simp only [hv'.ne_zero, false_or, lt]
     by_cases c : v.length < 12 * i.toNat + 12
-    · rw [if_pos c, if_pos c]; rfl
-    rw [if_neg c, if_neg c]
+    · rw [ite_eq_left c, ite_eq_left c]; rfl
+    rw [ite_eq_right c, ite_eq_right c]
     have ep : (start x + 12 * i).toNat = v.start + 12 * i.toNat := by
       simp only [UInt64.toNat_add, UInt64.toNat_mul, UInt64.toNat_ofNat, Nat.reducePow,
         Nat.reduceMod, hs]
@@ -282,7 +282,7 @@ theorem firstKnown_eq (s : Slots t h m node) {kind : UInt64 → UInt64 → UInt6
     obtain rfl : x = 0 := hv'
     have : length 0 = 0 := rfl
     dsimp only
-    rw [this, loop, dif_pos rfl]
+    rw [this, loop, dite_eq_left rfl]
     exact ⟨q0.mono (List.Subset.refl _) (Nat.zero_le _), by simp [codeOf]⟩
   | some v =>
     have hl := hv'.length
@@ -328,14 +328,14 @@ theorem firstKnown_eq (s : Slots t h m node) {kind : UInt64 → UInt64 → UInt6
       rw [es] at hk
       simp only [cond]
       by_cases c : i.toNat = 0 ∨ t.view.byte (v.start + i.toNat - 1) = 0
-      · have fe : f i.toNat = look t.view ⟨v.start + i.toNat, v.length - i.toNat⟩ known := if_pos c
+      · have fe : f i.toNat = look t.view ⟨v.start + i.toNat, v.length - i.toNat⟩ known := ite_eq_left c
         rw [← fe] at hk
-        simp only [if_pos c]
+        simp only [ite_eq_left c]
         cases ef : f i.toNat with
         | none =>
           have : kind (start x + i) (length x - i) = 0 := by
             rw [ef] at hk; exact UInt64.toNat_inj.mp hk
-          simp only [this, if_true]
+          simp only [this, ite_true]
           exact next ef
         | some y =>
           rw [ef] at hk
@@ -343,12 +343,12 @@ theorem firstKnown_eq (s : Slots t h m node) {kind : UInt64 → UInt64 → UInt6
             intro e0; rw [e0] at hk
             have := code_pos y
             simp only [codeOf, UInt64.toNat_ofNat, Nat.zero_mod] at hk; omega
-          simp only [this, if_false]
+          simp only [this, ite_false]
           refine ⟨((q.tick).put _ _ _ (by simp) (by simp)).mono (List.Subset.refl _) (by omega), ?_⟩
           rw [findSome_range (by omega) hf ef]
           simp [hk]
-      · have fe : f i.toNat = none := if_neg c
-        simp only [if_neg c]
+      · have fe : f i.toNat = none := ite_eq_right c
+        simp only [ite_eq_right c]
         exact next fe
     · rintro i m' ⟨e, hf, q, hz⟩
       refine ⟨q.mono (List.Subset.refl _) (by omega), ?_⟩

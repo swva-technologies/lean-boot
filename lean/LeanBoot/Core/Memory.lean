@@ -94,7 +94,7 @@ variable {w : UInt64} (m : Mem w)
   simp only [set, read, Array.getD_eq_getD_getElem?, Array.getElem?_set]
   by_cases e : j = i.toNat
   · subst e; simp
-  · rw [if_neg (fun x => e x.symm), if_neg e]
+  · rw [ite_eq_right (fun x => e x.symm), ite_eq_right e]
 
 @[simp] theorem rounds_set (i v : UInt64) (h : i.toNat < w.toNat) :
     (m.set i v h).rounds = m.rounds := rfl
@@ -148,7 +148,7 @@ theorem loop_rule {w : UInt64} {round : UInt64 → Mem w → Round w}
   induction k generalizing most x m with
   | zero =>
     have : most = 0 := UInt64.toNat_inj.mp hk
-    rw [loop, dif_pos this]; exact out x m start
+    rw [loop, dite_eq_left this]; exact out x m start
   | succ k ih =>
     have hne : most ≠ 0 := by rintro rfl; cases hk
     have e : (most - 1).toNat = k := by
@@ -156,7 +156,7 @@ theorem loop_rule {w : UInt64} {round : UInt64 → Mem w → Round w}
       simp only [UInt64.toNat_sub, UInt64.toNat_one]
       omega
     have s := step k x m start
-    rw [loop, dif_neg hne]
+    rw [loop, dite_eq_right hne]
     split at s
     next => exact ih e s
     next => exact s

@@ -78,9 +78,9 @@ structure Did (changed : List Nat) (m m' : Mem w) (answer : Answer) (rounds : Na
 
 theorem Holds.put {m : Mem w} {found : List Finding} (h : Holds m found) (i v : UInt64)
     (hi : i.toNat < 32) (h1 : i.toNat ≠ 1) : Holds (m.put i v hi) found where
-  count := by rw [Mem.read_put, if_neg (Ne.symm h1)]; exact h.count
+  count := by rw [Mem.read_put, ite_eq_right (Ne.symm h1)]; exact h.count
   fits := h.fits
-  each j hj k hk := by rw [Mem.read_put, if_neg (by omega)]; exact h.each j hj k hk
+  each j hj k hk := by rw [Mem.read_put, ite_eq_right (by omega)]; exact h.each j hj k hk
 
 theorem Holds.tick {m : Mem w} {found : List Finding} (h : Holds m found) : Holds m.tick found :=
   ⟨h.count, h.fits, h.each⟩
@@ -95,7 +95,7 @@ theorem Keeps.mono {l l' : List Nat} {a b : Mem w} (h : Keeps l a b) (hl : l ⊆
 
 theorem Keeps.put {l : List Nat} {a b : Mem w} (h : Keeps l a b) (i v : UInt64)
     (hi : i.toNat < 32) (hl : i.toNat ∈ l) : Keeps l a (b.put i v hi) := fun j hj hn => by
-  rw [Mem.read_put, if_neg fun (e : j = i.toNat) => hn (e ▸ hl)]; exact h j hj hn
+  rw [Mem.read_put, ite_eq_right fun (e : j = i.toNat) => hn (e ▸ hl)]; exact h j hj hn
 
 theorem Did.mono {l l' : List Nat} {m m' : Mem w} {a : Answer} {r r' : Nat} (h : Did l m m' a r)
     (hl : l ⊆ l') (hr : r ≤ r') : Did l' m m' a r' :=
@@ -143,7 +143,7 @@ theorem append_did {m : Mem w} {found : List Finding} {f : Finding} (h : Holds m
       simp only [UInt64.toNat_add, UInt64.toNat_mul, UInt64.toNat_ofNat, Nat.reducePow,
         Nat.reduceMod, hc]
       omega
-    rw [dif_pos c, if_pos c']
+    rw [dite_eq_left c, ite_eq_left c']
     have e0 := at_ 0 (by decide)
     have e1 := at_ 1 (by decide)
     have e2 := at_ 2 (by decide)
@@ -156,7 +156,7 @@ theorem append_did {m : Mem w} {found : List Finding} {f : Finding} (h : Holds m
     have big : ∀ j, ∀ a < 32, (a = 32 + 8 * found.length + j) = False := by
       intro j a ha; simp; omega
     refine ⟨⟨by simp, ?_, ?_, ?_⟩, ?_, by simp⟩
-    · simp only [Mem.read_put, Mem.read_set, Mem.word_eq, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, Nat.reduceLT, reduceIte, e0, e1, e2, e3, e4, e5, e6, e7, big, if_false, if_true, hc]
+    · simp only [Mem.read_put, Mem.read_set, Mem.word_eq, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, Nat.reduceLT, reduceIte, e0, e1, e2, e3, e4, e5, e6, e7, big, ite_false, ite_true, hc]
       simp [hc]; omega
     · simp; omega
     · intro i hi k hk
@@ -183,7 +183,7 @@ theorem append_did {m : Mem w} {found : List Finding} {f : Finding} (h : Holds m
   · have c' : ¬ found.length < (w.toNat - 32) / 8 := by
       rw [UInt64.lt_iff_toNat_lt, hr, Mem.word_eq] at c
       rwa [← hc]
-    rw [dif_neg c, if_neg c']
+    rw [dite_eq_right c, ite_eq_right c']
     exact ⟨by simp [Shows], (Keeps.refl _ m).put _ _ _ (by simp), by simp⟩
 
 theorem place_did {m : Mem w} {found : List Finding} {f : Finding} (h : Holds m found)
@@ -193,20 +193,20 @@ theorem place_did {m : Mem w} {found : List Finding} {f : Finding} (h : Holds m 
         { f with range := ⟨start.toNat, length.toNat⟩ }) 0 := by
   have hl := length.toNat_lt
   have hs := start.toNat_lt
-  unfold place Spec.DeviceTree.place Span.Inside
+  unfold place Spec.DeviceTree.place
   by_cases c : length = 0
   · subst c
-    simp only [UInt64.toNat_ofNat, if_true, Nat.zero_mod]
+    simp only [UInt64.toNat_ofNat, ite_true, Nat.zero_mod]
     exact ⟨⟨by simp, h.put _ _ _ (by simp)⟩, (Keeps.refl _ m).put _ _ _ (by simp), by simp⟩
   · have c' : length.toNat ≠ 0 := fun e => c (UInt64.toNat_inj.mp e)
-    rw [if_neg c, if_neg c']
+    rw [ite_eq_right c, ite_eq_right c']
     have e : (start ≤ 0 - length) ↔ start.toNat + length.toNat ≤ 2 ^ 64 := by
       simp only [UInt64.le_iff_toNat_le, UInt64.toNat_sub, UInt64.toNat_ofNat, Nat.reducePow,
         Nat.zero_mod]
       omega
     by_cases c2 : start ≤ 0 - length
-    · rw [if_pos c2, if_pos (e.mp c2)]; exact append_did h hf start length
-    · rw [if_neg c2, if_neg fun x => c2 (e.mpr x)]
+    · rw [ite_eq_left c2, ite_eq_left (show Span.Inside ⟨start.toNat, length.toNat⟩ _ from e.mp c2)]; exact append_did h hf start length
+    · rw [ite_eq_right c2, ite_eq_right fun x : Span.Inside ⟨start.toNat, length.toNat⟩ _ => c2 (e.mpr x)]
       exact ⟨h0, Keeps.refl _ m, by simp⟩
 
 end LeanBoot.Core.DeviceTree

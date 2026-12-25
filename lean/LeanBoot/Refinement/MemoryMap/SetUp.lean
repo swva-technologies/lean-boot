@@ -34,9 +34,9 @@ theorem addPages_shows (g : Good (room w) s) (hh : Holds m s) (h0 : m.read 1 = 0
   obtain ⟨page, count⟩ := pages
   dsimp only at e1 e2 ⊢
   by_cases c0 : count = 0
-  · rw [if_pos c0, if_pos (UInt64.le_iff_toNat_le.mpr (by omega))]
+  · rw [ite_eq_left c0, ite_eq_left (UInt64.le_iff_toNat_le.mpr (by omega))]
     exact nothing hh h0 (by omega)
-  rw [if_neg c0, if_neg fun x => c0 (by have := UInt64.le_iff_toNat_le.mp x; omega)]
+  rw [ite_eq_right c0, ite_eq_right fun x => c0 (by have := UInt64.le_iff_toNat_le.mp x; omega)]
   have e2' : stop.toNat = page + count := by omega
   have fits := g.fits
   have l := last_did (good := fun f _ _ _ => decide (f < first))
@@ -73,7 +73,7 @@ theorem addPages_shows (g : Good (room w) s) (hh : Holds m s) (h0 : m.read 1 = 0
     cases hk : pre.length with
     | zero =>
       have z : word m' 5 = 0 := UInt64.toNat_inj.mp (by rw [hi, hk]; rfl)
-      rw [dif_neg (by rw [slot_lt m', z]; simp only [UInt64.toNat_sub, UInt64.toNat_zero, UInt64.toNat_one]; omega)]
+      rw [dite_eq_right (by rw [slot_lt m', z]; simp only [UInt64.toNat_sub, UInt64.toNat_zero, UInt64.toNat_one]; omega)]
       simp [UInt64.lt_iff_toNat_lt]
     | succ k =>
       have b : k < s.runs.length := by omega
@@ -85,9 +85,10 @@ theorem addPages_shows (g : Good (room w) s) (hh : Holds m s) (h0 : m.read 1 = 0
       have x1 := part_eq (k := 1) c (by decide) a
       have sl := (g.sound s.runs[k] (List.getElem_mem b)).low
       simp only [Run.stop, small, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, field] at x0 x1 sl
-      rw [dif_pos c, UInt64.lt_iff_toNat_lt, UInt64.toNat_add, x0, x1, e1,
+      rw [dite_eq_left c, UInt64.lt_iff_toNat_lt, UInt64.toNat_add, x0, x1, e1,
         Nat.mod_eq_of_lt (by omega)]
       simp [List.getElem?_eq_getElem b, Run.stop]
+      exact decide_eq_true_iff.symm
   have high : ((if h : word m' 5 < slots w then
         if word m' 5 < word m' 2 then part m' (word m' 5) 0 h else stop else stop) < stop) ↔
       (s.runs[pre.length]?.any fun r => decide (r.first < page + count)) = true := by
@@ -97,25 +98,24 @@ theorem addPages_shows (g : Good (room w) s) (hh : Holds m s) (h0 : m.read 1 = 0
         have := hl _ b; rw [Nat.zero_add] at this; rwa [hi]
       have x0 := part_eq (k := 0) c (by decide) a
       simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, field] at x0
-      rw [dif_pos c, if_pos (UInt64.lt_iff_toNat_lt.mpr (by omega)), UInt64.lt_iff_toNat_lt, x0, e2']
+      rw [dite_eq_left c, ite_eq_left (UInt64.lt_iff_toNat_lt.mpr (by omega)), UInt64.lt_iff_toNat_lt, x0, e2']
       simp only [List.getElem?_eq_getElem b, Option.any_some, decide_eq_true_eq]
     · rw [List.getElem?_eq_none (by omega)]
       have n : ¬ word m' 5 < word m' 2 := fun x => by
         have := UInt64.lt_iff_toNat_lt.mp x; omega
-      simp only [if_neg n, dite_eq_ite, ite_self, Option.any_none]
+      simp only [ite_eq_right n, dite_eq_ite, ite_self, Option.any_none]
       simp [UInt64.lt_irrefl]
   have big : 4503599627370496 < stop ↔ pageLimit < page + count := by
     rw [UInt64.lt_iff_toNat_lt, e2', small]
     simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
-  rw [hs]
-  simp only [Run.stop]
+  rw [hs, show Run.stop ⟨page, count, .free, .free, 0⟩ = page + count from rfl]
   have all := or_congr big (or_congr low high)
   by_cases c : pageLimit < page + count ∨
       (pre.length ≠ 0 ∧ (s.runs[pre.length - 1]?.any fun r => decide (page < r.stop)) = true) ∨
       (s.runs[pre.length]?.any fun r => decide (r.first < page + count)) = true
-  · rw [if_pos (all.mpr c), if_pos (by simpa only [Run.stop] using c)]
+  · rw [ite_eq_left (all.mpr c), ite_eq_left c]
     exact refuse hh' .invalidParameter 1 rfl (by omega)
-  rw [if_neg fun x => c (all.mp x), if_neg (by simpa only [Run.stop] using c)]
+  rw [ite_eq_right fun x => c (all.mp x), ite_eq_right c]
   have hkey := hh'.key
   have fine : (word m' 5 < slots w ∧ word m' 2 < slots w ∧ word m' 3 ≠ 18446744073709551615) ↔
       s.key + 1 < 2 ^ 64 ∧ s.runs.length + 1 ≤ room w := by
@@ -125,10 +125,10 @@ theorem addPages_shows (g : Good (room w) s) (hh : Holds m s) (h0 : m.read 1 = 0
     omega
   by_cases ok : s.key + 1 < 2 ^ 64 ∧ s.runs.length + 1 ≤ room w
   case neg =>
-    rw [if_neg ok, dif_neg fun x => ok (fine.mp x)]
+    rw [ite_eq_right ok, dite_eq_right fun x => ok (fine.mp x)]
     exact refuse hh' .outOfResources 2 rfl (by omega)
   have ok' := fine.mpr ok
-  rw [if_pos ok, dif_pos ok']
+  rw [ite_eq_left ok, dite_eq_left ok']
   have t1 : s.runs.take pre.length = pre := by rw [el]; simp
   have t2 : s.runs.drop pre.length = post := by rw [el]; simp
   rw [t1, t2]
@@ -215,12 +215,12 @@ theorem takeDown_shows {kind_ first : UInt64} {kind : Kind} (ha : Spec.MemoryMap
   induction most with
   | zero =>
     intro most_ stop m s h0 g hh r0 r1
-    rw [loop, dif_pos (UInt64.toNat_inj.mp h0)]
+    rw [loop, dite_eq_left (UInt64.toNat_inj.mp h0)]
     exact ⟨hh, r0, by omega⟩
   | succ most ih =>
     intro most_ stop m s h0 g hh r0 r1
     have fits := g.fits
-    rw [loop, dif_neg fun x => by rw [x] at h0; cases h0]
+    rw [loop, dite_eq_right fun x => by rw [x] at h0; cases h0]
     have tests : Tests s.runs
         (fun f count tag _ => owner tag == 0 && first < stop && f < stop && first < f + count)
         (fun r => r.owner = .free ∧ first' < stop.toNat ∧ r.first < stop.toNat ∧ first' < r.stop) := by
@@ -230,9 +230,10 @@ theorem takeDown_shows {kind_ first : UInt64} {kind : Kind} (ha : Spec.MemoryMap
       simp only [Run.stop, small] at low
       dsimp only
       rw [owner_test sr.named h2 .free 0 rfl]
-      simp only [Bool.decide_and, UInt64.lt_iff_toNat_lt, UInt64.toNat_add, h0, h1, hf, Run.stop,
-        Bool.and_assoc]
+      rw [Bool.and_assoc, Bool.and_assoc, Bool.decide_and, Bool.decide_and, Bool.decide_and]
+      simp only [UInt64.lt_iff_toNat_lt, UInt64.toNat_add, h0, h1, hf]
       rw [Nat.mod_eq_of_lt (by omega)]
+      rfl
     have hh0 : Holds m.tick s := ⟨hh.count, hh.key, hh.ended, hh.lays⟩
     have l := last_did hh0 fits tests
     have hh' := l.holds hh0
@@ -246,9 +247,9 @@ theorem takeDown_shows {kind_ first : UInt64} {kind : Kind} (ha : Spec.MemoryMap
       rw [Nat.succ_mul]; omega
     generalize last m.tick _ = m' at *
     rcases found_at g hh' l with ⟨e, c⟩ | ⟨pre, post, r, e, el, t, sr, hi, c, x0, x1, x2, x3⟩
-    · rw [dif_neg c, e]
+    · rw [dite_eq_right c, e]
       exact nothing hh' k1 (by rw [bound]; omega)
-    rw [dif_pos c, e]
+    rw [dite_eq_left c, e]
     dsimp only
     simp only [Bool.decide_and, Bool.and_eq_true, decide_eq_true_eq] at t
     obtain ⟨t1, t2, t3, t4⟩ := t
@@ -293,13 +294,13 @@ theorem takeDown_shows {kind_ first : UInt64} {kind : Kind} (ha : Spec.MemoryMap
     rcases change_did (reply := .done) g e sound within_ rt with x | ⟨s', x, cd⟩
     · rw [x] at ch ⊢
       have rp : m''.read 0 = 2 := ch.replies
-      rw [if_neg (by rw [Mem.word_eq]; exact fun y => absurd (rp.symm.trans y) (by decide))]
+      rw [ite_eq_right (by rw [Mem.word_eq]; exact fun y => absurd (rp.symm.trans y) (by decide))]
       refine ⟨ch.holds, rp, ?_⟩
       dsimp only
       rw [bound]; omega
     · rw [x] at ch ⊢
       have rp := ch.replies
-      rw [if_pos (by rw [Mem.word_eq]; exact rp.1)]
+      rw [ite_eq_left (by rw [Mem.word_eq]; exact rp.1)]
       dsimp only
       rw [← e1]
       have next_ := ih (most_ := most_ - 1) (stop := from_) (m := put m'' 0 2) (pred_toNat h0) cd.good
@@ -329,23 +330,23 @@ theorem take_shows (g : Good (room w) s) (hh : Holds m s) {start length kind_ : 
   generalize put m 1 0 = m at *
   by_cases c : Spec.MemoryMap.askable kind = true ∧ (!kind.isRuntime) = true
   case neg =>
-    rw [if_neg c, if_neg fun x => c (same.mp x)]
+    rw [ite_eq_right c, ite_eq_right fun x => c (same.mp x)]
     exact refuse h1 .invalidParameter 1 rfl (by omega)
-  rw [if_pos c, if_pos (same.mpr c)]
+  rw [ite_eq_left c, ite_eq_left (same.mpr c)]
   by_cases l0 : length.toNat = 0
-  · rw [if_pos l0, if_pos (UInt64.toNat_inj.mp l0)]
+  · rw [ite_eq_left l0, ite_eq_left (UInt64.toNat_inj.mp l0)]
     exact nothing h1 h0 (by omega)
-  rw [if_neg l0, if_neg fun x => l0 (by rw [x]; rfl)]
+  rw [ite_eq_right l0, ite_eq_right fun x => l0 (by rw [x]; rfl)]
   have b1 := start.toNat_lt
   have b2 := length.toNat_lt
   have e1 : (start / 4096).toNat = start.toNat / 4096 := by simp [UInt64.toNat_div]
   have e2 : (start / 4096 + length / 4096 + (start % 4096 + length % 4096 + 4095) / 4096).toNat =
       (around ⟨start.toNat, length.toNat⟩).start + (around ⟨start.toNat, length.toNat⟩).length := by
-    simp only [around, if_neg l0, UInt64.toNat_add, UInt64.toNat_div, UInt64.toNat_mod,
+    simp only [around, ite_eq_right l0, UInt64.toNat_add, UInt64.toNat_div, UInt64.toNat_mod,
       UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
     omega
   have e3 : (around ⟨start.toNat, length.toNat⟩).start = start.toNat / 4096 := by
-    simp only [around, if_neg l0]
+    simp only [around, ite_eq_right l0]
   rw [← e2, e3]
   have t := takeDown_shows (m := put m 0 2) (kind_ := kind_) (first := start / 4096)
     (most_ := slots w + 1)
@@ -390,8 +391,8 @@ theorem attributes_eq {k : UInt64} {kind : Kind} (h : Named kind) (e : k.toNat =
     | _ => simp [number, Kind.isRuntime]
   unfold Spec.MemoryMap.attributes
   by_cases c : kind.isRuntime = true
-  · rw [if_pos c, if_pos (same.mpr c)]; rfl
-  · rw [if_neg c, if_neg fun x => c (same.mp x)]; rfl
+  · rw [ite_eq_left c, ite_eq_left (same.mpr c)]; rfl
+  · rw [ite_eq_right c, ite_eq_right fun x => c (same.mp x)]; rfl
 
 /-- `entry` shows what `GetMemoryMap` should, and leaves the state alone. -/
 theorem entry_shows (g : Good (room w) s) (hh : Holds m s) (i : UInt64) :
@@ -410,14 +411,14 @@ theorem entry_shows (g : Good (room w) s) (hh : Holds m s) (i : UInt64) :
     rw [List.getElem?_eq_none (by omega)]
     have n : ¬ i < word m 2 := by rw [UInt64.lt_iff_toNat_lt, Mem.word_eq]; exact hc.symm ▸ b
     by_cases c : i < slots w
-    · rw [dif_pos c, if_neg n]; exact none_
-    · rw [dif_neg c]; exact none_
+    · rw [dite_eq_left c, ite_eq_right n]; exact none_
+    · rw [dite_eq_right c]; exact none_
   have c : i < slots w := by rw [slot_lt m]; omega
   have a : At m i.toNat s.runs[i.toNat] := by
     have := hh.lays _ b; rwa [Nat.zero_add] at this
   have sr := g.sound _ (List.getElem_mem b)
-  rw [List.getElem?_eq_getElem b, dif_pos c,
-    if_pos (by rw [UInt64.lt_iff_toNat_lt, Mem.word_eq]; exact hc.symm ▸ b)]
+  rw [List.getElem?_eq_getElem b, dite_eq_left c,
+    ite_eq_left (by rw [UInt64.lt_iff_toNat_lt, Mem.word_eq]; exact hc.symm ▸ b)]
   generalize s.runs[i.toNat] = r at *
   have x0 := part_eq (k := 0) c (by decide) a
   have x1 := part_eq (k := 1) c (by decide) a
@@ -431,7 +432,8 @@ theorem entry_shows (g : Good (room w) s) (hh : Holds m s) (i : UInt64) :
   refine ⟨?_, rfl, ?_⟩
   · exact ((((hh.put _ _ _ (by decide)).put _ _ _ (by decide)).put _ _ _ (by decide)).put _ _ _
       (by decide)).put _ _ _ (by decide)
-  · refine ⟨by simp, by simpa using xk, ?_, by simpa using x1, by simpa using attributes_eq sr.named xk⟩
+  · refine ⟨by simp, by simpa [Run.entry] using xk, ?_, by simpa [Run.entry] using x1,
+      by simpa [Run.entry] using attributes_eq sr.named xk⟩
     simp only [Mem.read_put, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, Run.entry]
     simp [UInt64.toNat_mul, x0]; have := sr.full; omega
 

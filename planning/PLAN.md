@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Plan
 
-**Status (25 December 2026, version 0.6.0):** steps 1 to 4 are merged, with the page mapping
-core, row 4.6. Step 5 is complete and in review: the promises about the virtio queue are kept,
-and programs have disks, a console and random numbers. Step 6 starts when it is merged.
+**Status (25 December 2026, version 0.6.1):** steps 1 to 5 are merged, with the page mapping
+core, row 4.6. The maintainer asked for Lean 4.37.1 before step 6; the move to it is in review
+(D38). Step 6 starts when it is merged.
 
 Steps run in this order. Each is one or more pull requests and starts when the one above
 is merged. A row uses only rows above it. A core goes into the firmware together with its

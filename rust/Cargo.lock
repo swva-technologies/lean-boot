@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "lean-boot"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "lean-boot-device",
  "lean-boot-handles",
@@ -18,38 +18,38 @@ dependencies = [
 
 [[package]]
 name = "lean-boot-device"
-version = "0.6.0"
+version = "0.6.1"
 
 [[package]]
 name = "lean-boot-guest"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "lean-boot-uefi",
 ]
 
 [[package]]
 name = "lean-boot-handles"
-version = "0.6.0"
+version = "0.6.1"
 
 [[package]]
 name = "lean-boot-loader"
-version = "0.6.0"
+version = "0.6.1"
 
 [[package]]
 name = "lean-boot-mapping"
-version = "0.6.0"
+version = "0.6.1"
 
 [[package]]
 name = "lean-boot-memory"
-version = "0.6.0"
+version = "0.6.1"
 
 [[package]]
 name = "lean-boot-queue"
-version = "0.6.0"
+version = "0.6.1"
 
 [[package]]
 name = "lean-boot-test"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "lean-boot-device",
  "lean-boot-handles",
@@ -62,8 +62,8 @@ dependencies = [
 
 [[package]]
 name = "lean-boot-tree"
-version = "0.6.0"
+version = "0.6.1"
 
 [[package]]
 name = "lean-boot-uefi"
-version = "0.6.0"
+version = "0.6.1"

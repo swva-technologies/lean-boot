@@ -64,7 +64,7 @@ theorem opener_kept : opener.Promise where
     exact this
   bounded s i := by
     have := (open_did (input s.file i.1) (s.mem i.2)).rounds
-    simpa [Sizes.mem] using this
+    exact Nat.le_trans this (Nat.le_of_eq (Nat.zero_add _))
 
 /-- What stays true from call to call. -/
 theorem after_did (s : Sizes) (t : Input s.file) (m : Mem s.words) : ∀ calls,
@@ -128,8 +128,8 @@ theorem goer_kept : goer.Promise where
     show steps _ ((openProgram _ _).read 1).toNat _ (cursor (openProgram _ _)) = _
     unfold outcome
     by_cases z : (openProgram (input s.file i.1.1) (s.mem i.1.2)).read 0 = 0
-    · rw [if_pos z]
-    · rw [if_neg z, o.none_ z]
+    · rw [ite_eq_left z]
+    · rw [ite_eq_right z, o.none_ z]
       exact Spec.Loader.steps_last (by rfl) (by simp) _
   bounded s i := by
     obtain ⟨-, -, -, -, r⟩ := after_did s (input s.file i.1.1) (s.mem i.1.2) i.2

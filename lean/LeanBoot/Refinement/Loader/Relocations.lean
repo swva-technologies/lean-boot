@@ -61,7 +61,7 @@ noncomputable def shown (m : Mem w) : Next :=
 theorem Shows.eq {x : Next} (h : Shows m x) : shown m = x := by
   unfold shown
   cases x with
-  | word o c => rw [if_pos h.1, h.2.1, h.2.2]
+  | word o c => rw [ite_eq_left h.1, h.2.1, h.2.2]
   | finished => simp [show m.read 0 = 1 from h]
   | malformed => simp [show m.read 0 = 2 from h]
 
@@ -112,18 +112,18 @@ theorem walk_did (h : Sane n.toNat (cursor m)) (hp : (m.read 1).toNat ≤ 2 ^ 20
     have same' : (cursor m').at_ = (cursor m').last ↔ m'.read 6 = m'.read 8 := UInt64.toNat_inj
     simp only [same, same'] at e
     by_cases b : m'.read 6 = m'.read 7
-    · rw [if_pos b] at e ⊢
+    · rw [ite_eq_left b] at e ⊢
       by_cases l : m'.read 6 = m'.read 8
-      · rw [if_pos l] at e ⊢
+      · rw [ite_eq_left l] at e ⊢
         subst e
         have cur : cursor (m'.tick.put 0 1) = cursor m' := by simp [cursor]
         refine ⟨by simp [Shows], by simp [p1], cur ▸ ⟨i1, i2, i3, i4, i5, i6⟩, fun _ most => ?_,
           by simp only [Mem.rounds_put, Mem.rounds_tick]; omega⟩
         rw [cur]
         unfold Spec.Loader.walk
-        simp only [same, same', b, if_true]
-        rw [if_pos (b ▸ l)]
-      · rw [if_neg l] at e ⊢
+        simp only [same, same', b, ite_true]
+        rw [ite_eq_left (b ▸ l)]
+      · rw [ite_eq_right l] at e ⊢
         have a4 : (m'.read 6 + 4).toNat = (m'.read 6).toNat + 4 := by
           simp only [UInt64.toNat_add, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega
         have s := load_eq t (m'.read 6 + 4) (by omega)
@@ -140,11 +140,10 @@ theorem walk_did (h : Sane n.toNat (cursor m)) (hp : (m.read 1).toNat ≤ 2 ^ 20
               (m'.read 6).toNat + t.view.little ((m'.read 6).toNat + 4) 4 ≤ (m'.read 8).toNat) := by
           rw [← s, UInt64.le_iff_toNat_le, UInt64.le_iff_toNat_le, ← UInt64.toNat_inj, sum]
           simp only [UInt64.toNat_mod, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
-        have e' := e
-        simp only [cursor] at e
         by_cases c : 8 ≤ size ∧ size % 2 = 0 ∧ m'.read 6 + size ≤ m'.read 8
-        · rw [if_pos (cond.mp c)] at e
-          rw [if_pos c]
+        · replace e := (ite_eq_left (cond.mp c)).symm.trans e
+          simp only [cursor] at e
+          rw [ite_eq_left c]
           have c' := cond.mp c
           rw [← s] at c' e
           have a8 : (m'.read 6 + 8).toNat = (m'.read 6).toNat + 8 := by
@@ -161,17 +160,17 @@ theorem walk_did (h : Sane n.toNat (cursor m)) (hp : (m.read 1).toNat ≤ 2 ^ 20
               by simp only; omega⟩
           · rw [cur]; simp only; omega
           · rw [cur]; exact e
-        · rw [if_neg fun x => c (cond.mpr x)] at e
-          rw [if_neg c]
+        · replace e := (ite_eq_right fun x => c (cond.mpr x)).symm.trans e
+          rw [ite_eq_right c]
           subst e
           refine ⟨z, by simpa using p1, ⟨i1, i2, i3, i4, i5, i6⟩, fun _ most => ?_,
             by simp only [Mem.rounds_tick]; omega⟩
           have : cursor m'.tick = cursor m' := rfl
           rw [this]
           unfold Spec.Loader.walk
-          simp only [same, same', b, if_true]
-          rw [if_neg (b ▸ l), if_neg fun x => c (cond.mpr (by simpa [cursor, b] using x))]
-    · rw [if_neg b] at e ⊢
+          simp only [same, same', b, ite_true]
+          rw [ite_eq_right (b ▸ l), ite_eq_right fun x => c (cond.mpr (by simpa [cursor, b] using x))]
+    · rw [ite_eq_right b] at e ⊢
       have ne : (m'.read 6).toNat ≠ (m'.read 7).toNat := fun x => b (UInt64.toNat_inj.mp x)
       have s := half_eq t (m'.read 6) (by omega)
       have sl := half_lt t (m'.read 6) (by omega)
@@ -203,18 +202,18 @@ theorem walk_did (h : Sane n.toNat (cursor m)) (hp : (m.read 1).toNat ≤ 2 ^ 20
       have sane' : Sane n.toNat { cursor m' with at_ := (cursor m').at_ + 2 } :=
         ⟨by simp only [cursor]; omega, i2, by simp only [cursor]; omega, i4, i5, i6⟩
       by_cases c : entry / 4096 = 0
-      · rw [if_pos (none_.mp c)] at e
-        rw [if_pos c]
+      · rw [ite_eq_left (none_.mp c)] at e
+        rw [ite_eq_left c]
         have cur : cursor (put m'.tick 6 (m'.read 6 + 2)) =
             { cursor m' with at_ := (cursor m').at_ + 2 } := by simp [cursor, a2]
         refine ⟨cur ▸ sane', by simp [z], by simp [p1], by
           simp only [Mem.rounds_put, Mem.rounds_tick]; omega, by omega, ?_, by rw [cur]; exact e⟩
         rw [cur]; simp only [cursor]; omega
-      · rw [if_neg fun x => c (none_.mpr x)] at e
-        rw [if_neg c]
+      · rw [ite_eq_right fun x => c (none_.mpr x)] at e
+        rw [ite_eq_right c]
         by_cases d : entry / 4096 = 10 ∧ m'.read 9 + entry % 4096 + 8 ≤ 4096 * m.read 1
-        · rw [if_pos (good.mp d)] at e
-          rw [if_pos d]
+        · rw [ite_eq_left (good.mp d)] at e
+          rw [ite_eq_left d]
           subst e
           have cur : cursor (put (put (put m'.tick 6 (m'.read 6 + 2)) 13
               (m'.read 9 + entry % 4096)) 0 0) =
@@ -223,17 +222,17 @@ theorem walk_did (h : Sane n.toNat (cursor m)) (hp : (m.read 1).toNat ≤ 2 ^ 20
             fun x => absurd rfl (x _ _), by
               simp only [Mem.rounds_put, Mem.rounds_tick]; omega⟩
           simp only [Mem.read_put, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
-          rw [if_neg (by decide), if_pos trivial, off, s]; rfl
-        · rw [if_neg fun x => d (good.mpr x)] at e
-          rw [if_neg d]
+          rw [ite_eq_right (by decide), ite_eq_left trivial, off, s]; rfl
+        · rw [ite_eq_right fun x => d (good.mpr x)] at e
+          rw [ite_eq_right d]
           subst e
           refine ⟨z, by simpa using p1, ⟨i1, i2, i3, i4, i5, i6⟩, fun _ most => ?_,
             by simp only [Mem.rounds_tick]; omega⟩
           have : cursor m'.tick = cursor m' := rfl
           rw [this]
           unfold Spec.Loader.walk
-          simp only [same, b, if_false]
-          rw [if_neg fun x => c (none_.mpr x), if_neg fun x => d (good.mpr x)]
+          simp only [same, b, ite_false]
+          rw [ite_eq_right fun x => c (none_.mpr x), ite_eq_right fun x => d (good.mpr x)]
   · rintro x m' ⟨-, -, -, -, -, le, -⟩
     omega
   · have e : (word m 8 - word m 6 + 1).toNat = (cursor m).last - (cursor m).at_ + 1 := by
@@ -245,7 +244,6 @@ theorem walk_did (h : Sane n.toNat (cursor m)) (hp : (m.read 1).toNat ≤ 2 ^ 20
       omega
     rw [e]
     have cur : cursor (m.put 0 2) = cursor m := by simp [cursor]
-    dsimp only
     rw [cur]
     exact ⟨h, by simp, by simp, by simp only [Mem.rounds_put]; omega, by omega, Nat.le_refl _, hx⟩
 

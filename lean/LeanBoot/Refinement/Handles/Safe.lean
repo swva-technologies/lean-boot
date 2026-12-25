@@ -228,9 +228,9 @@ theorem fresh_good (room : Nat) : Good room fresh :=
 theorem model_step (call : Call UInt64 Id) : ((model room).step s call).1 = s ∨
     Fits call ∧ (model room).step s call = ((step room s call).1, (step room s call).2.reply) := by
   show (ite _ _ _ : State × Reply UInt64).1 = s ∨ _ ∧ ite _ _ _ = _
-  split
-  next f => exact .inr ⟨f, rfl⟩
-  next => exact .inl rfl
+  by_cases f : Fits call
+  · exact .inr ⟨f, ite_eq_left f⟩
+  · exact .inl (congrArg Prod.fst (ite_eq_right f))
 
 theorem reach_good (h : Reachable (model room).start (model room).step s) : Good room s := by
   induction h with
@@ -269,9 +269,8 @@ theorem model_kept (room : Nat) : Promise (model room) where
   unknown_refused s call h _ hn ho := by
     have o : s.opened h = false := by
       rw [Bool.eq_false_iff]; exact fun x => ho (opened_iff.mp x)
-    show ite _ _ _ = _
-    split
-    next =>
+    by_cases fits : Fits call
+    · refine (ite_eq_left fits).trans ?_
       have none_ : ∀ good : Entry → Bool, (∀ r, good r = true → r.handle = h) →
           s.rows.any good = false := fun good e => by
         rw [Bool.eq_false_iff]; intro x
@@ -301,13 +300,12 @@ theorem model_kept (room : Nat) : Promise (model room) where
           rw [List.find?_eq_none]; intro r hr x
           exact ho ⟨r, hr, by simp [names] at x; exact x.1⟩
         simp only [step, this, lacks_unknown o]; rfl
-    next => simp [State.misfit, hn, o]
+    · exact (ite_eq_right fits).trans (by simp [State.misfit, hn, o]; rfl)
   changes_right s call _ := by
-    show Changes s.rows (ite _ _ _ : State × Reply UInt64).1.rows call
-      (ite _ _ _ : State × Reply UInt64).2
-    split
-    next => exact (step_changes room s call).1
-    next =>
+    by_cases fits : Fits call
+    · rw [show (model room).step s call = _ from ite_eq_left fits]
+      exact (step_changes room s call).1
+    · rw [show (model room).step s call = _ from ite_eq_right fits]
       unfold State.misfit
       cases call <;> simp only [Call.names] <;> (try split) <;> rfl
   closed_for_good s call h _ := by
@@ -326,7 +324,7 @@ theorem model_kept (room : Nat) : Promise (model room) where
   created_new s call h r e := by
     have g := reach_good r
     by_cases f : Fits call
-    · have x : (model room).step s call = _ := if_pos f
+    · have x : (model room).step s call = _ := ite_eq_left f
       rw [x] at e ⊢
       rcases (step_changes room s call).2 with ⟨-, no, -⟩ | ⟨ne, -, y, id, n, rfl, z⟩
       · exact absurd e (no h)
@@ -340,7 +338,7 @@ theorem model_kept (room : Nat) : Promise (model room) where
         · refine ⟨⟨s.next, id, n⟩, ?_, rfl⟩
           show _ ∈ (step room s _).1.rows
           rw [z]; simp
-    · have x : (model room).step s call = _ := if_neg f
+    · have x : (model room).step s call = _ := ite_eq_right f
       rw [x] at e
       unfold State.misfit at e
       dsimp only at e
@@ -351,7 +349,7 @@ theorem model_kept (room : Nat) : Promise (model room) where
     have e : (step room s (.find h id)).2.reply = .found n := by
       have : (model room).step s (Call.find h id) =
           ((step room s (.find h id)).1, (step room s (.find h id)).2.reply) :=
-        if_pos (e := s.misfit (.find h id)) (show Fits (.find h id) from trivial)
+        ite_eq_left (e := s.misfit (.find h id)) (show Fits (.find h id) from trivial)
       rw [this] at e; exact e
     simp only [step] at e
     split at e

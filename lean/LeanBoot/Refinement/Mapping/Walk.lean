@@ -23,7 +23,7 @@ def store (m : Mem w) (j v : UInt64) : Mem w :=
 
 theorem store_read {j v : UInt64} (h : j.toNat < w.toNat) (i : Nat) :
     (store m j v).read i = if i = j.toNat then v else m.read i := by
-  unfold store; rw [dif_pos h, Mem.read_set]
+  unfold store; rw [dite_eq_left h, Mem.read_set]
 
 /-- Puts the link of table `t` in its place. -/
 noncomputable def join (m : Mem w) (t : Nat) : Mem w :=
@@ -73,7 +73,7 @@ theorem join_did (t : Tables m base l n access) (s : Shaped l) (h1 : 1 ≤ n) {k
     unfold join
     rw [j.low _ (by omega), j.low _ (by omega), store_read (by omega), e1, e2]
   refine ⟨fun x hx => ?_, ?_, fun t' r' h' i' hi' ne v h1 h2 hv => ?_, fun t' r' h' i' hi' no => ?_⟩
-  · rw [rd, if_neg (by omega)]; exact j.low x hx
+  · rw [rd, ite_eq_right (by omega)]; exact j.low x hx
   · unfold join store
     split
     · exact (Mem.rounds_set ..).trans j.rounds
@@ -86,8 +86,8 @@ theorem join_did (t : Tables m base l n access) (s : Shaped l) (h1 : 1 ≤ n) {k
       obtain ⟨rfl, rfl⟩ := s.parent (get_mem h') ha hi' il ne a1
         ((congrArg Prod.fst e).trans pg.symm) ((congrArg Prod.snd e).trans sz.symm)
       cases get_once s h' hu
-      exact if_pos rfl
-    · rw [if_neg fun e => ?_]
+      exact ite_eq_left rfl
+    · rw [ite_eq_right fun e => ?_]
       · exact j.linked t' r' h' i' hi' ne v h1 (by omega) hv
       · have : t' = u := by omega
         subst this
@@ -97,7 +97,7 @@ theorem join_did (t : Tables m base l n access) (s : Shaped l) (h1 : 1 ≤ n) {k
         rw [child] at hv
         exact q (get_once s hv hr)
   · unfold cellAt
-    rw [rd, if_neg fun e => ?_]
+    rw [rd, ite_eq_right fun e => ?_]
     · exact j.others t' r' h' i' hi' fun v h1 h2 => no v h1 (by omega)
     · have : t' = u := by omega
       subst this
@@ -152,7 +152,7 @@ def placeOf (base t i : Nat) : Nat := base + (t + 3) * 4096 + 8 * i
 
 theorem memory_cell (t i : Nat) : memoryOf base m (placeOf base t i) = cellAt m t i := by
   unfold memoryOf placeOf cellAt
-  rw [if_pos (by omega)]
+  rw [ite_eq_left (by omega)]
   congr 1
   omega
 
@@ -166,10 +166,10 @@ theorem entry_found {r : Nat × Nat} {i address : Nat} (h : page r i < 2 ^ 27)
       field (entry (page r i) r.2 a) 1 1 = if r.2 = 1 then 1 else 0) := by
   by_cases n : a = .nothing
   · subst n
-    rw [entry_nothing, if_pos (by decide)]
+    rw [entry_nothing, ite_eq_left (by decide)]
     exact ⟨rfl, fun h => absurd rfl h⟩
   · have v := entry_valid (first := page r i) (size := r.2) h (by omega) n
-    rw [if_neg (by rw [v.1]; decide)]
+    rw [ite_eq_right (by rw [v.1]; decide)]
     exact ⟨leafEntry_entry h z al n (by omega), fun _ => v⟩
 
 /-- The walk finds what the state says, and reads only entries of these tables. -/
@@ -196,17 +196,17 @@ theorem walk_did (t : Tables m base l n access) (pl : 1 < l.length → Placed m 
     rw [pg] at e f v
     have mem : memoryOf base m (base + (u + 3) * 4096 + 8 * (address / 4096 % 512)) = _ :=
       (memory_cell u _).trans e
-    refine ⟨?_, fun place hp => ⟨u, r, _, h, hi, by simpa [placesFrom] using hp⟩⟩
+    refine ⟨?_, fun place hp => ⟨u, r, _, h, hi, List.mem_singleton.mp hp⟩⟩
     unfold walkFrom
     dsimp only
     rw [mem, ← f]
     by_cases no : access (address / 4096) = .nothing
-    · rw [no, entry_nothing, if_neg (by decide), if_pos (by decide)]
+    · rw [no, entry_nothing, ite_eq_right (by decide), ite_eq_left (by decide)]
     · obtain ⟨v0, v1⟩ := v no
-      rw [if_pos z'] at v1
+      rw [ite_eq_left z'] at v1
       have k : field (entry (address / 4096) r.2 (access (address / 4096))) 0 2 = 3 := by
         simp only [field] at v0 v1 ⊢; omega
-      rw [if_pos k, if_neg (by rw [v0]; decide), z', Nat.one_mul]
+      rw [ite_eq_left k, ite_eq_right (by rw [v0]; decide), z', Nat.one_mul]
   | succ level ih =>
     intro u r h z h1 h2
     obtain ⟨z0, z1⟩ := s.sizes (get_mem h)
@@ -235,21 +235,21 @@ theorem walk_did (t : Tables m base l n access) (pl : 1 < l.length → Placed m 
           field (entry (page r i) r.2 (access (address / 4096))) 1 1 = 0 := by
         by_cases no : access (address / 4096) = .nothing
         · exact .inl no
-        · have := (v no).2; rw [if_neg z2] at this; exact .inr this
+        · have := (v no).2; rw [ite_eq_right z2] at this; exact .inr this
       constructor
       · rw [← f]
         rcases b with b | b
-        · rw [b, entry_nothing, if_pos (by decide), if_pos (by decide)]
-        · rw [b, if_pos rfl, Nat.mul_comm]
-      · rw [if_neg]
+        · rw [b, entry_nothing, ite_eq_left (by decide), ite_eq_left (by decide)]
+        · rw [b, ite_eq_left rfl, Nat.mul_comm]
+      · rw [ite_eq_right]
         · intro place hp
           exact ⟨u, r, i, h, hi, by simpa [placeOf] using hp⟩
         · rcases b with b | b
           · rw [b, entry_nothing]; decide
           · simp only [field] at b ⊢; omega
     · obtain ⟨f0, f1, f2, f3, f4, f5⟩ := link_fields (t := v) pl.even (pl.fits vr)
-      rw [e, f0, f1, f2, f3, f4, f5, if_neg (by decide), if_neg (by decide), if_pos ⟨rfl, rfl⟩,
-        if_pos rfl]
+      rw [e, f0, f1, f2, f3, f4, f5, ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_left ⟨rfl, rfl⟩,
+        ite_eq_left rfl]
       have zz : r.2 / 512 = 512 ^ level := by rw [z, Nat.pow_succ]; omega
       obtain ⟨a, b⟩ := ih hv zz ps.1 (by dsimp only; omega)
       refine ⟨a, fun place hp => ?_⟩
@@ -264,9 +264,9 @@ theorem finds_did (t : Tables m base l n access) (pl : 1 < l.length → Placed m
     walk (memoryOf base m) (base + 12288) address = (access (address / 4096)).shown address := by
   unfold walk
   by_cases h : address < 2 ^ 39
-  · rw [if_pos h]
+  · rw [ite_eq_left h]
     exact (walk_did t pl s ev hn (level := 2) (u := 0) t.root rfl (Nat.zero_le _)
       (by dsimp only; omega)).1
-  · rw [if_neg h, high _ (by omega)]; rfl
+  · rw [ite_eq_right h, high _ (by omega)]; rfl
 
 end LeanBoot.Core.Mapping

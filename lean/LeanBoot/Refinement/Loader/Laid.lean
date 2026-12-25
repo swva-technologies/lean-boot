@@ -52,7 +52,7 @@ theorem part_ok {file : Bytes} {at0 pages i at_ : Nat} {p : Part}
   have b := little_lt file 4 (at0 + 40 * i + 20)
   generalize file.little (at0 + 40 * i + 20) 4 = place at h b
   generalize (if file.little (at0 + 40 * i + 8) 4 = 0 then _ else _) = size at h
-  generalize file.little (at0 + 40 * i + 16) 4 = given at h
+  generalize file.little (at0 + 40 * i + 16) 4 = held at h
   split at h
   · cases h; exact ⟨Nat.le_refl _, le, by simp, by simp, by simp⟩
   · split at h

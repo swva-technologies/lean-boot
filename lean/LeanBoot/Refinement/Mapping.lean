@@ -198,7 +198,7 @@ theorem Alike.ram {h h'} (e : Alike h h') {r : Span} {y : Reply} (hc : (.ram r, 
   | not call n _ ih =>
     refine ih ((List.mem_cons.mp hc).resolve_left fun e => ?_)
     rw [← (Prod.mk.inj e).1] at n
-    simp only [act, if_pos f] at n
+    simp only [act, ite_eq_left f] at n
     cases n
 
 theorem nat_fits {n : Nat} (h : Fits n) : (UInt64.ofNat n).toNat = n := ofNat_small h
@@ -412,10 +412,10 @@ theorem tables_kept (c : Sizes) : LeanBoot.Mapping.Promise (tables c) where
     dsimp only at *
     rw [acc _ (by omega) (by omega)]
     refine ⟨fun g => ?_, fun g => ?_, fun g => ?_, fun g1 g2 g3 => ?_⟩
-    · rw [if_pos (by omega)]; rfl
-    · rw [if_neg (by omega), if_neg (by omega), if_pos (by omega)]; rfl
-    · rw [if_neg (by omega), if_pos (by omega)]; rfl
-    · rw [if_neg (by omega), if_neg (by omega), if_neg (by omega)]; rfl
+    · rw [ite_eq_left (by omega)]; rfl
+    · rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left (by omega)]; rfl
+    · rw [ite_eq_right (by omega), ite_eq_left (by omega)]; rfl
+    · rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega)]; rfl
   tree_readable fw h s tree r d a w := by
     obtain ⟨sp, h', k⟩ := known r
     rcases k.does (.place tree) with ⟨ask, e, x, -, e2, y, f⟩ | e
