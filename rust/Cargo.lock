@@ -6,6 +6,7 @@ version = 4
 name = "lean-boot"
 version = "0.7.0"
 dependencies = [
+ "lean-boot-clock",
  "lean-boot-crc32",
  "lean-boot-device",
  "lean-boot-fat",
@@ -14,8 +15,11 @@ dependencies = [
  "lean-boot-mapping",
  "lean-boot-memory",
  "lean-boot-names",
+ "lean-boot-option",
+ "lean-boot-order",
  "lean-boot-partition",
  "lean-boot-queue",
+ "lean-boot-runtime",
  "lean-boot-tree",
  "lean-boot-uefi",
 ]
@@ -78,6 +82,15 @@ version = "0.7.0"
 [[package]]
 name = "lean-boot-queue"
 version = "0.7.0"
+
+[[package]]
+name = "lean-boot-runtime"
+version = "0.7.0"
+dependencies = [
+ "lean-boot-crc32",
+ "lean-boot-uefi",
+ "lean-boot-variables",
+]
 
 [[package]]
 name = "lean-boot-test"

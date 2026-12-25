@@ -46,6 +46,14 @@ pub const RUNTIME_PROPERTIES_TABLE: Guid = Guid::new(
     [0x84, 0x2e, 0x93, 0x1d, 0x21, 0xc3, 0x8a, 0xe9],
 );
 
+/// `EFI_MEMORY_ATTRIBUTES_TABLE_GUID` (section 4.6.4).
+pub const MEMORY_ATTRIBUTES_TABLE: Guid = Guid::new(
+    0xdcfa_911d,
+    0x26eb,
+    0x469f,
+    [0xa2, 0x20, 0x38, 0xb7, 0xdc, 0x46, 0x12, 0x20],
+);
+
 /// `EFI_LOADED_IMAGE_PROTOCOL`: what a program can learn about itself.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]

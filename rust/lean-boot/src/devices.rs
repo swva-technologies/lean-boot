@@ -220,7 +220,8 @@ fn begin(
     found: &Finding,
     areas: &mut Areas,
 ) -> Result<(), Refused> {
-    let registers = Registers::map(s.reach.tables(), found).ok_or("its registers do not fit")?;
+    let registers = Registers::map(s.reach.tables(), found, virtio::EXTENT)
+        .ok_or("its registers do not fit")?;
     let Some(kind) = virtio::kind(|register| registers.read(register)) else {
         return Ok(());
     };

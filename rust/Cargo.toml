@@ -20,6 +20,7 @@ members = [
     "lean-boot-order",
     "lean-boot-partition",
     "lean-boot-queue",
+    "lean-boot-runtime",
     "lean-boot-test",
     "lean-boot-tree",
     "lean-boot-uefi",

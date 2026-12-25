@@ -13,7 +13,9 @@ use lean_boot::events::Events;
 use lean_boot::memory::{self, Services};
 use lean_boot::opens::{Changes, Uses, Watches};
 use lean_boot_handles::Table;
+use lean_boot_runtime::Own;
 
+use crate::dates::Dates;
 use crate::devices::Devices;
 use crate::filesystems::{Buffers, Volumes};
 use crate::images::Images;
@@ -56,6 +58,12 @@ pub(crate) struct State {
     pub(crate) images: Images,
     /// Words for the program loader.
     pub(crate) loader: &'static mut [u64; LOADER_WORDS],
+    /// What the runtime part keeps, the variables among it.
+    pub(crate) own: &'static mut Own,
+    /// The clock.
+    pub(crate) dates: Dates,
+    /// The address of the table of memory attributes.
+    pub(crate) memory_attributes: u64,
     /// The address of the system table.
     pub(crate) system: u64,
     /// Whether `ExitBootServices` was called with a key that was right at first.

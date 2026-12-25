@@ -10,7 +10,7 @@ use core::arch::asm;
 use core::fmt;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use lean_boot::{plan, virtio};
+use lean_boot::plan;
 use lean_boot_mapping::Tables;
 use lean_boot_tree::Finding;
 
@@ -114,23 +114,25 @@ impl fmt::Write for Console {
     }
 }
 
-/// The registers of a virtio device.
+/// The registers of a virtio device, or of the clock.
 pub(crate) struct Registers {
     start: usize,
+    /// The bytes of those that the firmware uses.
+    extent: u64,
 }
 
 impl Registers {
     /// Maps those that the device tree tells of, if the firmware can use them.
-    pub(crate) fn map(tables: &mut Tables<'_>, found: &Finding) -> Option<Self> {
-        let mapped = tables.device(found.start, found.length, virtio::EXTENT, 4);
+    pub(crate) fn map(tables: &mut Tables<'_>, found: &Finding, extent: u64) -> Option<Self> {
+        let mapped = tables.device(found.start, found.length, extent, 4);
         mapped.ok()?;
         let start = usize::try_from(found.start).ok()?;
-        Some(Self { start })
+        Some(Self { start, extent })
     }
 
     /// The address of a register, if there is one at this offset.
     fn at(&self, register: u32) -> Option<usize> {
-        let good = register.is_multiple_of(4) && u64::from(register) < virtio::EXTENT;
+        let good = register.is_multiple_of(4) && u64::from(register) < self.extent;
         good.then(|| self.start.wrapping_add(register as usize))
     }
 

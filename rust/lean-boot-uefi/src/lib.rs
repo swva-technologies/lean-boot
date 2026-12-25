@@ -57,6 +57,8 @@ impl Status {
     pub const NOT_FOUND: Self = Self::error(14);
     /// `EFI_ACCESS_DENIED`.
     pub const ACCESS_DENIED: Self = Self::error(15);
+    /// `EFI_NO_MAPPING`.
+    pub const NO_MAPPING: Self = Self::error(17);
     /// `EFI_ALREADY_STARTED`.
     pub const ALREADY_STARTED: Self = Self::error(20);
     /// `EFI_WARN_UNKNOWN_GLYPH`, which is a warning.

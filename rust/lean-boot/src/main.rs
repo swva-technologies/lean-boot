@@ -12,6 +12,8 @@ mod collation;
 #[cfg(target_os = "none")]
 mod controllers;
 #[cfg(target_os = "none")]
+mod dates;
+#[cfg(target_os = "none")]
 mod devices;
 #[cfg(target_os = "none")]
 mod files;
@@ -19,6 +21,8 @@ mod files;
 mod filesystems;
 #[cfg(target_os = "none")]
 mod images;
+#[cfg(target_os = "none")]
+mod manager;
 #[cfg(target_os = "none")]
 mod pages;
 #[cfg(target_os = "none")]
@@ -33,6 +37,8 @@ mod protocols;
 mod random;
 #[cfg(target_os = "none")]
 mod registers;
+#[cfg(target_os = "none")]
+mod runtime;
 #[cfg(target_os = "none")]
 mod services;
 #[cfg(target_os = "none")]

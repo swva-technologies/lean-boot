@@ -178,6 +178,17 @@ impl<'w, const W: usize> Services<'w, W> {
         self.0.key()
     }
 
+    /// How many entries there are.
+    #[must_use]
+    pub const fn count(&self) -> u64 {
+        self.0.count()
+    }
+
+    /// One of them.
+    pub fn entry(&mut self, i: u64) -> Option<Entry> {
+        self.0.entry(i)
+    }
+
     /// The entry that holds an address.
     pub fn at(&mut self, address: u64) -> Option<Entry> {
         self.0.entries().find(|entry| {
