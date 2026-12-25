@@ -239,6 +239,8 @@ CASES = [
                            "    let image = image();\n    core::hint::black_box(planted(asked));")(tree)),
      IMAGE, "the firmware allocates"),
     ("another image header", replace(START, '".quad 0xa"', '".quad 0x8"'), IMAGE, "image header"),
+    ("a byte that brings the page tables into the file",
+     replace("rust/lean-boot/src/volumes.rs", "sector: [0; SECTOR],", "sector: [1; SECTOR],"), IMAGE, "holds the page tables"),
     ("page tables that name a new table by a plain store",
      replace("rust/lean-boot-mapping/src/lib.rs", "Some(live) => (live.replace)(entry, value),",
              "Some(_) => *entry = value,"),

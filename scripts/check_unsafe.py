@@ -48,13 +48,13 @@ ALLOWED = {
     "lean-boot/src/shared.rs": 3,
     "lean-boot/src/processor.rs": 8,
     # Its calls into programs, the pointers they give it, and its one shared state.
-    "lean-boot/src/calls.rs": 15,
+    "lean-boot/src/calls.rs": 17,
     "lean-boot/src/pointers.rs": 17,
     "lean-boot/src/state.rs": 1,
     # The test programs, which are never part of the firmware.
     "lean-boot-test/src/bare_metal.rs": None,
     **{f"lean-boot-guest/src/{name}.rs": None for name in (
-        "child", "devices", "drivers", "events", "faults", "guest", "handles", "images", "leave",
+        "child", "devices", "drivers", "events", "faults", "files", "guest", "handles", "images", "leave",
         "memory", "paths", "tables")},
 }
 

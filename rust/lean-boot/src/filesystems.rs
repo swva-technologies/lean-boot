@@ -4,7 +4,7 @@
 use core::fmt::Write;
 
 use lean_boot::partitions::{self, ROOM, Source};
-use lean_boot::volumes::{Blocks as _, Cache, Fat, Reader};
+use lean_boot::volumes::{Blocks as _, Cache, Fat, Reader, Room};
 use lean_boot_memory::Kind;
 use lean_boot_names::Names;
 use lean_boot_partition::{Partition, WORDS};
@@ -35,6 +35,23 @@ pub(crate) struct System {
     pub(crate) fat: Fat,
 }
 
+/// What the work with disks needs memory for. It is apart from [`Volumes`] because it is all zero at
+/// first, which takes no place in the image file.
+pub(crate) struct Buffers {
+    /// The bytes of the cache.
+    room: Room,
+    /// Words for the reader of partition tables.
+    partitions: [u64; WORDS],
+}
+
+impl Buffers {
+    /// As they are at first.
+    pub(crate) const EMPTY: Self = Self {
+        room: Room::EMPTY,
+        partitions: [0; WORDS],
+    };
+}
+
 /// All that is known of partitions, file systems and files.
 pub(crate) struct Volumes {
     /// The partitions.
@@ -46,8 +63,6 @@ pub(crate) struct Volumes {
     /// The last entry of a directory that was looked at.
     pub(crate) names: Names,
     cache: Cache,
-    /// Words for the reader of partition tables.
-    words: [u64; WORDS],
 }
 
 impl Volumes {
@@ -59,7 +74,6 @@ impl Volumes {
             files: Files::new(),
             names: Names::new(),
             cache: Cache::new(),
-            words: [0; WORDS],
         }
     }
 
@@ -96,6 +110,7 @@ pub(crate) fn read<T>(
         clock,
         devices,
         volumes,
+        buffers,
         ..
     } = s;
     let system = volumes.systems.get_mut(system).and_then(Option::as_mut);
@@ -112,6 +127,7 @@ pub(crate) fn read<T>(
         reader: Reader {
             disk: &mut drive,
             cache: &mut volumes.cache,
+            room: &mut buffers.room,
             number: system.disk,
         },
     })
@@ -134,7 +150,7 @@ pub(crate) fn start(s: &mut State) {
 }
 
 /// Looks at one disk, if there is one in this place.
-fn look(s: &mut State, place: usize, room: Address) -> Result<(), Status> {
+fn look(s: &mut State, place: usize, space: Address) -> Result<(), Status> {
     let Some(disk) = s.devices.disks.get(place).and_then(Option::as_ref) else {
         return Ok(());
     };
@@ -144,7 +160,7 @@ fn look(s: &mut State, place: usize, room: Address) -> Result<(), Status> {
         events,
         clock,
         devices,
-        volumes,
+        buffers,
         ..
     } = s;
     let mut drive = Drive {
@@ -155,8 +171,8 @@ fn look(s: &mut State, place: usize, room: Address) -> Result<(), Status> {
     };
     let mut found = [None; PARTITIONS];
     let mut count: usize = 0;
-    let room = reach.bytes_mut(room, ROOM as u64)?;
-    let source = partitions::find(&mut drive, &mut volumes.words, room, |_, part| {
+    let space = reach.bytes_mut(space, ROOM as u64)?;
+    let source = partitions::find(&mut drive, &mut buffers.partitions, space, |_, part| {
         if let Some(to) = found.get_mut(count) {
             *to = Some(part);
         }
@@ -250,6 +266,7 @@ fn mount(
         clock,
         devices,
         volumes,
+        buffers,
         ..
     } = s;
     let mut drive = Drive {
@@ -264,6 +281,7 @@ fn mount(
     let mut reader = Reader {
         disk: &mut drive,
         cache: &mut volumes.cache,
+        room: &mut buffers.room,
         number: disk,
     };
     let Ok(Some(fat)) = Fat::open(&mut reader, first, blocks) else {

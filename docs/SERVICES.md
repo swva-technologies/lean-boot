@@ -5,7 +5,7 @@ Every UEFI service, and every protocol EBBR names or a boot loader is likely to 
 The first release follows UEFI 2.11, reduced to EBBR 2.4.0 (11 March 2026, the latest
 release when this was written on 24 December 2026).
 
-- **Yes**: implemented. The number is the plan's step. Those of steps 1 to 5
+- **Yes**: implemented. The number is the plan's step. Those of steps 1 to 6
   are built.
 - **Unsupported**: the function exists and returns `EFI_UNSUPPORTED`, or the other error
   named.
@@ -30,7 +30,7 @@ UEFI requires every function pointer to be valid, so none is absent.
 | `ProtocolsPerHandle`, `LocateHandle`, `LocateHandleBuffer`, `LocateProtocol`, `LocateDevicePath`, `RegisterProtocolNotify` | Yes, 4 | at most 32 registrations. Handles that have the protocol already are the first news, as in EDK II. At most 256 handles can wait as news; past that, installing a protocol that somebody waits for gives `EFI_OUT_OF_RESOURCES`. A device path is at most 4,096 bytes |
 | `ConnectController`, `DisconnectController` | Yes, 4 | works for drivers a program installed; EBBR drops the override protocols, so the order is the caller's list and then the drivers' versions. The list names the handles with the drivers' binding protocols, as UEFI says, not their programs. At most 32 drivers, and children 8 levels deep |
 | `InstallConfigurationTable` | Yes, 4 | at most 32 tables |
-| `LoadImage`, `StartImage`, `Exit`, `UnloadImage` | Yes, 4 | at most 16 programs at a time. `StartImage` connects drivers to the handles that the program made or changed. From memory; without bytes, `EFI_NOT_FOUND` until 6, then from a device path, through the file system or `EFI_LOAD_FILE_PROTOCOL` |
+| `LoadImage`, `StartImage`, `Exit`, `UnloadImage` | Yes, 4 | at most 16 programs at a time. `StartImage` connects drivers to the handles that the program made or changed. From memory, or without bytes from a device path: from a file system of the firmware's, and if that has no such file, through a program's `EFI_LOAD_FILE2_PROTOCOL`, unless it is a boot option, or `EFI_LOAD_FILE_PROTOCOL` |
 | `ExitBootServices` | Yes, 4 | see below |
 | `Stall`, `SetWatchdogTimer` | Yes, 4 | the watchdog resets the guest; the boot manager sets it to 5 minutes |
 | `CalculateCrc32`, `CopyMem`, `SetMem` | Yes, 4 | the last two have no status, so with a bad range they do nothing and say so on the debug console |
@@ -82,15 +82,15 @@ work as UEFI says; `BootNext` is deleted before its option starts. `OsIndication
 | Protocol | State | Notes |
 |---|---|---|
 | `EFI_LOADED_IMAGE_PROTOCOL`, `EFI_LOADED_IMAGE_DEVICE_PATH_PROTOCOL` | Yes, 4 | on each image |
-| `EFI_DEVICE_PATH_PROTOCOL` | Yes, 5 | on each device, and in 6 on partitions. A virtio device's path is one node, `VenHw` with EDK II's GUID for them and the address of its registers |
+| `EFI_DEVICE_PATH_PROTOCOL` | Yes, 5 | on each device and partition. A virtio device's path is one node, `VenHw` with EDK II's GUID for them and the address of its registers |
 | `EFI_DEVICE_PATH_UTILITIES_PROTOCOL` | Yes, 5 | a path is at most 4,096 bytes long |
 | `EFI_DEVICE_PATH_TO_TEXT_PROTOCOL` | Yes, 5 | required by EBBR. Nodes that a guest here can have get their own text, and all others UEFI's general form |
 | `EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL` | Yes, 5 | UTF-8 and terminal control sequences on the virtio console, or on the debug console if there is none. One mode of 80 columns and 25 rows |
 | `EFI_SIMPLE_TEXT_INPUT_PROTOCOL`, `EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL` | Yes, 5 | both required by EBBR. ASCII, and the keys that have a scan code. A terminal does not tell of keys that are held down. 64 keys can wait, and 8 functions can be told of keys |
-| `EFI_BLOCK_IO_PROTOCOL` | Yes, 5 | on disks, and in 6 on partitions. Writes are passed on, since a boot loader may update its own state; the firmware itself never writes |
+| `EFI_BLOCK_IO_PROTOCOL` | Yes, 5 | on disks and partitions. Writes are passed on, since a boot loader may update its own state; the firmware itself never writes |
 | `EFI_RNG_PROTOCOL` | Yes, 5 | if there is an entropy device. One algorithm, `EFI_RNG_ALGORITHM_RAW` |
-| `EFI_SIMPLE_FILE_SYSTEM_PROTOCOL`, `EFI_FILE_PROTOCOL` | Yes, 6 | FAT12, FAT16, FAT32; read-only, so a write returns `EFI_WRITE_PROTECTED` |
-| `EFI_UNICODE_COLLATION_PROTOCOL` | Yes, 6 | required by EBBR. English, upper and lower case as FAT needs them |
+| `EFI_SIMPLE_FILE_SYSTEM_PROTOCOL`, `EFI_FILE_PROTOCOL` | Yes, 6 | FAT12, FAT16, FAT32; read-only, so opening to write and writing return `EFI_WRITE_PROTECTED`, and `Delete` closes the file with `EFI_WARN_DELETE_FAILURE`. Revision 1, without the calls that do not wait. At most 64 files open at a time, and paths of 255 characters from the root on (D42, D45) |
+| `EFI_UNICODE_COLLATION_PROTOCOL` | Yes, 6 | required by EBBR. English, with the letters of Latin-1, and strings of at most 1,024 characters. Only under the GUID of the second protocol, which has the same functions (D46) |
 | `EFI_HII_DATABASE_PROTOCOL`, `EFI_HII_STRING_PROTOCOL` | Yes, 7 | required by EBBR "by EFI shell and for compliance testing". No boot loader we know of needs them; see the open point in [`DECISIONS.md`](DECISIONS.md) |
 | `EFI_MEMORY_ATTRIBUTE_PROTOCOL` | Absent | not in EBBR 2.4.0, though its next draft asks for it from firmware that enforces W^X. Some released arm64 shims crash when it is there ([Ubuntu bug 2037137](https://bugs.launchpad.net/bugs/2037137)). Decided with D8 |
 | `EFI_SIMPLE_NETWORK_PROTOCOL`, HTTP and PXE boot | Absent | network boot is out of scope. **Known gap**: EBBR requires the first on a platform with a network device, which an Odo guest may have |
@@ -115,9 +115,11 @@ work as UEFI says; `BootNext` is deleted before its option starts. `OsIndication
 
 | What | State |
 |---|---|
-| GPT | Yes, 6: version 1 headers, at most 1,024 entries of 128 to 512 bytes |
+| GPT | Yes, 6: at most 1,024 entries of 128 to 512 bytes. The second table is used only if the first is damaged and there is no classic MBR (D40) |
 | MBR | Yes, 6: the four primary partitions. Partitions inside an extended one are not found |
 | El Torito (optical images) | **Known gap**: EBBR requires it, and it is out of scope for now |
+| Partitions and file systems | Yes, 6: found at the start, at most 64 and 16 on all disks together (D41, D42). A disk without a table can be one volume |
+| FAT | Yes, 6: FAT12, FAT16 and FAT32 whose sectors are as large as the disk's blocks (D43) |
 | FAT names | Yes, 6: long names, and short ones |
 | Programs | PE32+ for AArch64 with 4 KiB or larger section alignment. A file with code and writable data in one page is refused |
 
@@ -145,7 +147,7 @@ gives `EFI_INVALID_PARAMETER`, unless the table says otherwise. The checks have 
 
 What no check here can see: that the memory is the program's own, that a function does what its
 type says, and that an interface is what its GUID says. The firmware keeps interfaces and contexts
-as numbers and never follows them, but for the four protocols the table names.
+as numbers and never follows them, but for the protocols the table names.
 
 | Call | Checked |
 |---|---|
@@ -169,7 +171,7 @@ as numbers and never follows them, but for the four protocols the table names.
 | `ConnectController` | the list of drivers: read, at most 32. The path: as above. The controller: open. `EFI_DRIVER_BINDING_PROTOCOL`: read each time, and its three functions are code, or the driver is passed over |
 | `DisconnectController` | the three handles: open, if not 0, and the driver has a binding protocol. The binding protocol as above |
 | `InstallConfigurationTable` | GUID: read. The table is passed on as it is |
-| `LoadImage` | the image's place: write. The parent has `EFI_LOADED_IMAGE_PROTOCOL`. The file: read, all of it. The path: as above |
+| `LoadImage` | the image's place: write. The parent has `EFI_LOADED_IMAGE_PROTOCOL`. The file: read, all of it. The path: as above. A program's `LoadFile` is code, or it is not called. If it says that it wrote more than there was room for, nothing is loaded |
 | `StartImage` | the image is loaded and not started. The place for the data: write, if not 0, and then the one for its size too |
 | `Exit` | the image is the one that runs, or is not started. The data is handed to who started it, unread |
 | `UnloadImage` | the image is loaded. If it is started, `Unload` in its `EFI_LOADED_IMAGE_PROTOCOL` is read and is code, or `EFI_UNSUPPORTED` |
@@ -195,3 +197,18 @@ address, or gives `EFI_INVALID_PARAMETER`.
 | `SetState` | the state: read |
 | `RegisterKeyNotify`, `UnregisterKeyNotify` | the key: read. The function: code. The place: write. A registration is one that was given out |
 | Device path utilities, and paths to text | these have no such first argument and no status, so they answer 0. Each path and node: read, within 4,096 bytes, and copied before the answer is written |
+
+The protocols of step 6. The first argument of a file system or a file is checked in the same way: it
+is one that the firmware made and that is not closed. The one of the name comparison is not used.
+
+| Call | Checked |
+|---|---|
+| `OpenVolume` | the place: write |
+| `Open` | the place: write. The name: read, up to its zero, and at most 255 characters |
+| `Close`, `Delete`, `Flush`, `SetPosition` | no other pointers |
+| `Read` | size: read and write. The buffer: write, all that will be filled, before the disk is asked. If the disk fails on the way, the buffer may be filled in part, and the position stays |
+| `Write` | nothing, since it is refused |
+| `GetPosition` | the place: write |
+| `GetInfo` | the GUID: read. Size: read and write. Buffer: write, if it is large enough |
+| `SetInfo` | the GUID: read |
+| `StriColl`, `MetaiMatch`, `StrLwr`, `StrUpr`, `FatToStr`, `StrToFat` | these have no status, so with a bad pointer they change nothing or answer 0. Strings: read, up to the zero, within 1,024 characters, and write for those that are changed |

@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Plan
 
-**Status (25 December 2026, version 0.6.1):** steps 1 to 5 are merged, with the page mapping
-core, row 4.6. The maintainer asked for Lean 4.37.1 before step 6; the move to it is in review
-(D38). Step 6 starts when it is merged.
+**Status (25 December 2026, version 0.7.0):** steps 1 to 5 are merged, with the page mapping
+core, row 4.6, and the move to Lean 4.37.1 (D38). Step 6 is in review. Step 7 starts when it is
+merged.
 
 Steps run in this order. Each is one or more pull requests and starts when the one above
 is merged. A row uses only rows above it. A core goes into the firmware together with its
@@ -81,8 +81,8 @@ which take pointers, came with the boot services table in row 4.4.
 
 | Row | Work | Done when |
 |---|---|---|
-| 6.1 | The GPT and MBR core. CRC-32 comes from Lean-gz if it is ready; if not, from a core here that Lean-gz later replaces | `Partition.Promise` is kept |
-| 6.2 | The FAT core: volume, chains, directories, long names | `Fat.FilePromise` and `Fat.DirectoryPromise` are kept |
+| 6.1 | The GPT and MBR core. CRC-32 comes from a core here that Lean-gz replaces once it is on this version of Lean (D39) | `Partition.Promise` is kept |
+| 6.2 | The FAT core: volume, chains, directories; and a core of its own for long and short names | `Fat.FilePromise` and `Fat.DirectoryPromise` are kept |
 | 6.3 | The file protocol, large reads, a sector cache of fixed size, collation; `LoadImage` from a device path | our test program loads from FAT12, FAT16 and FAT32 |
 
 ## Step 7. Boot manager, variables and runtime
@@ -156,11 +156,15 @@ places where the exact statement says something the brief did not spell out.
     any byte of its pages is in such a range, in RAM that nobody may map or in a part of a page
     too.
 
+16. **The promises about FAT are about one read, and the table it reads.** `Core.Fat.reading_kept` holds
+    whatever was read before, and `Core.Fat.resuming_did` for a read that goes on where an earlier one
+    ended. A disk that says something else at the second read is still read inside its partition.
+
 ## Risks
 
 | Risk | Answer |
 |---|---|
-| Proof effort for six parsers | the pilot took about 2,900 lines of proof for 365 of core, the memory map 4,500 for 329, the program loader 1,600 for 160, and the page tables 5,000 for 398 ([`MEASUREMENTS.md`](../docs/MEASUREMENTS.md)). FAT is larger; the parts for loops, memory, text and rows are shared |
+| Proof effort for six parsers | the pilot took about 2,900 lines of proof for 365 of core, the memory map 4,500 for 329, the program loader 1,600 for 160, the page tables 5,000 for 398, and partitions, FAT and names 4,900 for 554 ([`MEASUREMENTS.md`](../docs/MEASUREMENTS.md)). Two are left, for variables and the boot order |
 | A distribution's boot loader breaks a rule on memory permissions | D8. The proved loader accepts the shim, GRUB and kernels of Ubuntu and Debian. Fedora's have not been read, because its hosts are closed to the build environment |
 | The image hosts for Fedora are closed to the build environment | the maintainer is asked to allow them before step 8. Debian's are open |
 | QEMU does not model caches, so the maintenance at startup and after loading a program is untested | review now; run on Odo or on a Raspberry Pi 5 under another hypervisor as soon as one can |

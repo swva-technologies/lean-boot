@@ -20,7 +20,7 @@ use lean_boot_tree::{Findings, Kind};
 use lean_boot_uefi::tpl;
 
 use crate::devices::{self, Devices};
-use crate::filesystems::Volumes;
+use crate::filesystems::{Buffers, Volumes};
 use crate::images::{self, Images};
 use crate::pointers::Reach;
 use crate::registers::{Console, Interrupts};
@@ -251,7 +251,8 @@ static PSCI: AtomicU8 = AtomicU8::new(0);
 /// Whether a fault is being reported.
 static FAULTED: AtomicBool = AtomicBool::new(false);
 
-/// What the firmware needs memory for and borrows for good.
+/// What the firmware needs memory for and borrows for good. All of it is zero at first, so it takes
+/// no place in the image file. One other byte would bring in the whole of it.
 struct Memory {
     /// For the device tree reader's answer.
     words: [u64; lean_boot_tree::words(FINDINGS)],
@@ -263,8 +264,8 @@ struct Memory {
     handles: [u64; HANDLE_WORDS],
     /// For the program loader.
     loader: [u64; LOADER_WORDS],
-    /// For what is on the disks.
-    volumes: Volumes,
+    /// For the work with disks.
+    buffers: Buffers,
 }
 
 /// Where the parts of the running image are.
@@ -298,15 +299,16 @@ extern "C" fn begin(tree: *const u8, asked: u64) -> ! {
         tables: Words::EMPTY,
         handles: [0; _],
         loader: [0; _],
-        volumes: Volumes::new(),
+        buffers: Buffers::EMPTY,
     };
-    let memory = &raw mut MEMORY;
-    // SAFETY: `begin` is entered once, so this is the only reference there ever is.
-    let memory = unsafe { &mut *memory };
+    static mut VOLUMES: Volumes = Volumes::new();
+    let (memory, volumes) = (&raw mut MEMORY, &raw mut VOLUMES);
+    // SAFETY: `begin` is entered once, so these are the only references there ever are.
+    let (memory, volumes) = unsafe { (&mut *memory, &mut *volumes) };
     // SAFETY: by the boot protocol, `x0` holds the address of a device tree, and nothing
     // changes it while the firmware runs. If it does not look like one, it is not read on.
     let done = match unsafe { find_tree(tree) } {
-        Some(tree) => boot(tree, memory, asked),
+        Some(tree) => boot(tree, memory, volumes, asked),
         None => Err(Problem::NoTree),
     };
     let _ = match done {
@@ -339,7 +341,12 @@ unsafe fn find_tree(tree: *const u8) -> Option<&'static [u8]> {
 
 /// Reads the device tree, finds the console, turns the page tables on, and sets up the
 /// memory map.
-fn boot(tree: &'static [u8], memory: &'static mut Memory, asked: u64) -> Result<(), Problem> {
+fn boot(
+    tree: &'static [u8],
+    memory: &'static mut Memory,
+    volumes: &'static mut Volumes,
+    asked: u64,
+) -> Result<(), Problem> {
     let image = image();
     let findings = lean_boot_tree::read(tree, &mut memory.words).map_err(Problem::Tree)?;
     if let Some(psci) = findings.of(Kind::Psci).next() {
@@ -391,7 +398,8 @@ fn boot(tree: &'static [u8], memory: &'static mut Memory, asked: u64) -> Result<
         events: Events::new(),
         clock: Clock::start(interrupts),
         devices: Devices::new(),
-        volumes: &mut memory.volumes,
+        volumes,
+        buffers: &mut memory.buffers,
         images: Images::new(),
         loader: &mut memory.loader,
         system: 0,

@@ -58,14 +58,27 @@ struct Key {
     bytes: usize,
 }
 
-/// Parts of allocation tables, and the last block of which a file needed only a part.
+/// The bytes that a [`Cache`] tells of.
+pub struct Room {
+    parts: [[u8; WINDOW]; PARTS],
+    sector: [u8; SECTOR],
+}
+
+impl Room {
+    /// Room for a cache. All of it is zero, so that it takes no place in the image file.
+    pub const EMPTY: Self = Self {
+        parts: [[0; WINDOW]; PARTS],
+        sector: [0; SECTOR],
+    };
+}
+
+/// What there is of parts of allocation tables, and of the last block of which a file needed only
+/// a part. The bytes are in a [`Room`].
 pub struct Cache {
     keys: [Option<Key>; PARTS],
     /// The place that is used next. The parts are given up in the order in which they came.
     turn: usize,
-    parts: [[u8; WINDOW]; PARTS],
     key: Option<Key>,
-    sector: [u8; SECTOR],
 }
 
 impl Cache {
@@ -75,9 +88,7 @@ impl Cache {
         Self {
             keys: [None; PARTS],
             turn: 0,
-            parts: [[0; WINDOW]; PARTS],
             key: None,
-            sector: [0; SECTOR],
         }
     }
 
@@ -117,6 +128,8 @@ pub struct Reader<'r, B> {
     pub disk: &'r mut B,
     /// The cache of all disks.
     pub cache: &'r mut Cache,
+    /// Its bytes.
+    pub room: &'r mut Room,
     /// The number of the disk in the cache.
     pub number: usize,
 }
@@ -136,7 +149,7 @@ impl<B: Blocks> Reader<'_, B> {
         let place = self.cache.turn;
         self.cache.turn = place.wrapping_add(1).checked_rem(PARTS).unwrap_or(0);
         let held = self.cache.keys.get_mut(place).ok_or(Problem::Corrupt)?;
-        let part = self.cache.parts.get_mut(place).ok_or(Problem::Corrupt)?;
+        let part = self.room.parts.get_mut(place).ok_or(Problem::Corrupt)?;
         fill(self.disk, key, held, part)?;
         Ok(place)
     }
@@ -148,9 +161,9 @@ impl<B: Blocks> Reader<'_, B> {
             first,
             bytes: self.disk.block_size() as usize,
         };
-        let cache = &mut *self.cache;
-        fill(self.disk, key, &mut cache.key, &mut cache.sector)?;
-        cache.sector.get(..key.bytes).ok_or(Problem::Corrupt)
+        let sector = &mut self.room.sector;
+        fill(self.disk, key, &mut self.cache.key, sector)?;
+        sector.get(..key.bytes).ok_or(Problem::Corrupt)
     }
 
     /// Reads bytes that start inside a block, or end inside one, or both. All whole blocks among
@@ -324,7 +337,7 @@ impl Fat {
                 Ok::<_, Problem>((number, place, bytes))
             });
             let part = place.transpose()?.and_then(|(number, place, bytes)| {
-                Some((number, reader.cache.parts.get(place)?.get(..bytes)?))
+                Some((number, reader.room.parts.get(place)?.get(..bytes)?))
             });
             match walk.next(part) {
                 Next::Finished => return Ok((done, walk.place())),
