@@ -14,3 +14,6 @@ import LeanBoot.Refinement.Handles
 import LeanBoot.Spec.Loader
 import LeanBoot.Core.Loader
 import LeanBoot.Refinement.Loader
+import LeanBoot.Spec.Mapping
+import LeanBoot.Core.Mapping
+import LeanBoot.Refinement.Mapping

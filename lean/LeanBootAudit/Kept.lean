@@ -57,4 +57,15 @@ answer held does not matter, by `Core.Loader.plan_same`. -/
 theorem loader_safe : Loader.Promise (Core.Loader.plan Core.Loader.Room.firmware) :=
   Core.Loader.plan_kept _
 
+/-- The linked call that starts the page tables, whatever its words held. -/
+theorem mapping_start_core : Core.Mapping.starter.Promise := Core.Mapping.starter_kept
+
+/-- The eight linked calls that change the page tables or look at them, after any calls before
+them. -/
+theorem mapping_calls_core : Core.Mapping.caller.Promise := Core.Mapping.caller_kept
+
+/-- The page tables, as the linked calls keep them in the words the firmware has. -/
+theorem mapping_safe : Mapping.Promise (Core.Mapping.tables Core.Mapping.Sizes.firmware) :=
+  Core.Mapping.tables_kept _
+
 end LeanBootAudit
