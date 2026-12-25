@@ -523,6 +523,10 @@ def cases(image, planted):
                                          "FAT volumes, written in Rust: 4000 answers agree",
                                          "directories, compiled from Lean: 6457 answers agree",
                                          "directories, written in Rust: 6457 answers agree",
+                                         "dates, compiled from Lean: 4381 answers agree",
+                                         "dates, written in Rust: 4381 answers agree",
+                                         "variables, compiled from Lean: 9500 answers agree",
+                                         "variables, written in Rust: 9500 answers agree",
                                          "instructions compiled from Lean", "exit 0"])
 
 

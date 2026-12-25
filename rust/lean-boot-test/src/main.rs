@@ -9,6 +9,7 @@
 
 #[cfg(target_os = "none")]
 mod bare_metal;
+mod boot;
 mod devices;
 mod handles;
 mod mapping;
@@ -18,8 +19,10 @@ mod partitions;
 mod programs;
 mod queue;
 mod replay;
+mod variables;
 mod volumes;
 mod written;
+mod written_boot;
 mod written_devices;
 mod written_handles;
 mod written_mapping;
@@ -28,6 +31,7 @@ mod written_names;
 mod written_partitions;
 mod written_programs;
 mod written_queue;
+mod written_variables;
 mod written_volumes;
 
 use lean_boot_tree::{Finding, Refusal};
@@ -148,6 +152,24 @@ const NAMES: [(&str, Find); 2] = [
     ("written in Rust", names::replay::<written_names::Written>),
 ];
 
+/// The choice of what to boot, load options and dates: the linked ones and those in Rust.
+const BOOT: [(&str, Find); 2] = [
+    ("compiled from Lean", boot::replay::<boot::Linked>),
+    ("written in Rust", boot::replay::<written_boot::Written>),
+];
+
+/// A store of variables to replay, with where it may live.
+type Store = fn(&mut variables::Space) -> Result<usize, replay::Failure>;
+
+/// The stores of variables: the linked one and the one written in Rust.
+const STORES: [(&str, Store); 2] = [
+    ("compiled from Lean", variables::replay::<variables::Linked>),
+    (
+        "written in Rust",
+        variables::replay::<written_variables::Written>,
+    ),
+];
+
 #[cfg(not(target_os = "none"))]
 fn main() -> Result<(), String> {
     for (name, read) in READERS {
@@ -185,11 +207,17 @@ fn main() -> Result<(), String> {
         ("partition tables", PARTITIONS),
         ("FAT volumes", VOLUMES),
         ("directories", NAMES),
+        ("boot order, options and dates", BOOT),
     ] {
         for (name, read) in readers {
             let calls = read().map_err(|e| format!("{what}, {name}: {e}"))?;
             println!("{what}, {name}: {calls} answers agree with the specification");
         }
+    }
+    let mut space = [0x5a5a_5a5a_5a5a_5a5a; _];
+    for (name, keep) in STORES {
+        let calls = keep(&mut space).map_err(|e| format!("variables, {name}: {e}"))?;
+        println!("variables, {name}: {calls} answers agree with the specification");
     }
     Ok(())
 }

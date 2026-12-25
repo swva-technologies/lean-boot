@@ -27,9 +27,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("Crc32", "PartitionVectors.lean", "partitions.vectors"),
         ("Fat", "FatVectors.lean", "volumes.vectors"),
         ("Names", "NameVectors.lean", "names.vectors"),
+        ("Variables", "VariableVectors.lean", "variables.vectors"),
+        ("BootOrder", "BootVectors.lean", "boot.vectors"),
     ] {
         let generator = here.join(generator);
         println!("cargo::rerun-if-changed={}", generator.display());
+        // The rest of what a generator imports is built with it.
         lake(&root, &["build", &format!("LeanBoot.Spec.{module}")])?;
         let generator = generator.to_str().ok_or("the path is not UTF-8")?;
         let made = lake(&root, &["env", "lean", "--run", generator])?;
