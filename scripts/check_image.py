@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Reads the built firmware: it allocates nothing, its header is right, and its runtime part leaves
-the platform's register alone."""
+"""Reads the built firmware: it allocates nothing, its header is right, it is no larger than was
+agreed, and its runtime part leaves the platform's register alone."""
 
 import pathlib
 import re
@@ -17,6 +17,9 @@ ALLOCATES = ("__rust_alloc", "__rust_dealloc", "__rust_realloc", "__rg_", "__rdl
 
 # The bytes of all page tables.
 PAGE_TABLES = 128 * 4096
+# The most bytes that the maintainer agreed to, in the file and in memory (D61).
+MOST_IN_FILE = 640 * 1024
+MOST_IN_MEMORY = 1840 * 1024
 
 
 def problems(elf, image):
@@ -38,6 +41,10 @@ def problems(elf, image):
         yield "the image header is not the one the platform contract states"
     if size % 4096 or size < len(data):
         yield f"the header states a size of {size}, and the file has {len(data)} bytes"
+    if len(data) > MOST_IN_FILE:
+        yield f"the file has {len(data)} bytes, and {MOST_IN_FILE} are agreed"
+    if size > MOST_IN_MEMORY:
+        yield f"the firmware takes {size} bytes of memory, and {MOST_IN_MEMORY} are agreed"
     # They are all zero at first, and so is what lies beside them.
     if size - len(data) < PAGE_TABLES:
         yield "the file holds the page tables, so something beside them is not zero"

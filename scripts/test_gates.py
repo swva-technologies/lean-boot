@@ -21,6 +21,7 @@ DEPENDENCIES = [sys.executable, "scripts/check_dependencies.py"]
 UNSAFE = [sys.executable, "scripts/check_unsafe.py"]
 IMAGE = [sys.executable, "scripts/check_image.py"]
 REPRODUCE = [sys.executable, "scripts/reproduce.py"]
+BUDGETS = [sys.executable, "scripts/measure.py", "--budgets", "Ubuntu"]
 CARGO = ["cargo", "--config", "term.quiet=true"]
 FACE = [*CARGO, "build", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-tree"]
 REPLAY = [*CARGO, "run", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-test"]
@@ -38,6 +39,7 @@ FACE_CALLS = "rust/lean-boot-tree/build.rs"
 START = "rust/lean-boot/src/start.rs"
 IMAGES = "rust/lean-boot/src/images.rs"
 DISK = "rust/lean-boot/src/virtio/disk.rs"
+DATES = "rust/lean-boot/src/dates.rs"
 VIRTIO = "rust/lean-boot/src/virtio.rs"
 SYSTEMS = "rust/lean-boot/src/filesystems.rs"
 FILES = "rust/lean-boot/src/files.rs"
@@ -66,6 +68,18 @@ def replace(name, old, new):
         text = (tree / name).read_text()
         assert old in text, f"{name} no longer holds {old!r}"
         (tree / name).write_text(text.replace(old, new, 1))
+    return change
+
+
+def costly(name, old, new):
+    """A change whose gate starts a distribution. The copies share the images that are kept here."""
+    def change(tree):
+        replace(name, old, new)(tree)
+        kept, link = ROOT / "rust/target/images", tree / "rust/target/images"
+        kept.mkdir(parents=True, exist_ok=True)
+        link.parent.mkdir(parents=True, exist_ok=True)
+        if not link.exists():
+            link.symlink_to(kept)
     return change
 
 
@@ -373,6 +387,18 @@ CASES = [
     ("a driver that leaves the pool",
      replace("rust/lean-boot/src/shared.rs", "if device.link == 0 {", "if device.link != 77 {"),
      hostile("a disk that lies", 0), "the firmware names memory outside of the pool"),
+    ("a file that is too large",
+     append(START, "#[used]\nstatic PLANTED: [u8; 200_000] = [1; 200_000];\n"), IMAGE, "bytes, and 655360 are agreed"),
+    ("too much memory",
+     append(START, "#[used]\nstatic PLANTED: [AtomicU8; 400_000] = [const { AtomicU8::new(0) }; 400_000];\n"),
+     IMAGE, "bytes of memory, and 1884160 are agreed"),
+    ("a start that takes too many instructions",
+     costly(MANAGER, "    let mut failed = 0;\n",
+            "    for round in 0..3_000_000u32 {\n        core::hint::black_box(round);\n    }\n    let mut failed = 0;\n"),
+     BUDGETS, "too many instructions"),
+    ("a start that asks devices too often",
+     costly(DATES, "registers.write(CONTROL, 1);", "(0..500).for_each(|_| registers.write(CONTROL, 1));"),
+     BUDGETS, "too many accesses of device registers"),
 ]
 
 

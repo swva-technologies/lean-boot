@@ -5,6 +5,7 @@ it boots only those whose names hold one of them."""
 
 import dataclasses
 import hashlib
+import os
 import pathlib
 import re
 import subprocess
@@ -55,7 +56,8 @@ def fetch(release):
     kept = RUST / "target/images" / release.digest
     if not kept.exists():
         kept.parent.mkdir(parents=True, exist_ok=True)
-        part = kept.with_suffix(".part")
+        # Of our own, since others may fetch the same.
+        part = kept.with_suffix(f".{os.getpid()}")
         with urllib.request.urlopen(release.source, timeout=60) as answer, part.open("wb") as file:
             while data := answer.read(MEBIBYTE):
                 file.write(data)

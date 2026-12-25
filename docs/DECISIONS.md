@@ -67,6 +67,7 @@ them by saying so. Numbers are never reused.
 | D58 | The disk that lies is a backend of our own, which QEMU reaches by its vhost-user protocol | Default |
 | D59 | `image.sha256` states the image's digest. A gate builds the image in two directories and compares all three | Default |
 | D60 | Instructions are counted by the processor's own counter, in a build with the feature `counted` that is never released | Default |
+| D61 | The image's size, its memory, and the instructions and device accesses until the first program have budgets, about 25 % above version 0.9.0. CI fails above them | Maintainer |
 
 ## D2 — How a core is linked
 

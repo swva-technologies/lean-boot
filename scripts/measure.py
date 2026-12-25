@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Measures a start of a distribution: the instructions and the accesses of device registers until
-its boot loader starts and until boot services end, and how full the firmware's tables get."""
+its boot loader starts and until boot services end, and how full the firmware's tables get. With
+`--budgets`, only until the boot loader starts, and it fails if that costs more than was agreed."""
 
 import collections
 import pathlib
@@ -30,13 +31,18 @@ ENDS = ["until the first program starts", "until boot services have ended"]
 DEVICES = {"virtio-mmio": "virtio", "gic_dist": "interrupts", "gic_cpu": "interrupts",
            "pl011": "debug console", "pl031": "clock"}
 CONSOLE = "pl011"
+# The most that may come before the first program: instructions, and accesses of device registers
+# without those of the debug console, which a guest of Odo does not have. The maintainer agreed to
+# both (D61).
+MOST_INSTRUCTIONS = 10_300_000
+MOST_ACCESSES = 360
 
 
-def accesses(trace):
+def accesses(trace, ends):
     """The accesses of each kind of device until each end, from QEMU's own account of them. What the
     firmware prints is part of it, one character with each write to the console."""
     line = re.compile(r"memory_region_ops_(read|write) .* addr (0x[0-9a-f]+) value (0x[0-9a-f]+) .* name '(.*)'")
-    count, printed, ends = collections.Counter(), "", list(ENDS)
+    count, printed, ends = collections.Counter(), "", list(ends)
     with trace.open() as lines:
         for text in lines:
             found = line.search(text)
@@ -57,8 +63,8 @@ def accesses(trace):
     raise ValueError(f"the start did not come so far: {ends}")
 
 
-def measure(image, disk):
-    """Starts a disk, and gives what the firmware printed and the accesses until both ends."""
+def measure(image, disk, ends):
+    """Starts a disk, and gives what the firmware printed and the accesses until each end."""
     with tempfile.TemporaryDirectory() as directory:
         here = pathlib.Path(directory)
         (here / "starter").write_bytes(struct.pack("<10I3Q", *STARTER, QEMU_TREE, 0, BASE))
@@ -74,27 +80,48 @@ def measure(image, disk):
             "-D", str(here / "trace")], stdin=subprocess.DEVNULL)
         began, said = time.monotonic(), ""
         try:
-            while ENDS[1] not in said:
+            while ends[-1] not in said:
                 if machine.poll() is not None or time.monotonic() - began > PATIENCE:
-                    raise ValueError(f"boot services did not end:\n{said}")
+                    raise ValueError(f"the start did not come so far: {ends}\n{said}")
                 time.sleep(0.2)
                 said = (here / "serial").read_text(errors="replace") if (here / "serial").exists() else ""
         finally:
             machine.terminate()
             machine.wait()
-        return said, list(accesses(here / "trace"))
+        return said, list(accesses(here / "trace", ends))
+
+
+def instructions(said, end):
+    """The number that the firmware printed for this end."""
+    return int(re.search(rf"(\d+) instructions {end}", said)[1])
+
+
+def over_budget(image, release):
+    """Whether a start costs more than was agreed until the first program."""
+    said, [count] = measure(image, fetch(release), ENDS[:1])
+    executed = instructions(said, ENDS[0])
+    accessed = count.total() - count["of them QueueNotify"] - count["debug console"]
+    print(f"{release.name}, until the first program: {executed:,} of {MOST_INSTRUCTIONS:,} instructions, "
+          f"{accessed} of {MOST_ACCESSES} accesses")
+    if executed > MOST_INSTRUCTIONS:
+        print(f"{release.name}: too many instructions", file=sys.stderr)
+    if accessed > MOST_ACCESSES:
+        print(f"{release.name}: too many accesses of device registers", file=sys.stderr)
+    return executed > MOST_INSTRUCTIONS or accessed > MOST_ACCESSES
 
 
 def main():
-    words = sys.argv[1:]
+    words = [word for word in sys.argv[1:] if word != "--budgets"]
     listed = [r for r in RELEASES if not words or any(word in r.name for word in words)]
     _, image = firmware("counted")
+    if "--budgets" in sys.argv[1:]:
+        over = [over_budget(image, release) for release in listed]
+        return 1 if any(over) or not over else 0
     for release in listed:
-        said, counted = measure(image, fetch(release))
+        said, counted = measure(image, fetch(release), ENDS)
         print(release.name)
         for end, count in zip(ENDS, counted):
-            instructions = re.search(rf"(\d+) instructions {end}", said)
-            print(f"  {end}: {int(instructions[1]):,} instructions, "
+            print(f"  {end}: {instructions(said, end):,} instructions, "
                   f"{count.total() - count['of them QueueNotify']} accesses, {dict(count)}")
         print("  " + re.search("boot services end, .*", said)[0])
     return 0 if listed else 1

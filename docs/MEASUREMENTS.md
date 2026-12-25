@@ -289,7 +289,7 @@ GRUB too. A second run gave Ubuntu the same accesses, and nearly the same instru
 | of them, the debug console, which Odo does not have | 2,308 | 2,347 | 2,307 |
 | of them, virtio | 224 | 228 | 222 |
 | of them, the interrupt controller | 56 | 60 | 54 |
-| Besides, `QueueNotify` | 15 | 17 | 14 |
+| of them, `QueueNotify`, which is one of virtio's | 15 | 17 | 14 |
 
 | To the end of boot services | Debian 13 | Ubuntu 24.04 | Fedora 45 |
 |---|---|---|---|
@@ -297,9 +297,22 @@ GRUB too. A second run gave Ubuntu the same accesses, and nearly the same instru
 | Accesses of device registers | 12,997 | 5,683 | 6,633 |
 | of them, virtio | 5,350 | 1,652 | 2,126 |
 | of them, the interrupt controller | 5,182 | 1,484 | 1,958 |
-| Besides, `QueueNotify` | 2,575 | 726 | 963 |
+| of them, `QueueNotify`, which is one of virtio's | 2,575 | 726 | 963 |
 
-`QueueNotify` is apart because it does not reach Odo's monitor (section 10 of the contract). In samples of
+`QueueNotify` has a row of its own because it does not reach Odo's monitor (section 10 of the contract).
+
+**Budgets.** The maintainer agreed to them on 25 December 2026, at about 25 % above these numbers (D61), and CI fails above them.
+
+| | Now, at most | Budget |
+|---|---|---|
+| Image file | 510,224 bytes | 640 KiB |
+| Memory, `image_size` | 1,472 KiB | 1,840 KiB |
+| Instructions until the first program | 8,222,724 | 10,300,000 |
+| Accesses of device registers until then, without the debug console | 289 | 360 |
+
+What comes later is mostly the work of shim and GRUB, so it is recorded and has no budget.
+
+ In samples of
 Ubuntu's start, about 12 % of the instructions between the two ends were the firmware's own. Most of the rest were GRUB's.
 
 | How full the firmware's tables get, at most | Debian 13 | Ubuntu 24.04 | Fedora 45 | Room |

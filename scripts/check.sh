@@ -54,6 +54,7 @@ hostile() {
 
 distributions() {
   python3 scripts/distributions.py
+  python3 scripts/measure.py --budgets
 }
 
 if (($# == 0)); then

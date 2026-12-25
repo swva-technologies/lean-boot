@@ -3,7 +3,7 @@
 
 **Status (25 December 2026, version 0.9.0):** steps 1 to 7 are merged, with the page mapping
 core, row 4.6, the move to Lean 4.37.1 (D38) and the core for HII packages, row 7.6. Step 8 is in review.
-Its budgets are proposed to the maintainer and are no gates yet. Step 9 starts when it is merged.
+Its budgets are agreed and are gates (D61). Step 9 starts when it is merged.
 
 Steps run in this order. Each is one or more pull requests and starts when the one above
 is merged. A row uses only rows above it. A core goes into the firmware together with its

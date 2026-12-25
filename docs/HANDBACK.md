@@ -91,7 +91,7 @@ that the brief for this project did not spell out.
 ## Measurements
 
 [`MEASUREMENTS.md`](MEASUREMENTS.md) has them all. The starts of the three distributions, the size of the
-image and its memory are under "Version 0.9.0". Budgets are for the maintainer to set.
+image and its memory are under "Version 0.9.0". Its budgets are gates (D61).
 
 ## What is trusted, or not proved
 
