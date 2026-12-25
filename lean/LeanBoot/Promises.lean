@@ -931,6 +931,26 @@ structure Promise (choose : Settings → (boots : Nat → Bool) → List Attempt
 
 end BootOrder
 
+/-! ### Load options
+
+A variable `Boot####` comes from whoever wrote it, and names a program and bytes for it. -/
+
+namespace LoadOption
+
+/-- What reading an option promises. `read` gives the ranges of its first device path and of the bytes
+for the program, or refuses to start it. -/
+structure Promise (read : Bytes → Option (Span × Span)) : Prop where
+  /-- Both lie inside the variable, and apart. -/
+  inside : ∀ option path data, read option = some (path, data) →
+    path.Inside option.size ∧ data.Inside option.size ∧ path.Apart data
+  /-- The path ends with the node that ends every path. -/
+  path_ends : ∀ option path data, read option = some (path, data) →
+    4 ≤ path.length ∧ option.slice (path.start + path.length - 4) 4 = [0x7f, 0xff, 4, 0]
+  /-- An option that is not marked active is not started. -/
+  active : ∀ option path data, read option = some (path, data) → option.little 0 4 % 2 = 1
+
+end LoadOption
+
 /-! ## 9. Handles and protocols -/
 
 namespace Handles
