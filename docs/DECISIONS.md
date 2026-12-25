@@ -12,12 +12,12 @@ them by saying so. Numbers are never reused.
 | D3 | No third-party code. Cada and Lean-gz may be used, each pinned to one commit and named in the dependency gate. None is used yet | Maintainer |
 | D4 | MIT license. The repository was created with the text of GPL-3.0, which this replaces | Maintainer |
 | D5 | UEFI 2.11 reduced to EBBR 2.4.0, with two known gaps: optical images, and the network protocol. So EBBR's conformance profile is not claimed | Maintainer; the last point is a default |
-| D6 | One script, `scripts/check.sh`, is everything CI runs | Default |
+| D6 | One script, `scripts/check.sh`, is everything CI runs. CI runs its parts in jobs of their own, at the same time (D56) | Default |
 | D7 | Every loop of a core goes through one shared function that counts its rounds | Default |
 | D8 | Memory a program allocates as code may be writable and executable; no other memory may | Maintainer |
 | D9 | A partition table with one bad or overlapping partition is refused whole | Default |
 | D10 | A wrong map key stops `ExitBootServices` before any notification function runs | Default |
-| D11 | Variables live in a 64 KiB store until step 8 measures what shim and GRUB need | Default |
+| D11 | Variables live in a 64 KiB store. The three distributions leave at most 7,224 bytes in it (step 8) | Default |
 | D12 | With nothing to boot, the firmware says so and powers the guest off | Default |
 | D13 | Block writes from a program are passed on. The firmware itself writes nothing to a disk | Default |
 | D14 | The device tree reader makes one pass and answers with a list of findings. No range of a property's value leaves it | Default |
@@ -62,6 +62,11 @@ them by saying so. Numbers are never reused.
 | D53 | The HII database and string protocols are built in step 7 | Maintainer |
 | D54 | The test of a Linux kernel takes Ubuntu's 6.8.0-31 from its package, by URL and SHA-256. `zstd`, which the setup needs already, unpacks it | Default |
 | D55 | HII packages are read by a proved core, in a pull request of its own before step 8 | Maintainer |
+| D56 | CI runs each part of `scripts/check.sh` in a job of its own, and the planted faults in three | Default |
+| D57 | The three distributions are pinned by URL and SHA-256 and boot in CI for every pull request, not only nightly | Default |
+| D58 | The disk that lies is a backend of our own, which QEMU reaches by its vhost-user protocol | Default |
+| D59 | `image.sha256` states the image's digest. A gate builds the image in two directories and compares all three | Default |
+| D60 | Instructions are counted by the processor's own counter, in a build with the feature `counted` that is never released | Default |
 
 ## D2 — How a core is linked
 
@@ -97,8 +102,8 @@ executable, and links them into memory it allocates.
 | B. All memory programs allocate | Also covers old boot loaders that put code in data memory. Nearly all RAM is then executable |
 | C. None | Strictest. A program would need `EFI_MEMORY_ATTRIBUTE_PROTOCOL` to run code it loaded. Ubuntu's report says some arm64 shims crash when that protocol is there |
 
-Such memory becomes data again when it is given back. Whether
-all three distributions work with A is known only in step 8.
+Such memory becomes data again when it is given back. All three distributions
+work with A.
 
 ## D14 — What the device tree reader answers
 
@@ -130,8 +135,8 @@ nothing about memory is kept in the memory itself, where a program could overwri
 
 A block of the pool therefore takes at least one page and one entry of the map, as in U-Boot's
 pool. That costs memory for small blocks, and a program that holds about a thousand of them
-fills the map. It buys the simplest proof and no header to corrupt. Step 8 counts what the
-distributions' boot loaders hold. The two types in `rust/lean-boot-memory` are all that the
+fills the map. It buys the simplest proof and no header to corrupt. With the three distributions
+of step 8 the map never has more than 131 entries. The two types in `rust/lean-boot-memory` are all that the
 firmware sees, so Cada's allocator can replace the core behind them.
 
 A 64 KiB frame that holds memory of a kind the rule names holds nothing else. To free part of
@@ -360,6 +365,25 @@ size, style and name in a font package.
 One answer needs more work than a pass over the bytes. A number can be "the same as" another
 one, up to 65,535 times in a row. The core follows them all, so that a string is found however long the
 way to it is, and gives up only on a circle.
+
+## D56 to D60 — How step 8 tests
+
+One job took 26 of its 30 minutes before this step, so its parts run side by side now. A last job named
+`check` needs all of them, so one result still says whether everything passed.
+
+The images are those that the distributions publish for clouds, as they are. QEMU writes to a layer above
+them, which is thrown away. Debian's image is the `generic` one: `nocloud` stops at the first start and waits
+for a key. Fedora also publishes an image with one unified kernel, without shim's usual way to GRUB. By hand it came to a login prompt
+in one of five tries. In the others, and in three with more output, Linux had started, and where it told
+why it stopped, it had given up waiting for its disk's partition, on an emulator that was busy. So it is not pinned.
+
+QEMU's own virtio disk cannot lie. A backend by the vhost-user protocol owns the queue and the
+configuration, and shares the guest's memory, as Odo's backends will share the pool. It is a script with Python's own
+library, so no tool is added. It also records any address outside of the pool.
+
+QEMU says how many instructions a plug-in or a debugger saw, not how many came before a place in our
+code. The processor's performance counter does. The feature `counted` reads it at two places, and a small stub
+starts it. The released image has neither.
 
 ## Open points that need no answer now
 

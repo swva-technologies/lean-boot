@@ -5,8 +5,7 @@ Every UEFI service, and every protocol EBBR names or a boot loader is likely to 
 The first release follows UEFI 2.11, reduced to EBBR 2.4.0 (11 March 2026, the latest
 release when this was written on 24 December 2026).
 
-- **Yes**: implemented. The number is the plan's step. Those of steps 1 to 7
-  are built.
+- **Yes**: implemented. The number is the plan's step. All of them are built.
 - **Unsupported**: the function exists and returns `EFI_UNSUPPORTED`, or the other error
   named.
 - **Absent**: the protocol is not installed, so a search for it finds nothing.
@@ -129,7 +128,8 @@ writable and executable. The proved loader accepts Ubuntu's shim 15.8, its GRUB 
 other programs beside them, and the 6.8.0-31 kernel. It also accepts all 23 arm64 UEFI programs
 read from the packages of Debian 12 and 13: shim 16.1 with its two helpers, GRUB 2.06 and 2.12
 in four forms each, systemd-boot 252 and 257 with its stubs, and the kernels 6.1.0-50 and
-6.12.117, plain and for clouds. Fedora's have not been read yet.
+6.12.117, plain and for clouds. The programs that Debian 13, Ubuntu 24.04 and Fedora 45 start from their
+cloud images are loaded in every run of `scripts/distributions.py`, up to the login prompt.
 
 ## What is started, and in which order
 

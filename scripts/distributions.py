@@ -32,12 +32,21 @@ class Release:
     wanted: tuple
 
 
-# The directories with a date are kept, and what is in them never changes.
+# Shim leaves its table for the kernel, and GRUB puts the name of the kernel into its command line.
+WANTED = (r"\\EFI\\BOOT\\BOOTAA64\.EFI starts", r"efi: EFI v2\.11 by lean-boot", r"MOKvar=",
+          r"command line: BOOT_IMAGE=")
+# What is in these directories never changes, and they are kept for years.
 RELEASES = [
+    Release("Debian 13", "https://cloud.debian.org/images/cloud/trixie/20261217-2695/"
+            "debian-13-generic-arm64-20261217-2695.qcow2",
+            "0ed8a8ff784d9757c02a34b0208248996b4732fa3e63708c6a0f2bf17734f1eb", (*WANTED, r" login: ")),
     Release("Ubuntu 24.04", "https://cloud-images.ubuntu.com/minimal/releases/noble/release-20261211/"
             "ubuntu-24.04-minimal-cloudimg-arm64.img",
             "7796da5675bf13d2a9b7308b51b655433c4d405b5740994c75bab60ecb72b200",
-            (r"\\EFI\\BOOT\\BOOTAA64\.EFI starts", r"efi: EFI v2\.11 by lean-boot", r"MOKvar=", r"ubuntu login: ")),
+            (*WANTED, r" login: ")),
+    Release("Fedora 45", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/aarch64/images/"
+            "Fedora-Cloud-Base-Generic-45-1.4.aarch64.qcow2",
+            "1632acc8bc14d45b6c9596a0acc71b070d3748d1abdcf1a519be5c983bb0286c", (*WANTED, r" login: ")),
 ]
 
 

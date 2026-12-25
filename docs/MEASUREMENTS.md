@@ -275,7 +275,43 @@ That is about 11 lines of proof for each line of core. Finding a string has the 
 the same as another one, and so on for 65,535 numbers. Only a program that makes such a package pays for it.
 Both versions give the specification's 18,620 answers, among them those for packages with bytes changed.
 
-## The firmware (version 0.8.1)
+## The start of three distributions (version 0.9.0)
+
+`scripts/measure.py` prints these, for QEMU's `virt` board with one processor, 1 GiB of RAM, one disk, a console and entropy.
+The processor's performance counter counts the instructions (D60), and QEMU's own trace the accesses of device
+registers. They cover everything the guest executes: the firmware, and after the first program has started, shim and
+GRUB too. A second run gave Ubuntu the same accesses, and nearly the same instructions.
+
+| To the start of the first program, shim | Debian 13 | Ubuntu 24.04 | Fedora 45 |
+|---|---|---|---|
+| Instructions | 8,222,724 | 8,030,101 | 8,158,712 |
+| Accesses of device registers | 2,589 | 2,636 | 2,584 |
+| of them, the debug console, which Odo does not have | 2,308 | 2,347 | 2,307 |
+| of them, virtio | 224 | 228 | 222 |
+| of them, the interrupt controller | 56 | 60 | 54 |
+| Besides, `QueueNotify` | 15 | 17 | 14 |
+
+| To the end of boot services | Debian 13 | Ubuntu 24.04 | Fedora 45 |
+|---|---|---|---|
+| Instructions | 7,265,372,429 | 3,851,865,096 | 3,365,706,739 |
+| Accesses of device registers | 12,997 | 5,683 | 6,633 |
+| of them, virtio | 5,350 | 1,652 | 2,126 |
+| of them, the interrupt controller | 5,182 | 1,484 | 1,958 |
+| Besides, `QueueNotify` | 2,575 | 726 | 963 |
+
+`QueueNotify` is apart because it does not reach Odo's monitor (section 10 of the contract). In samples of
+Ubuntu's start, about 12 % of the instructions between the two ends were the firmware's own. Most of the rest were GRUB's.
+
+| How full the firmware's tables get, at most | Debian 13 | Ubuntu 24.04 | Fedora 45 | Room |
+|---|---|---|---|---|
+| Entries in the memory map | 88 | 102 | 131 | 1,024 |
+| Page tables | 19 | 17 | 21 | 128 |
+| Protocols, when boot services end | 25 | 27 | 31 | 512 |
+| Bytes of variables, when boot services end | 7,224 | 2,208 | 2,224 | 65,536 |
+
+The map and the page tables differ by one or two from run to run.
+
+## The firmware (version 0.9.0)
 
 | | Bytes |
 |---|---|
@@ -299,6 +335,6 @@ start.
 
 **The test program.** It makes 4,608 checks on QEMU's `virt` board, 2,494 of them about partitions,
 files and programs that come from files, 235 about HII, and 46 of the runtime services at new addresses. It makes more in sessions in which a script types, and on
-disks that are damaged from fixed seeds or fail. The 1,119 of them that need no device were also made, by hand, on an emulated
+disks that are damaged from fixed seeds or fail. `scripts/test_hostile.py` starts the firmware 720 times more, with input that is hostile. The 1,119 of them that need no device were also made, by hand, on an emulated
 Raspberry Pi 5, whose interrupt controller is a GIC-400. All passed on both, there with version
 0.6.0.

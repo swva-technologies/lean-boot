@@ -44,6 +44,8 @@ class HostileDisk:
         self.lies, self.outside, self.served = [], [], 0
         self.regions, self.queue, self.kick, self.call = [], {}, None, None
         self.scribbles = []
+        # Everything QEMU handed over, to give back at the end: there are hundreds of these disks.
+        self.files, self.mapped = [], []
         self.listening = socket.socket(socket.AF_UNIX)
         self.listening.bind(str(path))
         self.listening.listen(1)
@@ -68,11 +70,17 @@ class HostileDisk:
         except Exception as e:  # A mistake in here must not pass for a good firmware.
             self.problem = repr(e)
         finally:
+            for memory in self.mapped:
+                memory.close()
+            for file in self.files:
+                os.close(file)
             end.close()
+            self.listening.close()
 
     def answer(self, end):
         """Answers one message of QEMU's. `False` if there are no more."""
         head, files, _, _ = socket.recv_fds(end, 12, 8)
+        self.files += files
         if not head:
             return False
         request, flags, size = struct.unpack("<3I", head)
@@ -90,7 +98,8 @@ class HostileDisk:
             self.regions = []
             for i, file in enumerate(files):
                 guest, length, user, offset = struct.unpack_from("<4Q", body, 8 + 32 * i)
-                self.regions.append((guest, length, user, mmap.mmap(file, offset + length), offset))
+                self.mapped.append(mmap.mmap(file, offset + length))
+                self.regions.append((guest, length, user, self.mapped[-1], offset))
         elif request == SET_VRING_NUM:
             self.queue["size"] = struct.unpack("<II", body)[1]
         elif request == SET_VRING_ADDR:

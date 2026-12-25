@@ -254,13 +254,16 @@ pub(crate) fn exit_boot_services(image: Handle, key: u64) -> Result<(), Status> 
     // Those functions may have changed the map. From here on nothing can fail.
     with(|s| {
         s.memory.exit_boot_services(key)?;
+        // How full the firmware's tables are, since a boot loader decides that.
         let _ = writeln!(
             Console,
-            "boot services end, with {} entries in the memory map, at most {} before, and {} of {} page tables",
+            "boot services end, with {} entries in the memory map, at most {} before, {} protocols, {} of {} page tables and {} bytes of variables",
             s.memory.count(),
             s.memory.most(),
+            s.handles.entries().count(),
             s.reach.tables().used(),
-            lean_boot_mapping::TABLES
+            lean_boot_mapping::TABLES,
+            s.own.variables.space().used
         );
         s.events.stop_timers();
         time::set_watchdog(s, 0);
@@ -282,6 +285,6 @@ pub(crate) fn exit_boot_services(image: Handle, key: u64) -> Result<(), Status> 
         let _ = withdraw(s);
     });
     #[cfg(feature = "counted")]
-    crate::processor::say_count("boot services have ended");
+    crate::processor::say_executed("boot services have ended");
     Ok(())
 }

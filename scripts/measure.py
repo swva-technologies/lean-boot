@@ -93,8 +93,8 @@ def main():
         said, counted = measure(image, fetch(release))
         print(release.name)
         for end, count in zip(ENDS, counted):
-            instructions = re.search(rf"(\d+) instructions {end}(.*)", said)
-            print(f"  {end}: {int(instructions[1]):,} instructions{instructions[2]}, "
+            instructions = re.search(rf"(\d+) instructions {end}", said)
+            print(f"  {end}: {int(instructions[1]):,} instructions, "
                   f"{count.total() - count['of them QueueNotify']} accesses, {dict(count)}")
         print("  " + re.search("boot services end, .*", said)[0])
     return 0 if listed else 1

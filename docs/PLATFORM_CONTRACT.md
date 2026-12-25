@@ -5,8 +5,8 @@ What the firmware needs from the machine it runs on, and what it promises in ret
 Odo's virtual board is the target. QEMU `virt` stands in for it until Odo can run a guest.
 Anything not written here is not relied on.
 
-Odo's side was read at commit `f5cd7d2` (version 0.1.8), and seLe4n's hypervisor plan at
-`45e4252`. The last two sections list where they are silent or disagree.
+Odo's side was read at commit `f5cd7d2` (version 0.1.8), and for the gaps in section 9 again at `1566c50`
+(version 0.1.39). seLe4n's hypervisor plan was read at `45e4252`. The last two sections list where they are silent or disagree.
 
 ## 1. The image
 
@@ -124,12 +124,22 @@ partitions and the FAT volumes, and again after a program has written to them (D
 
 ## 6. Smallest RAM
 
-The final number comes from step 8. It is `image_size`, the device tree's copy, the pool
-and what the boot loader takes. The first part is measured: version 0.8.1 takes 1,472 KiB,
-192 KiB for the part that stays for the operating system,
-another 516 KiB while it looks for partitions, and a device tree at most 2 MiB twice, with its copy,
-so startup alone fits in 6 MiB. The guest
-also needs what its operating system needs, which is much more.
+**The firmware needs 8 MiB.** That is `image_size` (1,472 KiB), 192 KiB for the part that stays for the
+operating system, 516 KiB while it looks for partitions, 276 KiB for each disk, the console
+and the entropy device together, and a device tree of at most 2 MiB twice, with its copy. With QEMU's
+tree of 1 MiB and a small program on one disk, it starts with 5 MiB.
+
+**A guest needs what its boot loader and operating system need,** which is much more. Tried on QEMU with
+two processors, to a login prompt:
+
+| | Reaches it with | Does not with |
+|---|---|---|
+| Ubuntu 24.04, minimal | 192 MiB | 160 MiB, where GRUB says "cannot load image" |
+| Debian 13 | 256 MiB | 192 MiB, where Linux finds no memory for its initial file system |
+| Fedora 45 | 384 MiB | 256 MiB, where Linux starts but shows no prompt within 170 seconds |
+
+A restricted pool comes on top, since the operating system uses it for nothing else.
+**Recommended: 512 MiB, and the pool.**
 
 ## 7. What the firmware promises Odo
 
@@ -160,11 +170,16 @@ This differs from Odo's board, by QEMU 8.2.2's own device tree:
 | Other devices | flash, PCIe, GPIO and more, which the firmware ignores | none |
 
 QEMU's devices can reach all of RAM, so a test with a pool in the device tree cannot show
-that a buffer outside it fails. The tests check each address the driver writes instead.
+that a buffer outside it fails. The tests check each address the driver writes instead, and the disk
+that lies (`scripts/hostile_disk.py`) checks each one in its queue.
+
+All three distributions were also started by hand on a machine closer to Odo's: a restricted pool of 64 MiB, four
+virtio slots, no PL011, and `iommu_platform=on`, so that every device offers `ACCESS_PLATFORM`. Each came
+to a login prompt on the virtio console. The interrupts were still edges.
 
 ## 9. Where Odo's specifications are silent or disagree
 
-For the maintainer. None blocks steps 2 to 7. G1 to G4 matter to Odo's own Linux guests, with
+For the maintainer. G1 to G5 are as they were at Odo 0.1.39, and G10 is answered in part. None blocks this project. G1 to G4 matter to Odo's own Linux guests, with
 or without this firmware.
 
 | # | What | Why it matters | Suggested answer |
@@ -178,7 +193,7 @@ or without this firmware.
 | G7 | Which block and console features are offered, the queue limits, and what an empty slot shows | Fixes what can be negotiated | Offer `BLK_SIZE`, `FLUSH`, `SEG_MAX`, `SIZE_MAX`; at least 64 entries a queue; no node for an empty slot |
 | G8 | How large the pool is | Bounds the firmware's requests in flight. Linux needs far more than the firmware does | At least 276 KiB for the firmware (section 5), and more for Linux |
 | G9 | A restart clears all guest memory (VM18.5) | Variables are lost at a restart, not only at power-off. So `BootNext` can never take effect, and an installer cannot leave a boot entry. Every boot uses the fallback path | Accept it for now; persistent variables are step 9 |
-| G10 | The loader (VM12.8) has no specification yet | It must honor `image_size` and `flags`, keep the tree at most 2 MiB and 8-byte aligned, and set `x1` to `x3` to 0 | Section 2 above |
+| G10 | The loader's placement is specified now (`Odo/Spec/KernelImage.lean`) and fits section 1: it honors `image_size`, and keeps the tree at most 2 MiB and aligned. The state at entry was not found specified | `x1` to `x3` have to be 0, the MMU off, and image and tree cleaned | Section 2 above |
 | G11 | What an access to an unclaimed address does is manifest policy (VM12.4) | It may stop the guest | None needed: the firmware makes none |
 
 ## 10. Where Odo and the brief for this project differ

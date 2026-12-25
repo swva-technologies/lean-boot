@@ -73,32 +73,43 @@ pub(crate) fn now() -> u64 {
     now
 }
 
-/// Says how many instructions were executed since whoever started the firmware started performance
-/// counter 0, and whether it began again from 0 in between.
+/// How many instructions were executed since whoever started the firmware started performance
+/// counter 0. It has 32 bits, so this has to be called at least once each time that it runs over.
 #[cfg(feature = "counted")]
-pub(crate) fn say_count(until: &str) {
-    use core::fmt::Write;
+pub(crate) fn executed() -> u64 {
+    use core::sync::atomic::{AtomicU64, Ordering};
 
+    static OVER: AtomicU64 = AtomicU64::new(0);
     let (count, over): (u64, u64);
-    // SAFETY: reads registers, after everything that came before.
+    // SAFETY: reads registers, after everything that came before, and clears the sign that the
+    // counter ran over. If it does so between the two, the next call sees it.
     unsafe {
         asm!(
             "isb",
-            "mrs {}, pmevcntr0_el0",
-            "mrs {}, pmovsclr_el0",
-            out(reg) count,
-            out(reg) over,
+            "mrs {over}, pmovsclr_el0",
+            "msr pmovsclr_el0, {over}",
+            "isb",
+            "mrs {count}, pmevcntr0_el0",
+            over = out(reg) over,
+            count = out(reg) count,
             options(nostack, preserves_flags),
         );
     }
-    let over = if over & 1 == 0 {
-        ""
-    } else {
-        ", and 2^32 more or a multiple"
-    };
+    let more = (over & 1) << 32;
+    OVER.fetch_add(more, Ordering::Relaxed)
+        .saturating_add(more)
+        .saturating_add(count)
+}
+
+/// Prints how many instructions were executed.
+#[cfg(feature = "counted")]
+pub(crate) fn say_executed(until: &str) {
+    use core::fmt::Write;
+
+    let count = executed();
     let _ = writeln!(
         crate::registers::Console,
-        "{count} instructions until {until}{over}"
+        "{count} instructions until {until}"
     );
 }
 
