@@ -41,6 +41,8 @@ ALLOWED = {
     "lean-boot-option: calls.rs": 1,
     "lean-boot-order/src/lib.rs": 1,
     "lean-boot-order: calls.rs": 1,
+    "lean-boot-packages/src/lib.rs": 1,
+    "lean-boot-packages: calls.rs": 1,
     "lean-boot-partition/src/lib.rs": 4,
     "lean-boot-partition: calls.rs": 1,
     "lean-boot-queue/src/lib.rs": 3,

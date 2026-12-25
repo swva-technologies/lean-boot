@@ -184,7 +184,8 @@ structure Sane (c : Block) (stop place : Nat) : Prop where
   /-- A number that another string is named by has 16 bits. -/
   same : c.kind = 3 → c.from_ < 65536
   /-- A font has its size and its style before its name. -/
-  form : c.kind = 5 → c.start = c.from_ + 6 ∧ c.many = 1 ∧ c.wide = 2 ∧ c.limit ≤ stop ∧ c.count = 0
+  form : c.kind = 5 → c.start = c.from_ + 6 ∧ c.many = 1 ∧ c.wide = 2 ∧ c.limit ≤ stop ∧ c.count = 0 ∧
+    place < c.from_
   /-- There is no other kind. -/
   kinds : c.kind ≤ 6
 

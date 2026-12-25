@@ -17,6 +17,7 @@ dependencies = [
  "lean-boot-names",
  "lean-boot-option",
  "lean-boot-order",
+ "lean-boot-packages",
  "lean-boot-partition",
  "lean-boot-queue",
  "lean-boot-runtime",
@@ -80,6 +81,10 @@ name = "lean-boot-order"
 version = "0.8.0"
 
 [[package]]
+name = "lean-boot-packages"
+version = "0.8.0"
+
+[[package]]
 name = "lean-boot-partition"
 version = "0.8.0"
 
@@ -111,6 +116,7 @@ dependencies = [
  "lean-boot-names",
  "lean-boot-option",
  "lean-boot-order",
+ "lean-boot-packages",
  "lean-boot-partition",
  "lean-boot-queue",
  "lean-boot-tree",

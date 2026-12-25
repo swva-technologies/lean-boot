@@ -10,7 +10,6 @@ pub mod fault;
 pub mod memory;
 pub mod opens;
 pub mod order;
-pub mod packages;
 pub mod partitions;
 pub mod paths;
 pub mod plan;

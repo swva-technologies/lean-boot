@@ -1479,6 +1479,17 @@ structure Text where
   /-- Where it ends, with its 0. -/
   end_ : Nat
 
+/-- A font of a package of strings. -/
+structure Font where
+  /-- Its number. -/
+  number : Nat
+  /-- Where its size and its style are, 6 bytes. Its name comes after them. -/
+  form : Nat
+  /-- Where its name ends, with its 0. -/
+  end_ : Nat
+  /-- Where to look for the next font. -/
+  next : Nat
+
 /-- What can be asked about a list, or about one package. -/
 structure Reader where
   /-- Whether to take a list. -/
@@ -1493,6 +1504,10 @@ structure Reader where
   named : (package : Bytes) → (number : Nat) → Option Block
   /-- The string of a number. -/
   string : (package : Bytes) → (number : Nat) → Option Text
+  /-- The first font from a place on, or the first of all from 0 on. -/
+  font : (package : Bytes) → (place : Nat) → Option Font
+  /-- Where the name ends in a package that is one font. It starts at 26. -/
+  face : (package : Bytes) → Option Nat
   /-- Where keyboard layout `i` ends, if it starts at a place. -/
   layout : (package : Bytes) → (i place : Nat) → Option Nat
 
@@ -1552,6 +1567,13 @@ structure Promise (r : Reader) : Prop where
     else if b.kind = 3 then r.string package b.from_ else none
   /-- A number without a block has no string. -/
   string_none : ∀ package number, r.named package number = none → r.string package number = none
+  /-- A font lies inside, with its name. The place for the next one is further on, so that whoever
+  asks for one after the other comes to an end. -/
+  font_right : ∀ package place font, r.font package place = some font →
+    font.number < 256 ∧ 0 < font.form ∧ Ends package 2 (font.form + 6) font.end_ ∧
+      font.end_ ≤ font.next ∧ place < font.next ∧ font.next ≤ package.size
+  /-- So does the name of the font that a package is. -/
+  face_right : ∀ package end_, r.face package = some end_ → Ends package 2 26 end_
   /-- A keyboard layout lies inside, with its length, its GUID and 5 bytes more. -/
   layout_inside : ∀ package i place next, r.layout package i place = some next →
     place + 23 ≤ next ∧ next ≤ package.size

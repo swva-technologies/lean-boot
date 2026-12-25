@@ -25,7 +25,8 @@ def problems(elf, image):
                  "lean_boot_loader_next", "lean_boot_mapping_permit", "lean_boot_queue_receive",
                  "lean_boot_disk_refusal", "lean_boot_crc32", "lean_boot_gpt_entries",
                  "lean_boot_fat_follow", "lean_boot_names_next", "lean_boot_variables_set",
-                 "lean_boot_boot_attempt", "lean_boot_option_read", "lean_boot_clock_date"]:
+                 "lean_boot_boot_attempt", "lean_boot_option_read", "lean_boot_clock_date",
+                 "lean_boot_hii_string"]:
         if not any(core in name for name in names):
             yield f"the firmware has no {core}: its symbols are missing, or a core is"
     for name in names:

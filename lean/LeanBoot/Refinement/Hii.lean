@@ -48,6 +48,12 @@ noncomputable def packages : Reader where
   string b number := match within number fun k => pursue k b with
     | some [wide, font, start, end_] => some ⟨wide, font, start, end_⟩
     | _ => none
+  font b place := match within place fun p => look (.font p) b with
+    | some [number, form, end_, next] => some ⟨number, form, end_, next⟩
+    | _ => none
+  face b := match look .face b with
+    | some [end_] => some end_
+    | _ => none
   layout b i place := match within i fun i => within place fun p => look (.layout i p) b with
     | some [next] => some next
     | _ => none
@@ -287,6 +293,42 @@ theorem typed_some {kind low high place found : Nat} (h : packages.typed b kind 
     cases g : seek (cut b) kind low high (b.size / 4 + 1) place with
     | none => rw [g] at e; cases e
     | some k => rw [g] at e; cases e; exact ⟨rfl, hs⟩
+  next => cases h
+
+theorem font_some {place : Nat} {f : LeanBoot.Hii.Font} (h : packages.font b place = some f) :
+    Spec.Hii.font (cut b) place = some (f.number, f.form, f.end_, f.next) := by
+  unfold packages within at h
+  dsimp only at h
+  by_cases c : place < 2 ^ 64
+  case neg => rw [ite_eq_right c] at h; cases h
+  rw [ite_eq_left c, look_eq] at h
+  unfold Call.question at h
+  dsimp only at h
+  rw [size_eq c] at h
+  split at h
+  next e =>
+    cases h
+    obtain ⟨-, -, e⟩ := ask_answer e
+    unfold answer at e
+    dsimp only at e
+    cases g : Spec.Hii.font (cut b) place with
+    | none => rw [g] at e; cases e
+    | some k => obtain ⟨k1, k2, k3, k4⟩ := k; rw [g] at e; cases e; rfl
+  next => cases h
+
+theorem face_some {end_ : Nat} (h : packages.face b = some end_) : Spec.Hii.face (cut b) = some end_ := by
+  unfold packages at h
+  dsimp only at h
+  rw [look_eq] at h
+  split at h
+  next e =>
+    cases h
+    obtain ⟨-, -, e⟩ := ask_answer e
+    unfold answer Call.question at e
+    dsimp only at e
+    cases g : Spec.Hii.face (cut b) with
+    | none => rw [g] at e; cases e
+    | some k => rw [g] at e; cases e; rfl
   next => cases h
 
 /-! ## The promises -/
@@ -561,6 +603,10 @@ theorem packages_kept : LeanBoot.Hii.Promise packages where
     · rw [named_is hs, Option.map_eq_none_iff] at h
       rw [string_is hs, string_succ, h]; rfl
     · exact string_big hs
+  font_right b place f h := by
+    obtain ⟨h1, h2, h3, h4⟩ := font_right (font_some h)
+    exact ⟨h1, h2, cut_ends h3, h4⟩
+  face_right b end_ h := cut_ends (ends_right (.inr rfl) (Nat.le_refl _) (face_some h))
   layout_inside b i place next h := by
     have h := layout_some h
     unfold Spec.Hii.layout at h

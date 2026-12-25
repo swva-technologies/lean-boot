@@ -19,6 +19,7 @@ members = [
     "lean-boot-names",
     "lean-boot-option",
     "lean-boot-order",
+    "lean-boot-packages",
     "lean-boot-partition",
     "lean-boot-queue",
     "lean-boot-runtime",

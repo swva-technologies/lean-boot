@@ -8,8 +8,8 @@
 use core::cell::Cell;
 use core::ops::Range;
 
-use lean_boot::packages::{self, Holds, LANGUAGE, LIST, PACKAGE};
 use lean_boot_memory::Kind as Memory;
+use lean_boot_packages::{self as packages, Holds, LANGUAGES, LIST, PACKAGE};
 use lean_boot_uefi::hii::{self, Strings, kind, news};
 use lean_boot_uefi::{Address, Handle, Status};
 
@@ -116,9 +116,9 @@ impl Font {
             for found in packages::packages(bytes) {
                 let package = bytes.get(found.range).unwrap_or_default();
                 let known = match found.kind {
-                    kind::FONT => packages::font(package).is_some_and(|(form, at)| {
-                        form == font.form && package.get(at) == Some(name)
-                    }),
+                    kind::FONT => {
+                        packages::font(package).is_some_and(|known| font.is(&known, package, name))
+                    }
                     kind::STRINGS => font.number(package, name).is_some(),
                     _ => false,
                 };
@@ -130,11 +130,16 @@ impl Font {
         Err(Status::INVALID_PARAMETER)
     }
 
+    /// Whether it is a font of a package.
+    fn is(&self, known: &packages::Font, package: &[u8], name: &[u8]) -> bool {
+        known.form == self.form && package.get(known.name.clone()) == Some(name)
+    }
+
     /// Its number in a package of strings.
     fn number(&self, package: &[u8], name: &[u8]) -> Option<u8> {
         packages::fonts(package)
-            .find(|(_, form, at)| *form == self.form && package.get(at.clone()) == Some(name))
-            .map(|(number, _, _)| number)
+            .find(|known| self.is(known, package, name))
+            .map(|known| known.number)
     }
 }
 
@@ -187,7 +192,7 @@ impl Numbered {
         if let Some(number) = font.number(package, name) {
             return Ok(Self::Old(number));
         }
-        let free = packages::measure(package).and_then(|all| all.font);
+        let free = packages::strings(package).and_then(|all| all.font.checked_add(1));
         Ok(Self::New(free.ok_or(Status::OUT_OF_RESOURCES)?, font))
     }
 }
@@ -204,7 +209,12 @@ fn all<'s>(
 
 /// Whether a package is for a language.
 fn is_for(package: &[u8], wanted: &Language) -> bool {
-    packages::language(package).is_some_and(|all| packages::is_language(all, wanted.get()))
+    packages::strings(package).is_some_and(|all| all.language.eq_ignore_ascii_case(wanted.get()))
+}
+
+/// The languages of a package.
+fn languages_of(package: &[u8]) -> &[u8] {
+    packages::strings(package).map_or(&[], |all| all.languages)
 }
 
 /// Writes a list again, and changes its packages of strings. `change` writes what comes after
@@ -258,7 +268,7 @@ extern "efiapi" fn new(
         let mut last = 0;
         let mut home = None;
         for (range, package) in all(s, &list)? {
-            let all = packages::measure(package).ok_or(Status::INVALID_PARAMETER)?;
+            let all = packages::strings(package).ok_or(Status::INVALID_PARAMETER)?;
             last = last.max(all.last);
             if home.is_none() && is_for(package, &wanted) {
                 home = Some(range.start);
@@ -276,15 +286,16 @@ extern "efiapi" fn new(
         let block = build(s, list.at, |w| {
             again(w, &list, |w, range, at| {
                 let package = w.reach.bytes(at, wide(range.len()))?;
-                let all = packages::measure(package).ok_or(Status::INVALID_PARAMETER)?;
+                let all = packages::strings(package).ok_or(Status::INVALID_PARAMETER)?;
+                let (own, end) = (all.last, all.end);
                 let is_home = home == Some(range.start);
                 let font = if is_home { font } else { None };
                 let font = Numbered::of(w.reach, package, font)?;
                 w.copy(
                     at.saturating_add(wide(PACKAGE)),
-                    wide(all.end.saturating_sub(PACKAGE)),
+                    wide(end.saturating_sub(PACKAGE)),
                 )?;
-                let missing = last.saturating_sub(all.last).into();
+                let missing = last.saturating_sub(own).into();
                 if is_home {
                     blanks(w, missing)?;
                     add(w, text, font)?;
@@ -298,7 +309,7 @@ extern "efiapi" fn new(
             };
             fresh.set(Some(w.length));
             w.package(kind::STRINGS, |w| {
-                let size = LANGUAGE.saturating_add(wanted.length).saturating_add(1);
+                let size = LANGUAGES.saturating_add(wanted.length).saturating_add(1);
                 let size = u32::try_from(size).unwrap_or(0).to_le_bytes();
                 w.put(&size)?;
                 w.put(&size)?;
@@ -332,8 +343,8 @@ extern "efiapi" fn new(
 /// Gives a program the font of a string, in pool memory that the program frees.
 fn give_font(s: &mut State, package: Address, size: u64, number: u8) -> Result<Address, Status> {
     let bytes = s.reach.bytes(package, size)?;
-    let font = packages::fonts(bytes).find(|(known, _, _)| *known == number);
-    let Some((_, form, name)) = font else {
+    let font = packages::fonts(bytes).find(|known| known.number == number);
+    let Some(packages::Font { form, name, .. }) = font else {
         return Ok(0);
     };
     let [a, b, c, d, e, f] = form;
@@ -370,7 +381,7 @@ extern "efiapi" fn get(
         let mut elsewhere = false;
         let mut found = None;
         for (range, package) in all(s, &list)? {
-            if let Some(text) = packages::find(package, number) {
+            if let Some(text) = packages::string(package, number) {
                 if is_for(package, &wanted) {
                     found = Some((range, text));
                     break;
@@ -384,8 +395,9 @@ extern "efiapi" fn get(
             Status::NOT_FOUND
         })?;
         let package = list.at.saturating_add(wide(range.start));
-        let units = text.range.len() >> usize::from(text.wide);
-        let needed = wide(units).saturating_add(1).saturating_mul(2);
+        // With its 0.
+        let units = wide(text.range.len() >> usize::from(text.wide));
+        let needed = units.saturating_mul(2);
         fits(s, size, needed, buffer)?;
         if font_place != 0 {
             let font = give_font(s, package, wide(range.len()), text.font)?;
@@ -396,7 +408,7 @@ extern "efiapi" fn get(
             return s.reach.copy(from, buffer, needed);
         }
         // A character of one byte. What SCSU could say besides is not looked at, as in EDK II.
-        for i in 0..=wide(units) {
+        for i in 0..units {
             let unit: u8 = s.reach.load(from.saturating_add(i))?;
             s.reach
                 .store(buffer.saturating_add(i << 1), u16::from(unit))?;
@@ -417,21 +429,21 @@ fn exchange(
 ) -> Result<bool, Status> {
     let package = w.reach.bytes(at, size)?;
     let wrong = Status::INVALID_PARAMETER;
-    let end = packages::measure(package).ok_or(wrong)?.end;
-    let block = packages::covering(package, number).ok_or(Status::NOT_FOUND)?;
-    let before = u32::from(number).saturating_sub(block.first);
-    let after = block.count.saturating_sub(before).saturating_sub(1);
+    let end = packages::strings(package).ok_or(wrong)?.end;
+    let found = packages::named(package, number).ok_or(Status::NOT_FOUND)?;
+    let block = found.block;
     // Without another font the string keeps the one it has.
-    let new = match (font, packages::find(package, number)) {
+    let new = match (font, packages::string(package, number)) {
         (None, Some(old)) if old.font != 0 => Numbered::Old(old.font),
         _ => Numbered::of(w.reach, package, font)?,
     };
-    let texts = match block.holds {
-        Holds::Texts { wide, font, start } => {
-            let old = packages::text_start(package, start, wide, before).ok_or(wrong)?;
-            let next = packages::text_end(package, old, wide).ok_or(wrong)?;
-            Some((wide, font, start..old, next..block.range.end))
-        }
+    let texts = match found.holds {
+        Holds::Text {
+            wide,
+            font,
+            start,
+            text: old,
+        } => Some((wide, font, start..old.start, old.end..block.end)),
         _ => None,
     };
     let part = |w: &mut Writer<'_>, count: u32, is_first: bool| {
@@ -444,9 +456,9 @@ fn exchange(
             return w.put(&count);
         };
         let bytes = if is_first { first } else { rest };
-        let sort = 0x12 | u8::from(*wide_text) << 2 | u8::from(font.is_some());
+        let sort = 0x12 | u8::from(*wide_text) << 2 | u8::from(*font != 0);
         w.put(&[sort])?;
-        if let Some(font) = font {
+        if *font != 0 {
             w.put(&[*font])?;
         }
         w.put(&count)?;
@@ -455,11 +467,11 @@ fn exchange(
     let copy = |w: &mut Writer<'_>, bytes: Range<usize>| {
         w.copy(at.saturating_add(wide(bytes.start)), wide(bytes.len()))
     };
-    copy(w, PACKAGE..block.range.start)?;
-    part(w, before, true)?;
+    copy(w, PACKAGE..block.start)?;
+    part(w, found.before, true)?;
     add(w, text, new)?;
-    part(w, after, false)?;
-    copy(w, block.range.end..end)?;
+    part(w, found.after, false)?;
+    copy(w, block.end..end)?;
     w.put(&[0]).map(|()| true)
 }
 
@@ -479,7 +491,7 @@ extern "efiapi" fn set(
             return Err(Status::INVALID_PARAMETER);
         }
         let list = s.packages.list(handle)?;
-        let has = |package: &[u8]| packages::covering(package, number).is_some();
+        let has = |package: &[u8]| packages::named(package, number).is_some();
         let found = all(s, &list)?.find(|(_, p)| is_for(p, &wanted) && has(p));
         let home = found.ok_or(Status::NOT_FOUND)?.0.start;
         let font = Font::read(s, font)?;
@@ -511,7 +523,7 @@ extern "efiapi" fn languages(
         let list = s.packages.list(handle)?;
         let mut needed: u64 = 0;
         for (_, package) in all(s, &list)? {
-            let language = packages::language(package).unwrap_or_default();
+            let language = languages_of(package);
             needed = needed
                 .saturating_add(wide(language.len()))
                 .saturating_add(1);
@@ -529,12 +541,12 @@ extern "efiapi" fn languages(
             }
             let at = list.at.saturating_add(wide(found.range.start));
             let package = s.reach.bytes(at, wide(found.range.len()))?;
-            let length = wide(packages::language(package).unwrap_or_default().len());
+            let length = wide(languages_of(package).len());
             if to != buffer {
                 s.reach.store(to.saturating_sub(1), b';')?;
             }
             s.reach
-                .copy(at.saturating_add(wide(LANGUAGE)), to, length)?;
+                .copy(at.saturating_add(wide(LANGUAGES)), to, length)?;
             to = to.saturating_add(length);
             s.reach.store(to, 0_u8)?;
             to = to.saturating_add(1);
@@ -561,12 +573,12 @@ extern "efiapi" fn secondary(
         let list = s.packages.list(handle)?;
         let found = all(s, &list)?.find(|(_, package)| is_for(package, &wanted));
         let (range, package) = found.ok_or(Status::INVALID_LANGUAGE)?;
-        let all = packages::language(package).unwrap_or_default();
-        let first = all.iter().position(|byte| *byte == b';');
-        let first = first.ok_or(Status::INVALID_LANGUAGE)?.saturating_add(1);
+        let all = packages::strings(package).ok_or(Status::INVALID_LANGUAGE)?;
+        let first = all.language.len().saturating_add(1);
+        let rest = all.languages.get(first..).ok_or(Status::INVALID_LANGUAGE)?;
         // The 0 at the end goes with them.
-        let needed = wide(all.len().saturating_sub(first)).saturating_add(1);
-        let from = LANGUAGE.saturating_add(first).saturating_add(range.start);
+        let needed = wide(rest.len()).saturating_add(1);
+        let from = LANGUAGES.saturating_add(first).saturating_add(range.start);
         fits(s, size, needed, buffer)?;
         let from = list.at.saturating_add(wide(from));
         s.reach.copy(from, buffer, needed)

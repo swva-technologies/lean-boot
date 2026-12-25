@@ -262,4 +262,77 @@ theorem follow_right {b : Bytes} {s : Text} : ∀ {turns number : Nat}, follow b
     next => exact ih h
     next => cases h
 
+/-! ## Fonts -/
+
+/-- A walk goes on, and never back. -/
+theorem walk_on {b : Bytes} {stop number fonts : Nat} : ∀ {turns place first top : Nat},
+    (walk b stop number fonts turns place first top).kind = 2 →
+      place ≤ (walk b stop number fonts turns place first top).place ∧
+        2 ≤ (walk b stop number fonts turns place first top).found.kind := by
+  intro turns
+  induction turns with
+  | zero => intro place first top h; cases h
+  | succ turns ih =>
+    intro place first top h
+    rw [walk_succ] at h ⊢
+    split at h
+    next => cases h
+    next c0 =>
+    rw [ite_eq_right c0]
+    split at h
+    next => cases h
+    next c1 =>
+    rw [ite_eq_right c1]
+    split at h
+    next => cases h
+    next c2 =>
+    rw [ite_eq_right c2]
+    split at h
+    next c3 => rw [ite_eq_left c3]; exact ⟨Nat.le_refl _, by dsimp only; omega⟩
+    next c3 =>
+      rw [ite_eq_right c3]
+      have := (block_right (b := b) (stop := stop) (place := place) (by omega)).1.next.1
+      obtain ⟨h1, h2⟩ := ih h
+      exact ⟨by omega, h2⟩
+
+theorem font_right {b : Bytes} {place number form end_ next : Nat}
+    (h : Spec.Hii.font b place = some (number, form, end_, next)) :
+    number < 256 ∧ 0 < form ∧ Ends b 2 (form + 6) end_ ∧ end_ ≤ next ∧ place < next ∧ next ≤ b.size := by
+  unfold Spec.Hii.font at h
+  dsimp only at h
+  have low : place ≤ if place = 0 then Spec.Hii.blocks b 0 else place := by split <;> omega
+  generalize (if place = 0 then Spec.Hii.blocks b 0 else place) = from_ at h low
+  split at h
+  case isFalse => cases h
+  rename_i k
+  have f : let a := Spec.Hii.go b b.size 0 1 from_
+      1 ≤ a.first ∧ a.found = Spec.Hii.block b b.size a.place ∧ (1 = 1 ∧ a.found.kind = 5 ∨
+        a.first ≤ 0 ∧ 0 < a.first + a.found.count) := walk_found k
+  have o : let a := Spec.Hii.go b b.size 0 1 from_
+      from_ ≤ a.place ∧ 2 ≤ a.found.kind := walk_on k
+  dsimp only at f o
+  generalize Spec.Hii.go b b.size 0 1 from_ = w at h f o
+  obtain ⟨f1, f2, f3⟩ := f
+  have f3 : w.found.kind = 5 := by omega
+  have so := (block_right (b := b) (stop := b.size) (place := w.place) (by rw [← f2]; omega)).1
+  rw [← f2] at so
+  split at h
+  next => cases h
+  next e he =>
+    cases h
+    obtain ⟨g, sa, eq, nx⟩ := so.head
+    have five : g.kind = 5 := by rw [eq] at f3; exact f3
+    have fo := sa.form five
+    have wi := sa.within
+    have st := sa.starts
+    have nx := nx (by omega)
+    have fl : w.found.start = w.found.from_ + 6 ∧ w.found.limit = w.found.next ∧ w.found.font < 256 := by
+      rw [eq]
+      exact ⟨fo.1, by dsimp only; omega, sa.font⟩
+    have fr : 0 < w.found.from_ := by rw [eq]; dsimp only; omega
+    rw [fl.1, fl.2.1] at he
+    have := (texts_some he).2.2 (by decide)
+    have sn := so.next
+    exact ⟨fl.2.2, fr, ends_right (.inr rfl) sn.2 he, this.2, by omega, sn.2⟩
+
 end LeanBoot.Core.Hii

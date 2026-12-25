@@ -134,7 +134,7 @@ example : ¬ LoadOption.Promise fun _ => some (⟨0, 0⟩, ⟨0, 0⟩) := fun h 
 /-- A reader of packages that takes any list, and finds no package in it. -/
 example : ¬ Hii.Promise
     ⟨fun _ => true, fun _ _ => none, fun _ _ _ _ _ => none, fun _ => none, fun _ _ => none,
-      fun _ _ => none, fun _ _ _ => none⟩ := fun h =>
+      fun _ _ => none, fun _ _ => none, fun _ => none, fun _ _ _ => none⟩ := fun h =>
   absurd (h.good_right (bytesOf [1]) rfl).1 (by decide)
 
 end LeanBootAudit

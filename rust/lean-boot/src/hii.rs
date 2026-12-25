@@ -5,8 +5,8 @@
 //! change makes a new block and puts it in the place of the old one, so one that fails changes
 //! nothing. Programs can write to the blocks, so a block is read with care each time.
 
-use lean_boot::packages::{self, LIST, PACKAGE, Package};
 use lean_boot_memory::Kind as Memory;
+use lean_boot_packages::{self as packages, LIST, PACKAGE, Package};
 use lean_boot_uefi::hii::{self, Database, kind, news};
 use lean_boot_uefi::{Address, Guid, Handle, Status, groups, protocols};
 
@@ -272,7 +272,7 @@ fn next_call(
             if let Some(listener) = listener
                 && wanted(&s.reach, &found)
                 && listener.news == what
-                && (listener.kind, listener.guid) == (found.kind, found.guid)
+                && (listener.kind, listener.guid) == (found.kind, found.guid.map(Guid))
                 && s.reach.is_code(listener.function)
             {
                 let at = list.at.saturating_add(wide(found.range.start));
@@ -315,7 +315,7 @@ fn given(reach: &Reach, at: Address) -> Result<u64, Status> {
 fn has_type(reach: &Reach, (at, size): (Address, u64), from: u64, of: &Package) -> bool {
     let from = usize::try_from(from).unwrap_or(usize::MAX);
     let list = reach.bytes(at, size).unwrap_or_default();
-    packages::has_type(list, from, of)
+    packages::has_type(list, from, of.kind, of.guid)
 }
 
 /// `NewPackageList`. If the program's handle has a device path, the list gets it as a package.
@@ -470,8 +470,8 @@ extern "efiapi" fn lists(
         let mut count: usize = 0;
         for list in s.packages.all() {
             let bytes = s.reach.bytes(list.at, list.size)?;
-            let is = |p: Package| p.kind == kind && p.guid == guid;
-            if (kind == kind::ALL || packages::packages(bytes).any(is))
+            let has = || packages::has_type(bytes, LIST, kind, guid.map(|guid| guid.0));
+            if (kind == kind::ALL || has())
                 && let Some(slot) = found.get_mut(count)
             {
                 *slot = list.handle;
@@ -590,9 +590,9 @@ fn find_layout<T>(
         for found in packages::packages(bytes).filter(|p| p.kind == kind::KEYBOARD) {
             let at = list.at.saturating_add(wide(found.range.start));
             let package = bytes.get(found.range).unwrap_or_default();
-            for (range, guid) in packages::layouts(package).into_iter().flatten() {
+            for (range, guid) in packages::layouts(package) {
                 let size = u16::try_from(range.len()).unwrap_or(0);
-                let answer = look(guid, at.saturating_add(wide(range.start)), size);
+                let answer = look(Guid(guid), at.saturating_add(wide(range.start)), size);
                 if answer.is_some() {
                     return Ok(answer);
                 }
