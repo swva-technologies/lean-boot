@@ -9,16 +9,20 @@
 
 #[cfg(target_os = "none")]
 mod bare_metal;
+mod devices;
 mod handles;
 mod mapping;
 mod memory;
 mod programs;
+mod queue;
 mod replay;
 mod written;
+mod written_devices;
 mod written_handles;
 mod written_mapping;
 mod written_memory;
 mod written_programs;
+mod written_queue;
 
 use lean_boot_tree::{Finding, Refusal};
 
@@ -75,6 +79,21 @@ const MAPPERS: [(&str, Map); 2] = [
     ),
 ];
 
+/// Queues to replay.
+type Serve = fn() -> Result<usize, replay::Failure>;
+
+/// The virtio queues: the linked one and the one written in Rust.
+const QUEUES: [(&str, Serve); 2] = [
+    ("compiled from Lean", queue::replay::<queue::Linked>),
+    ("written in Rust", queue::replay::<written_queue::Written>),
+];
+
+/// The decisions on what devices say: the linked ones and those written in Rust.
+const DEVICES: [(&str, devices::Answer); 2] = [
+    ("compiled from Lean", devices::linked),
+    ("written in Rust", written_devices::written),
+];
+
 /// A program loader to replay.
 type Open = fn() -> Result<usize, replay::Failure>;
 
@@ -111,6 +130,14 @@ fn main() -> Result<(), String> {
     for (name, open) in LOADERS {
         let calls = open().map_err(|e| format!("programs, {name}: {e}"))?;
         println!("programs, {name}: {calls} answers agree with the specification");
+    }
+    for (name, serve) in QUEUES {
+        let calls = serve().map_err(|e| format!("virtio queue, {name}: {e}"))?;
+        println!("virtio queue, {name}: {calls} answers agree with the specification");
+    }
+    for (name, answer) in DEVICES {
+        let calls = devices::replay(answer).map_err(|e| format!("devices, {name}: {e}"))?;
+        println!("devices, {name}: {calls} answers agree with the specification");
     }
     Ok(())
 }

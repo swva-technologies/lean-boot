@@ -1318,4 +1318,83 @@ structure Promise (m : Machine) : Prop where
 
 end Mapping
 
+/-! ## 11. What devices say of themselves -/
+
+namespace Devices
+
+/-- The small decisions on numbers that a device, or the device tree, has put there. Each
+answers with one word. -/
+structure Rules where
+  /-- The features to take of a device of this kind that offers these, or 0 to leave it alone. -/
+  features : (kind offered : UInt64) → UInt64
+  /-- The size of a disk's blocks, by the features taken and the size it states, or 0. -/
+  blockSize : (features stated : UInt64) → UInt64
+  /-- How many blocks of this size a disk of so many 512-byte sectors has. -/
+  blocks : (size sectors : UInt64) → UInt64
+  /-- The most bytes for one request: there is room for `room`, and the disk states a `most`. 0
+  if no block fits. -/
+  largest : (size features room most : UInt64) → UInt64
+  /-- Whether `length` bytes from block `first` on can be read or written: 0 if they can. -/
+  refusal : (blocks size first length : UInt64) → UInt64
+  /-- The 512-byte sector where a transfer goes on after `done` bytes. -/
+  sector : (size first done : UInt64) → UInt64
+  /-- The bytes of the next request, when so many are left. -/
+  piece : (largest left : UInt64) → UInt64
+  /-- Whether a completed request did all it was asked for: 1 if so. -/
+  whole : (writable length status : UInt64) → UInt64
+  /-- Whether `size` bytes at `at_` are inside a range: 1 if so. -/
+  inside : (at_ size start length : UInt64) → UInt64
+  /-- Where to look on, if `size` bytes at `at_` may not touch a range: at `at_` itself if they
+  do not. -/
+  beside : (at_ size start length : UInt64) → UInt64
+
+/-- `VIRTIO_F_VERSION_1`: the device follows Virtio 1. -/
+def version1 : Nat := 32
+
+/-- Features that would change what the queue core relies on: `INDIRECT_DESC`, `EVENT_IDX`,
+`RING_PACKED` and `NOTIFICATION_DATA`. -/
+def unwanted : List Nat := [28, 29, 34, 38]
+
+/-- What these decisions promise, whatever the numbers are. -/
+structure Promise (r : Rules) : Prop where
+  /-- The firmware takes only features that are offered, always version 1, and never one that
+  changes how a queue works. -/
+  features_right : ∀ kind offered, r.features kind offered ≠ 0 →
+    (∀ b, (r.features kind offered).toNat.testBit b = true → offered.toNat.testBit b = true) ∧
+      (r.features kind offered).toNat.testBit version1 = true ∧
+      ∀ b ∈ unwanted, (r.features kind offered).toNat.testBit b = false
+  /-- A disk that is used has blocks of 512 or 4,096 bytes, and all of them are on the disk. -/
+  blocks_right : ∀ features stated sectors, r.blockSize features stated ≠ 0 →
+    ((r.blockSize features stated).toNat = 512 ∨ (r.blockSize features stated).toNat = 4096) ∧
+      (r.blocks (r.blockSize features stated) sectors).toNat *
+        (r.blockSize features stated).toNat ≤ 512 * sectors.toNat
+  /-- A transfer that is not refused is of whole blocks of the disk. -/
+  transfer_on_disk : ∀ blocks size first length, r.refusal blocks size first length = 0 →
+    length.toNat % size.toNat = 0 ∧ first.toNat + length.toNat / size.toNat ≤ blocks.toNat
+  /-- A transfer goes on in whole blocks, each at its place, and comes to an end. No request is
+  larger than there is room for, or than the disk allows if it says so. -/
+  requests_right : ∀ features stated sectors room most first length done,
+    let size := r.blockSize features stated
+    let largest := r.largest size features room most
+    let bytes := r.piece largest (length - done)
+    size ≠ 0 → largest ≠ 0 → r.refusal (r.blocks size sectors) size first length = 0 →
+    done.toNat < length.toNat → done.toNat % size.toNat = 0 →
+      0 < bytes.toNat ∧ bytes.toNat % size.toNat = 0 ∧ bytes ≤ room ∧
+        done.toNat + bytes.toNat ≤ length.toNat ∧
+        (features.toNat.testBit 1 = true → bytes ≤ most) ∧
+        512 * (r.sector size first done).toNat = first.toNat * size.toNat + done.toNat ∧
+        512 * (r.sector size first done).toNat + bytes.toNat ≤ 512 * sectors.toNat
+  /-- What a device has put in a buffer is used only if it says that it wrote all of it and that
+  nothing went wrong. -/
+  whole_right : ∀ writable length status, r.whole writable length status = 1 →
+    length = writable ∧ status = 0
+  /-- Memory for a device lies in its pool. -/
+  inside_right : ∀ at_ size start length, r.inside at_ size start length = 1 →
+    start.toNat ≤ at_.toNat ∧ at_.toNat + size.toNat ≤ start.toNat + length.toNat
+  /-- It is taken only where it touches nothing that it must not. -/
+  beside_right : ∀ at_ size start length, r.beside at_ size start length = at_ → at_ ≠ 0 →
+    Span.Apart ⟨at_.toNat, size.toNat⟩ ⟨start.toNat, length.toNat⟩
+
+end Devices
+
 end LeanBoot

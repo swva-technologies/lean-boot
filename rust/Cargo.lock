@@ -15,6 +15,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "lean-boot-device"
+version = "0.5.0"
+
+[[package]]
 name = "lean-boot-guest"
 version = "0.5.0"
 dependencies = [
@@ -38,13 +42,19 @@ name = "lean-boot-memory"
 version = "0.5.0"
 
 [[package]]
+name = "lean-boot-queue"
+version = "0.5.0"
+
+[[package]]
 name = "lean-boot-test"
 version = "0.5.0"
 dependencies = [
+ "lean-boot-device",
  "lean-boot-handles",
  "lean-boot-loader",
  "lean-boot-mapping",
  "lean-boot-memory",
+ "lean-boot-queue",
  "lean-boot-tree",
 ]
 

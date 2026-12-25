@@ -9,10 +9,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+lean-boot-device = { path = "../lean-boot-device" }
 lean-boot-handles = { path = "../lean-boot-handles" }
 lean-boot-loader = { path = "../lean-boot-loader" }
 lean-boot-mapping = { path = "../lean-boot-mapping" }
 lean-boot-memory = { path = "../lean-boot-memory" }
+lean-boot-queue = { path = "../lean-boot-queue" }
 lean-boot-tree = { path = "../lean-boot-tree" }
 
 [lints]

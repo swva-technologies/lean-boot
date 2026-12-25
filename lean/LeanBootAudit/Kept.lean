@@ -80,4 +80,10 @@ has. -/
 theorem queue_safe : Virtqueue.Promise (Core.Virtqueue.queue Core.Virtqueue.Sizes.firmware) :=
   Core.Virtqueue.queue_kept _
 
+/-- The fourteen linked calls that judge what a device or a terminal says. -/
+theorem devices_core : Core.Devices.caller.Promise := Core.Devices.caller_kept
+
+/-- What the firmware believes of a device, as the linked calls decide it. -/
+theorem devices_safe : Devices.Promise Core.Devices.rules := Core.Devices.rules_kept
+
 end LeanBootAudit

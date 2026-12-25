@@ -15,16 +15,18 @@ use lean_boot_handles::{ENTRIES as ROWS, Protocol, words as rows};
 use lean_boot_loader::Next;
 use lean_boot_mapping::{Firmware, Need, PAGE, Use};
 use lean_boot_memory::{ENTRIES, Kind, Place, words};
+use lean_boot_queue::{Buffer, REQUESTS, Received, words as queue_words};
 
 use crate::handles::{self, Calls as _, Handles};
 use crate::mapping::{self, Calls as _};
 use crate::memory::{Calls, Linked, Maps, Prepare, Space};
 use crate::programs::{self, Opens, Reads as _};
+use crate::queue::{self, Calls as _, Queues};
 use crate::replay::{self, BLANK, Failure};
 use crate::written_memory::Written;
 use crate::{
-    LOADERS, MAPPERS, MAPS, READERS, ROOM, TABLES, written, written_handles, written_mapping,
-    written_programs,
+    DEVICES, LOADERS, MAPPERS, MAPS, QUEUES, READERS, ROOM, TABLES, devices, written,
+    written_devices, written_handles, written_mapping, written_programs, written_queue,
 };
 
 global_asm!(
@@ -59,7 +61,14 @@ extern "C" fn run() -> ! {
     for (name, open) in LOADERS {
         good &= says("programs", name, open());
     }
+    for (name, serve) in QUEUES {
+        good &= says("virtio queue", name, serve());
+    }
+    for (name, answer) in DEVICES {
+        good &= says("devices", name, devices::replay(answer));
+    }
     good &= measure_handles(&mut space).is_some() && measure_loader().is_some();
+    good &= measure_queue().is_some() && measure_devices().is_some();
     stop(u64::from(!good))
 }
 
@@ -233,6 +242,79 @@ fn program_calls<O: Opens>(file: &[u8]) -> Option<(u64, [u64; 2])> {
         }
     });
     (last == Next::Finished).then_some((found, counts))
+}
+
+/// Counts the instructions of calls on a queue.
+fn measure_queue() -> Option<()> {
+    let linked = queue_calls::<queue::Linked>()?;
+    let direct = queue_calls::<written_queue::Written>()?;
+    writeln!(Console, "virtio queue of 64 descriptors, instructions:").ok()?;
+    let names = [
+        "to start it",
+        "to make the first request, of three buffers",
+        "to make the last, with 20 pending",
+        "to see that nothing is new",
+        "to take a completion",
+        "to refuse a false one",
+    ];
+    compare(&names, &linked, &direct)
+}
+
+/// The instructions of one call of each sort.
+fn queue_calls<Q: Queues>() -> Option<[u64; 6]> {
+    let memory = black_box(Buffer {
+        start: 1 << 30,
+        length: 1 << 20,
+    });
+    let part = |at: u64, length| Buffer {
+        start: at + (1 << 30),
+        length,
+    };
+    let buffers = black_box([part(0, 16), part(4096, 1 << 16), part(16, 1)]);
+    let mut counts = [0; 6];
+    let [start, first, last, nothing, done, refused] = &mut counts;
+    let mut queue = count(start, || {
+        <Q::Queue<{ queue_words(REQUESTS) }, REQUESTS> as queue::Calls>::new(64, memory)
+    })?;
+    count(first, || queue.submit(&buffers, 65_537)).ok()?;
+    for _ in 0..19 {
+        queue.submit(&buffers, 65_537).ok()?;
+    }
+    count(last, || queue.submit(&buffers, 65_537)).ok()?;
+    let none = count(nothing, || queue.receive(black_box(0), 0, 0));
+    let one = count(done, || queue.receive(black_box(1), 60, 65_537));
+    let wrong = count(refused, || queue.receive(black_box(2), 60, 1));
+    let good = matches!(one, Received::Done { ticket: 21, .. });
+    (none == Received::Nothing && good && wrong == Received::Broken).then_some(counts)
+}
+
+/// Counts the instructions of some decisions on what a disk and a terminal say.
+fn measure_devices() -> Option<()> {
+    let linked = device_calls(devices::linked)?;
+    let direct = device_calls(written_devices::written)?;
+    writeln!(Console, "what devices say, instructions:").ok()?;
+    let names = [
+        "to check a transfer",
+        "to find its sector",
+        "to judge a completion",
+        "to read a key of 6 bytes",
+    ];
+    compare(&names, &linked, &direct)
+}
+
+/// The instructions of each. Those to pick the call by its number are among them.
+fn device_calls(answer: devices::Answer) -> Option<[u64; 4]> {
+    let mut counts = [0; 4];
+    let [check, sector, whole, key] = &mut counts;
+    let checked = count(check, || answer(6, black_box([1 << 20, 512, 7, 1 << 16])));
+    count(sector, || answer(7, black_box([512, 7, 1 << 16, 0])));
+    count(whole, || answer(9, black_box([513, 513, 0, 0])));
+    let read = count(key, || {
+        black_box(b"\x1b[1;5C").iter().try_fold(0, |word, &byte| {
+            answer(13, [word & 0xffff, byte.into(), 0, 0])
+        })
+    });
+    (checked == Some(0) && read == Some(3 << 32)).then_some(counts)
 }
 
 /// Counts the instructions of calls on a small map and on one that is nearly full.
