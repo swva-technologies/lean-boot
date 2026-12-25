@@ -106,4 +106,21 @@ does not matter, by `Core.Partition.reading_same`. -/
 theorem partitions_safe : Partition.Promise (Core.Partition.reading Core.Partition.Room.firmware) :=
   Core.Partition.reading_kept _
 
+/-- The linked call that reads the first sector of a FAT volume. -/
+theorem fat_open_core : Core.Fat.opener.Promise := Core.Fat.opener_kept
+
+/-- The linked calls that say what to read of a file or a directory, one after the other. -/
+theorem fat_follow_core : Core.Fat.follower.Promise := Core.Fat.follower_kept
+
+/-- Reading a part of a file, whatever the volume holds. `Core.Fat.reading_kept` says it whatever
+the words held and whichever files were read before, and `Core.Fat.resuming_did` of a read that
+goes on from a place that an earlier one reached. -/
+theorem files_safe : Fat.FilePromise (Core.Fat.reading Core.Fat.Room.firmware) :=
+  Core.Fat.reading_kept _
+
+/-- Reading a directory in the same way. -/
+theorem directories_safe : Fat.DirectoryPromise (Core.Fat.directory Core.Fat.Room.firmware)
+    (Core.Fat.root Core.Fat.Room.firmware) :=
+  Core.Fat.directory_kept _
+
 end LeanBootAudit

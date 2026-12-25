@@ -29,3 +29,6 @@ import LeanBoot.Refinement.Crc32
 import LeanBoot.Spec.Partition
 import LeanBoot.Core.Partition
 import LeanBoot.Refinement.Partition
+import LeanBoot.Spec.Fat
+import LeanBoot.Core.Fat
+import LeanBoot.Refinement.Fat

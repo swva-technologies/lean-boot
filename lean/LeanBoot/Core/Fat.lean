@@ -114,18 +114,19 @@ def run (m : Mem w) (to : UInt64) : Mem w :=
 def ask (m : Mem w) (number : UInt64) : Mem w :=
   let one := 8192 / word m 2
   let left := word m 5 - number * one
-  put (put (put (put m 0 1) 18 number) 19 (word m 4 + number * one))
+  let first := word m 4 + number * one
+  put (put (put (put m 0 1) 18 number) 19 first)
     20 (if one ≤ left then one else left)
 
 /-- Goes to the next cluster, which the entry `next` names. -/
-def link (m : Mem w) (cluster index stop next : UInt64) : Round w :=
+@[inline] def link (m : Mem w) (cluster index stop next : UInt64) : Round w :=
   if word m 11 = 1 ∧ mark (word m 1) ≤ next then .stop (move (run m stop) cluster index cluster stop 1)
   else if stop ≤ word m 15 then .again 0 (move m next (index + 1) next (word m 15) 0)
   else if next = cluster + 1 then .again 0 (move m next (index + 1) (word m 14) (word m 15) 0)
   else .stop (move (run m stop) next (index + 1) next stop 0)
 
 /-- Looks at one cluster. The status is 3 before it. -/
-def look (t : @& Input n) (number : UInt64) (m : Mem w) : Round w :=
+@[inline] def look (t : @& Input n) (number : UInt64) (m : Mem w) : Round w :=
   let cluster := word m 12
   let index := word m 13
   let stop := (index + 1) * (word m 3 * word m 2)
