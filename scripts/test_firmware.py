@@ -129,6 +129,34 @@ def bootable(file):
     return [(disk_images.gpt([fat12, pattern(1024).tobytes()]), 512), (disk_images.mbr([fat16]), 512)]
 
 
+def tiny(code, pages):
+    """A UEFI program of these instructions, which has so many pages when it is loaded."""
+    text = struct.pack(f"<{len(code)}I", *code)
+    head = b"MZ".ljust(60, b"\0") + struct.pack("<I", 64)
+    # One section, 240 bytes of optional header, and no relocations.
+    head += b"PE\0\0" + struct.pack("<HHIIIHH", 0xAA64, 1, 0, 0, 0, 240, 0x22)
+    head += struct.pack("<HBBIIIII", 0x20B, 0, 0, 512, 0, 0, 4096, 4096)
+    head += struct.pack("<QIIHHHHHHIIIIHHQQQQII", 0, 4096, 512, 0, 0, 0, 0, 0, 0, 0, 4096 * pages, 512, 0,
+                        10, 0, 0, 0, 0, 0, 0, 16) + bytes(128)
+    head += struct.pack("<8sIIIIIIHHI", b".text", 4096 * (pages - 1), 4096, 512, 512, 0, 0, 0, 0, 0x6000_0020)
+    return head.ljust(512, b"\0") + text.ljust(512, b"\0")
+
+
+# Takes page after page of memory until none is left, and comes back. Its own are free then.
+GREEDY = [
+    0xA9BE7BFD, 0xF9000BF3,  # stp x29, x30, [sp, #-32]!; str x19, [sp, #16]
+    0xF9403033,              # ldr x19, [x1, #96], the boot services
+    0x52800000, 0x52800041,  # mov w0, #0; mov w1, #2, which is loader data on any page
+    0xD2800022, 0x910063E3,  # mov x2, #1; add x3, sp, #24
+    0xF9401668, 0xD63F0100,  # ldr x8, [x19, #40]; blr x8, which is AllocatePages
+    0xB4FFFF40,              # cbz x0, back to the first mov
+    0xD2800000, 0xF9400BF3,  # mov x0, #0; ldr x19, [sp, #16]
+    0xA8C27BFD, 0xD65F03C0,  # ldp x29, x30, [sp], #32; ret
+]
+# Comes back at once.
+SMALL = [0xD2800000, 0xD65F03C0]
+
+
 # The first read after a write fails, and later the first one of block 0x4e71, where the fourth
 # partition of the disk with an MBR begins.
 FAILS_ONCE = """[set-state]
@@ -440,6 +468,18 @@ def programs(planted, file):
     yield "load options", tried, ["right order"]
     yield ("a started option that does not end", start(27, disks=bootable(file), more=["-icount", "shift=9"]),
            ["200 seconds", "the watchdog timer has run out"])
+
+    def full():
+        # The 7 pages that the first one leaves are enough to load the second, and not for its bytes too.
+        files = {"greedy.efi": tiny(GREEDY, 7), "small.efi": tiny(SMALL, 2)}
+        disk = disk_images.gpt([disk_images.volume(12, 3000, files, 512, 2)])
+        said = start(40, disks=[(disk, 512)])().replace("\r", "")
+        return re.sub(r"\n[^\n]* at 0x[^\n]*|VenHw\(\S+?\)/HD\(\S+?\)/", "", said)
+
+    yield "a machine without memory for load options", full, [
+        "boot option 0001\n\\greedy.efi starts\nit came back with 0x0\n"
+        "boot option 0002\n\\small.efi cannot have its load options: 0x8000000000000009\n"
+        "boot option 0003\n\\small.efi starts\nit came back with 0x0\n"]
     yield "runtime services at new addresses", start(29), ["\nnew addresses: ", " checks, 0 failed"]
 
     def system():

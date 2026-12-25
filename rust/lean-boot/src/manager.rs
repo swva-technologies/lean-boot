@@ -237,7 +237,8 @@ struct What {
     data: Block,
 }
 
-/// Loads the program that a path names, and starts it.
+/// Loads the program that a path names, and starts it. One that cannot have the option's bytes is
+/// not started, since it would do something else than the option says.
 fn start(path: &Copied, what: &What) {
     let Some(at) = with(|s| path.publish(s)) else {
         return;
@@ -256,13 +257,19 @@ fn start(path: &Copied, what: &What) {
         };
         return;
     }
+    let given = with(|s| give(s, handle, what.data));
+    let Ok(data) = given.inspect_err(|Status(number)| {
+        let _ = writeln!(Console, " cannot have its load options: {number:#x}");
+    }) else {
+        let _ = images::unload_image(handle);
+        return;
+    };
     let _ = writeln!(Console, " starts");
-    let data = with(|s| {
+    with(|s| {
         let current = what.current.map(u16::to_le_bytes);
         let current = current.as_ref().map_or(&[][..], |bytes| bytes);
         let _ = runtime::write(s.own, variables::BOOT_CURRENT, current);
         time::set_watchdog(s, PATIENCE);
-        give(s, handle, what.data).unwrap_or((0, 0))
     });
     let Status(number) = images::start_image(handle, 0, 0);
     let _ = writeln!(Console, "it came back with {number:#x}");
@@ -285,14 +292,17 @@ fn give(s: &mut State, handle: Handle, data: Block) -> Result<Block, Status> {
     let found = s.handles.find(handle, protocol(LOADED_IMAGE));
     let own = found.map_err(|_| Status::NOT_FOUND)?;
     let options_size = u32::try_from(data.1).map_err(|_| Status::OUT_OF_RESOURCES)?;
-    let options = s.memory.allocate_pool(Kind::LOADER_DATA, data.1)?;
-    s.reach.copy(data.0, options, data.1)?;
     let image: LoadedImage = s.reach.load(own)?;
+    let options = s.memory.allocate_pool(Kind::LOADER_DATA, data.1)?;
     let image = LoadedImage {
         options_size,
         options,
         ..image
     };
-    s.reach.store(own, image)?;
-    Ok((options, data.1))
+    let copied = s.reach.copy(data.0, options, data.1);
+    let done = copied.and_then(|()| s.reach.store(own, image));
+    if done.is_err() {
+        let _ = s.memory.free_pool(options);
+    }
+    done.map(|()| (options, data.1))
 }

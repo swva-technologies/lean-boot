@@ -207,6 +207,7 @@ extern "efiapi" fn efi_main(handle: Handle, table: Address) -> Status {
         27 => boot_options::prepare_long(&options),
         28 => boot_options::prepare_linux(),
         29 => moved::test(),
+        40 => boot_options::prepare_greedy(),
         part @ 10..30 => faults::cause(part),
         part => child::run(part),
     }

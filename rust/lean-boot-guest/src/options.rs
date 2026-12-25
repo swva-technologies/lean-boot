@@ -198,6 +198,22 @@ pub(crate) fn prepare_long(options: &Options) -> Status {
     ABORTED
 }
 
+/// Makes an option whose program takes all memory, one with more bytes for its program than are
+/// left then, and one without any.
+pub(crate) fn prepare_greedy() -> Status {
+    make(1, 1, &[], |path| {
+        path.file("\\greedy.efi");
+    });
+    make(2, 1, &[7; 9_000], |path| {
+        path.file("\\small.efi");
+    });
+    make(3, 1, &[], |path| {
+        path.file("\\small.efi");
+    });
+    order(&[1, 2, 3]);
+    ABORTED
+}
+
 /// Makes an option that starts Linux.
 pub(crate) fn prepare_linux() -> Status {
     let mut line = Bytes::new();
