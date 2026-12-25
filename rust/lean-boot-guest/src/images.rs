@@ -20,7 +20,7 @@ fn load(file: Address, length: u64) -> (Status, Handle) {
 }
 
 /// The place of an image's `EFI_LOADED_IMAGE_PROTOCOL`.
-fn about(image: Handle) -> Address {
+pub(crate) fn about(image: Handle) -> Address {
     let mut own = 0;
     same!(
         call!(handle_protocol(image, at(&LOADED_IMAGE), at(&raw mut own))),
@@ -30,7 +30,7 @@ fn about(image: Handle) -> Address {
 }
 
 /// Starts an image as a part. Gives its status and what it gave `Exit`.
-fn start(image: Handle, options: &Options) -> (Status, u64, Address) {
+pub(crate) fn start(image: Handle, options: &Options) -> (Status, u64, Address) {
     let own = about(image);
     write(
         own,
@@ -262,7 +262,7 @@ fn files(options: &Options) {
     for (parent, place) in [(0, place), (77, place), (handle(), 0), (handle(), NOWHERE)] {
         same!(call!(load_image(0, parent, 0, file, length, place)), BAD);
     }
-    // No device holds files yet.
+    // A path that names no device.
     let path = [0x7f, 0xff, 4, 0_u8];
     same!(
         call!(load_image(0, handle(), at(&path), 0, 0, place)),
@@ -322,6 +322,6 @@ fn files(options: &Options) {
 }
 
 /// How many pages are free.
-fn free() -> u64 {
+pub(crate) fn free() -> u64 {
     map(|all| all.iter().filter(|d| d[0] == 7).map(|d| d[3]).sum()).0
 }

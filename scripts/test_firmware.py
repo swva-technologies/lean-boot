@@ -15,6 +15,7 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import disk_images
 from rust_tools import build, firmware, program
 
 QEMU = ["qemu-system-aarch64", "-cpu", "cortex-a76", "-nographic", "-nodefaults"]
@@ -101,6 +102,34 @@ def pattern(size):
     return array.array("Q", ((i * 0x9e3779b97f4a7c15 & (1 << 64) - 1) ^ i for i in range(size // 8)))
 
 
+def volumes(file):
+    """Disks with partitions and file systems, as pairs of what they hold and the bytes of a block.
+    Every volume has the same files, and the program among them. The program knows what they hold."""
+    files = {
+        "EFI/BOOT/BOOTAA64.EFI": file,
+        "Fragmented data.bin": bytes((i * 31 ^ i >> 8) & 255 for i in range(200_003)),
+        "\u00dcn\u00efcode \u2713 name.txt": b"hello", "EMPTY.TXT": b"",
+        "A folder/Deeper/still.txt": b"deep",
+        **{f"many/File {i} with a rather long name.txt": b"%d" % i for i in range(150)}}
+    fat12, fat16, fat32, large, last = (disk_images.volume(bits, count, files, *more) for bits, count, *more in [
+        (12, 3000, 512, 2), (16, 5000, 512, 4), (32, 66_000), (16, 4200, 4096), (12, 1000, 4096)])
+    # The space between the partitions keeps what ends one from being the start of the next.
+    return [(disk_images.gpt([fat12, fat16, None, pattern(1024).tobytes(), fat32]), 512),
+            (disk_images.mbr([fat16, None, None, fat12]), 512), (large, 4096),
+            (disk_images.gpt([last], block=4096, damage=["header"]), 4096)]
+
+
+def attach_volumes(here, disks):
+    """Makes disks of these bytes, and gives QEMU's options for them."""
+    more = []
+    # The last device is the first of the tree.
+    for i, (contents, block) in enumerate(disks):
+        (here / f"volume{i}").write_bytes(contents)
+        more += ["-drive", f"if=none,id=v{i},format=raw,file={here}/volume{i}", "-device",
+                 f"virtio-blk-device,drive=v{i},logical_block_size={block},physical_block_size={block}"]
+    return more
+
+
 def attach(here):
     """Makes the disks, and gives QEMU's options for them, a console and entropy."""
     more = ["-chardev", f"file,id=c,path={here / 'console'}"]
@@ -129,10 +158,11 @@ def attached(here):
 
 
 def boot(image, base=None, at=QEMU_TREE, own=None, asked=0, guest=None, devices=False, more=(),
-         meet=None):
+         meet=None, disks=()):
     """Boots an image and returns what it printed. With a base, a stub jumps to it there, with
     the address of the tree in `x0` and what to ask for in `x1`. A guest is the file of a UEFI
     program and the part of it to begin with. With devices, what came out of them is added.
+    The disks are pairs of what they hold and the bytes of a block.
     `meet` talks to the running machine."""
     with tempfile.TemporaryDirectory() as directory:
         here = pathlib.Path(directory)
@@ -155,6 +185,7 @@ def boot(image, base=None, at=QEMU_TREE, own=None, asked=0, guest=None, devices=
             more += ["-device", f"loader,file={here / 'tree'},addr={at:#x},force-raw=on"]
         if devices:
             more += attach(here)
+        more += attach_volumes(here, disks)
         if meet:
             return meet(here, more)
         try:
@@ -309,12 +340,18 @@ def programs(planted, file):
         own = {"at": OWN_TREE,
                "own": tree((HIDDEN, 4096), devices=3, pool=POOL, trigger=trigger)}
         yield (f"a session by {kind}", start(20, meet=session, **own),
-               ["14 of 14 addresses are in the pool", "the session: ", " checks, 0 failed", "is over"])
+               ["17 of 17 addresses are in the pool", "the session: ", " checks, 0 failed", "is over"])
     yield ("a machine without a console", start(22),
            ["text for \u2713 anybody", "\na plain console: 3 checks, 0 failed"])
     slow = ["-blockdev", "null-co,node-name=n,size=1048576,latency-ns=13000000000",
             "-device", "virtio-blk-device,drive=n"]
     yield "a disk that does not answer", start(21, more=slow), ["\na slow disk: 5 checks, 0 failed"]
+    yield ("files on four disks", lambda: start(23, disks=volumes(file))(), [
+        "has a GUID partition table\r\n", "has an MBR\r\n",
+        "has a second GUID partition table, and the first is damaged",
+        "  partition 1 at 0x22 +", "  partition 5 at ", "  FAT12 at 0x22, 3000 clusters",
+        "FAT16 at 0x8, 5000 clusters", "FAT16 at 0x0, 4200 clusters", ", 66000 clusters",
+        "FAT12 at 0x6, 1000 clusters", "\nfiles: 2422 checks, 0 failed"])
     for part, name, said in [
             (10, "a program that writes to its code", "write to memory that is read-only"),
             (11, "a program that writes to its constants", "write to memory that is read-only"),

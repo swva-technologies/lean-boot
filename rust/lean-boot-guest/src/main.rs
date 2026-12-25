@@ -26,6 +26,8 @@ mod events;
 #[cfg(target_os = "uefi")]
 mod faults;
 #[cfg(target_os = "uefi")]
+mod files;
+#[cfg(target_os = "uefi")]
 mod guest;
 #[cfg(target_os = "uefi")]
 mod handles;
