@@ -197,6 +197,6 @@ A program runs on the firmware's stack of 256 KiB. UEFI asks for 128 KiB.
 On QEMU's `virt` board with 1 GiB of RAM and no devices, 6 of the 128 page tables are used at the
 start.
 
-**The test program.** It makes 1,711 checks on QEMU's `virt` board, and more in sessions in which a
+**The test program.** It makes 1,715 checks on QEMU's `virt` board, and more in sessions in which a
 script types. The 1,119 of them that need no device were also made, by hand, on an emulated
 Raspberry Pi 5, whose interrupt controller is a GIC-400. All pass on both.

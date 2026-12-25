@@ -79,8 +79,11 @@ impl Copied {
         self.length = self.length.saturating_sub(END_WHOLE.len());
     }
 
-    /// Puts all of it into a new block.
+    /// Puts all of it into a new block, unless it is longer than a path may be.
     fn publish(&self, s: &mut State) -> Option<Address> {
+        if self.length > LONGEST_PATH {
+            return None;
+        }
         let size = self.length as u64;
         let at = s.memory.allocate_pool(Kind::BOOT_DATA, size).ok()?;
         let place = s.reach.bytes_mut(at, size).ok()?;
@@ -159,15 +162,22 @@ extern "efiapi" fn append_instance(path: Address, instance: Address) -> Address 
     })
 }
 
-/// `GetNextDevicePathInstance`. The place gets the address of what follows, or 0.
+/// `GetNextDevicePathInstance`. The place gets the address of what follows, or 0. The one for the
+/// size may be 0.
 extern "efiapi" fn next_instance(place: Address, size_place: Address) -> Address {
     answer(|s| {
         let path: Address = s.reach.load(place).ok()?;
         s.reach.can_store::<Address>(place).ok()?;
-        s.reach.can_store::<u64>(size_place).ok()?;
+        if size_place != 0 {
+            s.reach.can_store::<u64>(size_place).ok()?;
+        }
+        let tell = |s: &mut State, size: u64| match size_place {
+            0 => Ok(()),
+            _ => s.reach.store(size_place, size),
+        };
         if path == 0 {
             // After the last one.
-            s.reach.store(size_place, 0_u64).ok()?;
+            tell(s, 0).ok()?;
             return None;
         }
         let whole = path_bytes(&s.reach, path).ok()?;
@@ -189,7 +199,7 @@ extern "efiapi" fn next_instance(place: Address, size_place: Address) -> Address
         };
         new.add(&END_WHOLE)?;
         let at = new.publish(s)?;
-        s.reach.store(size_place, new.length as u64).ok()?;
+        tell(s, new.length as u64).ok()?;
         s.reach.store(place, next).ok()?;
         Some(at)
     })

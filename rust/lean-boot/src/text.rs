@@ -34,12 +34,6 @@ impl Line {
     pub fn bytes(&self) -> &[u8] {
         self.bytes.get(..self.length).unwrap_or_default()
     }
-
-    /// Whether there is room for whatever one character can become.
-    #[must_use]
-    pub const fn has_room(&self) -> bool {
-        self.length.saturating_add(8) <= self.bytes.len()
-    }
 }
 
 impl Write for Line {
@@ -103,6 +97,8 @@ impl Screen {
                 if self.column == COLUMNS {
                     self.column = 0;
                     self.row = last.min(self.row.saturating_add(1));
+                    // A terminal goes to the next line only when it gets one more character.
+                    let _ = out.write_str("\r\n");
                 }
             }
         }
@@ -175,6 +171,12 @@ mod tests {
             assert!(!screen.put(unit, &mut out));
         }
         assert_eq!(out.bytes(), b"?????");
+        let (mut full, mut out) = (Screen::default(), Line::default());
+        for unit in [65; 81] {
+            full.put(unit, &mut out);
+        }
+        assert_eq!((full.column, full.row), (1, 1));
+        assert_eq!(out.bytes().get(79..), Some(&b"A\r\nA"[..]));
         for _ in 0..COLUMNS * ROWS {
             screen.put(65, &mut Line::default());
         }

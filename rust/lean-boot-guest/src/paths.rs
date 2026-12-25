@@ -101,6 +101,16 @@ pub(crate) fn test() {
         0
     );
     same!(read::<u64>(at(&raw const length)), 0);
+    // Nobody has to ask for the size.
+    place = two;
+    same!(ask!(tools, next_instance(at(&raw mut place), 0)) != 0, true);
+    same!(read::<u64>(at(&raw const place)) == two + 40, true);
+
+    // Two paths that are too long together.
+    let node = ask!(tools, create_node(4, 4, 3000));
+    let long = ask!(tools, append_node(0, node));
+    same!(ask!(tools, size(long)), 3004);
+    same!(ask!(tools, append_path(long, long)), 0);
 
     let endless = [4_u8, 4, 3, 0, 0, 0, 0, 0];
     for bad in [0, NOWHERE, at(&endless)] {
