@@ -32,7 +32,8 @@ pub(crate) struct Device<D> {
     pub(crate) driver: D,
     /// Its interrupt.
     interrupt: u32,
-    /// The address of its protocol, by which a program names it.
+    /// The address of its protocol, by which a program names it. For the console, whose protocols
+    /// are there without a device too, that of its registers.
     pub(crate) interface: Address,
 }
 
@@ -222,12 +223,16 @@ fn begin(
         *place = (shared.base(), size.into());
         areas.count = areas.count.saturating_add(1);
     }
+    // The interrupt is on before the device can use it. One that comes while the controller still
+    // takes it for another kind is lost, and the line stays as it is, so none comes after it.
     let interrupt = u32::try_from(found.interrupt).unwrap_or(0);
+    if !s.clock.interrupts().enable(interrupt, found.flag) {
+        return Err(Refused::Machine("its interrupt does not work"));
+    }
     let at = found.start;
     match kind {
         Kind::Disk => {
-            let mut driver = disk::Disk::start(shared)?;
-            listen(s, found, || driver.stop())?;
+            let driver = disk::Disk::start(shared)?;
             let (blocks, size) = (driver.blocks(), driver.block_size());
             let _ = writeln!(Console, "disk at {at:#x}, {blocks} blocks of {size} bytes");
             let interface = block::make(s, &driver)?;
@@ -241,8 +246,7 @@ fn begin(
             }
         }
         Kind::Console => {
-            let mut driver = console::Console::start(shared)?;
-            listen(s, found, || driver.stop())?;
+            let driver = console::Console::start(shared)?;
             let _ = writeln!(Console, "console at {at:#x}");
             s.devices.console = Some(Device {
                 driver,
@@ -251,8 +255,7 @@ fn begin(
             });
         }
         Kind::Entropy => {
-            let mut driver = entropy::Entropy::start(shared)?;
-            listen(s, found, || driver.stop())?;
+            let driver = entropy::Entropy::start(shared)?;
             let _ = writeln!(Console, "entropy at {at:#x}");
             let interface = random::make(s)?;
             name(s, interface, RANDOM, at)?;
@@ -264,16 +267,6 @@ fn begin(
         }
     }
     Ok(())
-}
-
-/// Lets the interrupt of a device through, or stops the device.
-fn listen(s: &mut State, found: &Finding, stop: impl FnOnce()) -> Result<(), Refused> {
-    let number = u32::try_from(found.interrupt).unwrap_or(0);
-    if s.clock.interrupts().enable(number, found.flag) {
-        return Ok(());
-    }
-    stop();
-    Err(Refused::Machine("its interrupt does not work"))
 }
 
 /// Makes a handle with a protocol and the device path of a device.

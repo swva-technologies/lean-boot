@@ -21,19 +21,27 @@ IMAGE = [sys.executable, "scripts/check_image.py"]
 CARGO = ["cargo", "--config", "term.quiet=true"]
 FACE = [*CARGO, "build", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-tree"]
 REPLAY = [*CARGO, "run", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-test"]
-FIRMWARE = [sys.executable, "scripts/test_firmware.py"]
+DRIVERS = [*CARGO, "test", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot", "virtio"]
 TABLES = [*CARGO, "test", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-mapping"]
 PROMISES = "lean/LeanBoot/Promises.lean"
 KEPT = "lean/LeanBootAudit/Kept.lean"
 SPEC = "lean/LeanBoot/Spec/Planted.lean"
 CORE = "lean/LeanBoot/Core/DeviceTree.lean"
 MAP = "lean/LeanBoot/Core/MemoryMap.lean"
+QUEUE = "lean/LeanBoot/Core/Virtqueue.lean"
+DEVICES = "lean/LeanBoot/Core/Devices.lean"
 PAGES = "lean/LeanBoot/Core/Mapping.lean"
 FACE_CALLS = "rust/lean-boot-tree/build.rs"
 START = "rust/lean-boot/src/start.rs"
 IMAGES = "rust/lean-boot/src/images.rs"
+VIRTIO = "rust/lean-boot/src/virtio.rs"
 HEADER = "-- SPDX-License-Identifier: MIT\n"
 DOC = "/-- Planted. -/\n"
+
+
+def firmware(name):
+    """The firmware's tests with this name. The others would say nothing about the fault."""
+    return [sys.executable, "scripts/test_firmware.py", name]
 
 
 def append(name, text):
@@ -144,6 +152,11 @@ CASES = [
     ("a device that is mapped where the firmware is",
      replace(PAGES, "if first < word m 11 && word m 6 < last then put m 0 5", "if last < first then put m 0 5"),
      LEAN, "Refinement/Mapping"),
+    ("a queue that believes a length no buffer has",
+     replace(QUEUE, "ticket ≠ 0 ∧ length ≤ part m (slot * 2) 1 h.2.2", "ticket ≠ 0"),
+     LEAN, "Refinement/Virtqueue"),
+    ("a read that is taken for whole when it is not",
+     replace(DEVICES, "length = writable ∧ status = 0", "length ≤ writable ∧ status = 0"), LEAN, "Refinement/Devices"),
     ("a core that allocates",
      plant_core(EXPORT + "def planted (x : UInt64) : List UInt64 := [x]\n", "lean_object *(uint64_t)"),
      FACE, "does not stand alone"),
@@ -164,27 +177,46 @@ CASES = [
     ("another answer about programs",
      replace("rust/lean-boot-test/ProgramVectors.lean", ".error .tooMany => [4]", ".error .tooMany => [3]"),
      REPLAY, "programs, compiled from Lean: after"),
+    ("another answer about a queue",
+     replace("rust/lean-boot-test/QueueVectors.lean", ".refused => [2]", ".refused => [3]"),
+     REPLAY, "virtio queue, compiled from Lean:"),
+    ("another answer about devices",
+     replace("rust/lean-boot-test/DeviceVectors.lean", ".pageFrom a => [11, a,", ".pageFrom a => [11, a + 1,"),
+     REPLAY, "devices, compiled from Lean:"),
+    ("a number that is loaded twice from a queue",
+     replace(VIRTIO, "        self.queue.receive(index, descriptor, length)",
+             "        let length = length.max(bus.load32(entry.saturating_add(4)));\n"
+             "        self.queue.receive(index, descriptor, length)"),
+     DRIVERS, "test result: FAILED"),
+    ("a buffer outside the pool",
+     replace("rust/lean-boot/src/shared.rs", "if device.link == 0 {", "if device.link < 9 {"),
+     firmware("by edges"), "0 of 14 addresses are in the pool"),
+    ("an interrupt that is not acknowledged",
+     replace(VIRTIO, "    bus.write(ACKNOWLEDGE, 3);\n", ""), firmware("by edges"), "FAILED  a session"),
+    ("devices that go on after boot services",
+     replace("rust/lean-boot/src/system.rs", "        s.devices.stop();\n", ""),
+     firmware("every service"), "leave.rs:"),
     ("a program that may write to its code",
      replace(IMAGES, "                Use::Code\n", "                Use::Open\n"),
-     FIRMWARE, "FAILED  a program that writes to its code"),
+     firmware("writes to its code"), "FAILED  a program that writes to its code"),
     ("code that stays when its memory is given back",
      replace("rust/lean-boot/src/services.rs", "let _ = tables.permit(entry.start, entry.pages, Use::Data);",
              "let _ = tables;"),
-     FIRMWARE, "FAILED  code in memory that was given back"),
+     firmware("given back"), "FAILED  code in memory that was given back"),
     ("pointers to the firmware's own data",
      replace("rust/lean-boot/src/pointers.rs", "at != 0 && !own &&", "at != 0 && (own || !own) &&"),
-     FIRMWARE, "memory.rs:"),
+     firmware("every service"), "memory.rs:"),
     ("an interrupt that changes a register",
-     replace(START, '    "msr fpsr, x2",\n', ""), FIRMWARE, "events.rs:"),
+     replace(START, '    "msr fpsr, x2",\n', ""), firmware("every service"), "events.rs:"),
     ("a watchdog that never comes",
      replace("rust/lean-boot/src/time.rs", "is_some_and(|time| time <= now)", "is_some_and(|_| false)"),
-     FIRMWARE, "FAILED  a program that never ends"),
+     firmware("never ends"), "FAILED  a program that never ends"),
     ("a map of another size than the proved one",
      replace("rust/lean-boot-memory/src/lib.rs", "ENTRIES: usize = 1024", "ENTRIES: usize = 1000"),
      REPLAY, "memory map, compiled from Lean: the vectors"),
     ("a device tree that programs may overwrite",
      replace("rust/lean-boot/src/memory.rs", "        (tree, Kind::BOOT_DATA),\n", ""),
-     FIRMWARE, "as free, not boot data"),
+     firmware("boots at"), "as free, not boot data"),
     ("a crate from outside", plant_crate("lean-boot", "../planted", "planted"),
      DEPENDENCIES, "crate planted comes from outside"),
     ("the test program's reader in the firmware", plant_crate("lean-boot", "lean-boot-test", "lean-boot-test"),

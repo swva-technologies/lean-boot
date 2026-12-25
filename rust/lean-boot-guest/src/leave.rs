@@ -3,10 +3,13 @@
 
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
+use lean_boot_uefi::devices::{BLOCK_IO, RANDOM, TEXT_OUTPUT};
+use lean_boot_uefi::protocols::DEVICE_PATH;
 use lean_boot_uefi::{
     Address, EVENT_EXIT_BOOT_SERVICES, EVENT_NOTIFY_SIGNAL, EVENT_TIMER, Event, Status, groups, tpl,
 };
 
+use crate::devices::{handles, protocol};
 use crate::guest::{at, call, conclude, handle, read, runtime, same, system, system_at};
 use crate::memory::{kind_of, pool};
 
@@ -77,6 +80,26 @@ pub(crate) fn test() -> Status {
         Status::SUCCESS
     );
 
+    // Where the status registers of the devices are.
+    let mut registers = [0; 6];
+    let mut free = registers.iter_mut();
+    for guid in [&BLOCK_IO, &TEXT_OUTPUT, &RANDOM] {
+        let (found, count) = handles(guid);
+        for (handle, place) in found.iter().take(count).zip(&mut free) {
+            let path = protocol(*handle, &DEVICE_PATH);
+            *place = if path == 0 {
+                0
+            } else {
+                read::<u64>(path + 20) + 0x70
+            };
+        }
+    }
+    let running = |wanted: u32| {
+        let mut known = registers.iter().filter(|at| **at != 0);
+        known.all(|at| read::<u32>(*at) == wanted)
+    };
+    same!(running(15), true);
+
     let (_, key) = kind_of(0);
     let bad = Status::INVALID_PARAMETER;
     // An old key, or no program: nothing happens, and nobody is told.
@@ -91,6 +114,8 @@ pub(crate) fn test() -> Status {
     same!((BEFORE.load(Relaxed), AFTER.load(Relaxed)), (1, 0));
     let boot = system().boot_services;
     same!(leave(), Status::SUCCESS);
+    // The devices have let go of their memory.
+    same!(running(0), true);
     same!((BEFORE.load(Relaxed), AFTER.load(Relaxed)), (1, 1));
 
     // The timer is off, and the services refuse.

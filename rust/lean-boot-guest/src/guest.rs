@@ -9,7 +9,7 @@ use lean_boot_uefi::protocols::{LOADED_IMAGE, LoadedImage};
 use lean_boot_uefi::tables::{BootServices, RuntimeServices, SystemTable};
 use lean_boot_uefi::{Address, Handle, Status};
 
-use crate::{child, events, faults, handles, images, leave, memory, tables};
+use crate::{child, devices, events, faults, handles, images, leave, memory, tables};
 
 static HANDLE: AtomicU64 = AtomicU64::new(0);
 static SYSTEM: AtomicU64 = AtomicU64::new(0);
@@ -174,7 +174,12 @@ extern "efiapi" fn efi_main(handle: Handle, table: Address) -> Status {
         2 => events::test(),
         3 => handles::test(),
         4 => images::test(&options),
-        5 => leave::test(),
+        5 => devices::disks(),
+        6 => devices::console(),
+        7 => leave::test(),
+        20 => devices::session(),
+        21 => devices::slow(),
+        22 => devices::plain(),
         part @ 10..30 => faults::cause(part),
         part => child::run(part),
     }

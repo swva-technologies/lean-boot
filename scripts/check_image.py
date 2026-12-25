@@ -15,7 +15,8 @@ ALLOCATES = ("__rust_alloc", "__rust_dealloc", "__rust_realloc", "__rg_", "__rdl
 def problems(elf, image):
     names = run([llvm("llvm-nm"), "--format=just-symbols", elf]).split()
     for core in ["lean_boot_tree_read", "lean_boot_memory_take", "lean_boot_handles_install",
-                 "lean_boot_loader_next", "lean_boot_mapping_permit"]:
+                 "lean_boot_loader_next", "lean_boot_mapping_permit", "lean_boot_queue_receive",
+                 "lean_boot_disk_refusal"]:
         if not any(core in name for name in names):
             yield f"the firmware has no {core}: its symbols are missing, or a core is"
     for name in names:
