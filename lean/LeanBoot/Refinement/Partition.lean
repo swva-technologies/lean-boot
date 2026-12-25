@@ -22,14 +22,6 @@ open Rows
 attribute [local irreducible] headerSize header gpt mbr Spec.Partition.header Spec.Partition.gpt
   Spec.Partition.mbr Spec.Partition.headerSize
 
-/-- The rounds that were counted. It has a name of its own so that Lean's kernel, when it compares
-two of these, does not work out the memory. -/
-def spent {w : UInt64} (m : Mem w) : Nat := m.rounds
-
-theorem spent_eq {w : UInt64} (m : Mem w) : m.rounds = spent m := rfl
-
-theorem after_eq {n w : UInt64} (t : Input n) (m : Mem w) : Mem.after t m = m := rfl
-
 /-- The words after a block was asked for the size of its header. -/
 def asked (s : Sizes) (block : Nat → UInt8) (earlier : Nat → UInt64) : Mem s.words :=
   sizeCall s.bytes s.words (input s.bytes block) (s.mem earlier)
