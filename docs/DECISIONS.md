@@ -54,6 +54,13 @@ them by saying so. Numbers are never reused.
 | D45 | Where UEFI leaves something open about files, the firmware does what EDK II does with a disk that cannot be written | Default |
 | D46 | Names are compared under the second collation protocol only, for English with the letters of Latin-1 | Default |
 | D47 | A disk that a program has written to is looked at again, so new partitions and file systems show without a restart | Maintainer |
+| D48 | The runtime services are a small program of their own, which the image holds as a file. It holds no address, and a program's own runtime driver cannot go on at new addresses | Default |
+| D49 | The clock is a PL031. A proved core of its own turns seconds into dates and back | Default |
+| D50 | Load options are read by a proved core of their own, and `Promises.lean` gained a list for it. Where UEFI leaves something open about booting, the firmware does what EDK II does | Default |
+| D51 | A program is loaded at a multiple of the alignment that it states | Default |
+| D52 | The runtime services never use the register x18, and a gate reads their machine code to see it | Default |
+| D53 | The HII database and string protocols are built in step 7 | Maintainer |
+| D54 | The test of a Linux kernel takes Ubuntu's 6.8.0-31 from its package, by URL and SHA-256. `zstd`, which the setup needs already, unpacks it | Default |
 
 ## D2 — How a core is linked
 
@@ -294,10 +301,49 @@ file and warns, a position past the end fails on the next read, `..` above the r
 the free space of such a volume is 0. The collation protocol had an older GUID, with other codes
 for languages. UEFI no longer has it, and EBBR does not ask for it.
 
+## D48 — The part that stays
+
+After boot services have ended, the operating system may use all memory but the runtime services' own,
+and may move those to other addresses. So they are linked apart from the firmware, as a program that
+finds its data by where it runs. The linker refuses an address in it, and a call that could panic. While boot
+services run, each service goes on to the firmware's own function, which checks pointers. When they
+end, those addresses are cleared and the part answers by itself. It takes 192 KiB of memory, 64 for code
+and 128 for data, so that an operating system with pages of 64 KiB can keep the two apart. The table
+of memory attributes says which is which.
+
+`ConvertPointer` and the event of the new addresses exist for drivers of a program that stay in memory
+after the start. No boot path we know of has one on a guest. If it is ever needed, the part has to keep a
+list of events and call into the driver while the addresses change.
+
+## D50 — Booting
+
+A `BootNext` that fails goes on with `BootOrder`. The fallback program is tried on every file system
+once the options are used up, which EDK II does too when it finds no options. An option whose path names a disk or a
+partition stands for the fallback program there. A program that comes back, whatever its status, is
+followed by the next thing to try, because nobody can be asked.
+
+## D51 and D52 — What Linux taught
+
+Linux's stub asks to be loaded at a multiple of 64 KiB and calls firmware that ignores it buggy, although it
+then moves the kernel itself. The proved loader now says which alignment a program states.
+
+Linux can keep something of its own in x18 while a runtime service runs, and Arm's rules leave the register
+to the platform. Rust's own `memcpy` uses it, and Linux hung in 12 of 12 starts. With x18 kept free it
+came up in 53 of 53. The compiled cores and all of our Rust are built without x18, and the runtime part has
+its own `memcpy`. What Rust brings along already compiled still uses it in the boot services, where UEFI's
+rule only says that a program must not count on it.
+
+Rust 1.94.1 warns that the option for this will change. The gate reads the machine code of the part, so
+a compiler that ignores the option is noticed.
+
+## D53 — HII
+
+The maintainer decided on 25 December 2026 to build them, rather than to leave them out as a third gap.
+They make the image about 70 KB larger, and no boot path we know of uses them. Behavior and statuses follow EDK II where
+UEFI leaves something open. Two things differ: a list that makes no sense is refused when it
+comes, where EDK II stops the machine or reads on, and a string that has its place inside a block
+of many can be changed.
+
 ## Open points that need no answer now
 
-- **HII protocols.** EBBR requires the HII database and string protocols, for the UEFI shell
-  and for compliance tests. The brief asks for whatever EBBR requires, so step 7 builds them.
-  They would be the largest interface that no boot path we know of uses, so leaving them out
-  as a third known gap would make the firmware smaller.
 - **Which clock Odo gives a guest** (gap G6 of the platform contract).

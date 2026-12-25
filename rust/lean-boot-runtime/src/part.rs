@@ -8,6 +8,8 @@
 //! which nothing here can check. The caller is trusted with them, as with any runtime service.
 
 #![allow(unsafe_code)]
+// The part runs on AArch64 alone, where an address has 64 bits.
+#![allow(clippy::cast_possible_truncation)]
 
 use core::arch::{asm, global_asm};
 use core::panic::PanicInfo;
@@ -94,8 +96,8 @@ macro_rules! service {
             let hook = unsafe { (&raw const (*own()).hooks[$i]).read_volatile() };
             if hook != 0 {
                 let hook = core::ptr::with_exposed_provenance::<()>(hook as usize);
-                // SAFETY: the firmware has put its own function for this service there.
                 let hook: extern "efiapi" fn($($type),*) -> Status =
+                    // SAFETY: the firmware has put its own function for this service there.
                     unsafe { core::mem::transmute(hook) };
                 return hook($($argument),*);
             }

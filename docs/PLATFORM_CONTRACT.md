@@ -61,7 +61,7 @@ the format, or a node it would use with a property that makes no sense, stops th
 | `virtio,mmio` | registers, one interrupt and its trigger type. Up to four disks, one console and one source of entropy are used, the first of each in the tree's order | no; without a disk there will be nothing to boot |
 | `/chosen`, `stdout-path` | nothing: the firmware does not read it. EBBR requires it for the operating system | see gap G5 |
 | `arm,pl011` | debug console on QEMU: the first one, if there is one. The firmware never waits for it, so it must accept every byte at once, as QEMU's does | no |
-| `arm,pl031` | the clock on QEMU | no |
+| `arm,pl031` | the clock on QEMU: the first one, if there is one. It is read and set only for `GetTime` and `SetTime` | no |
 
 Nodes whose `status` is neither absent, `okay` nor `ok` are ignored. Others are ignored
 too: the firmware touches no register that is not in this table.
@@ -125,7 +125,8 @@ partitions and the FAT volumes, and again after a program has written to them (D
 ## 6. Smallest RAM
 
 The final number comes from step 8. It is `image_size`, the device tree's copy, the pool
-and what the boot loader takes. The first part is measured: version 0.7.0 takes 1,348 KiB,
+and what the boot loader takes. The first part is measured: version 0.8.0 takes 1,468 KiB,
+192 KiB for the part that stays for the operating system,
 another 516 KiB while it looks for partitions, and a device tree at most 2 MiB twice, with its copy,
 so startup alone fits in 6 MiB. The guest
 also needs what its operating system needs, which is much more.
@@ -134,7 +135,7 @@ also needs what its operating system needs, which is much more.
 
 - It uses only the devices in the device tree, and makes no hypervisor call but PSCI.
 - After `ExitBootServices` it touches no device. Its runtime code makes PSCI calls and
-  reads its own memory.
+  reads its own memory. It leaves the register x18 alone (D52).
 - With nothing to boot it says so on the console and calls `SYSTEM_OFF`. After a fault of its
   own it reports the registers on the debug console and does the same. If the device tree
   cannot be read, it does not know how to call PSCI, and waits for ever with `WFI`.

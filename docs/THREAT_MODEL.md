@@ -2,9 +2,9 @@
 # Threat model
 
 Startup, the device tree reader, the page tables, the memory map, the handle table, the program
-loader, events, the boot services table, the virtio devices, partitions, FAT and files are built.
-Their promises are proved. Variables and the boot order are not built yet: there, "proved" means that a statement in
-[`Promises.lean`](../lean/LeanBoot/Promises.lean) will cover it once its step is done.
+loader, events, the boot services table, the virtio devices, partitions, FAT, files, variables, the
+boot manager and the runtime services are built. "Proved" means that a statement in
+[`Promises.lean`](../lean/LeanBoot/Promises.lean) covers it, and all of those are proved.
 
 ## What is protected
 
@@ -78,7 +78,7 @@ handled correctly. A program's own use of a device is its own concern.
   its queues. The tests ask QEMU for the addresses that its devices were given.
 - **All Rust and assembly in the firmware.** It calls the cores in the right order with
   the right buffers, carries out exactly what they answer, and turns on the page tables and
-  exceptions. Tests and review cover it, not proofs. In eight places it also decides something on
+  exceptions. Tests and review cover it, not proofs. In eleven places it also decides something on
   data from outside:
   - `plan.rs` takes the first console, interrupt controller and timer that the proved reader
     found, and refuses a timer whose interrupt is not one of a processor's own. Whether their
@@ -97,6 +97,14 @@ handled correctly. A program's own use of a device is its own concern.
   - `filesystems.rs` compares what the cores say of a disk that was written to with what they said
     before, to tell which partitions and file systems are still the same (D47).
   - `order.rs` compares names for programs. The firmware itself finds files by the proved core.
+  - `manager.rs` finds the devices that the path of a load option means, by comparing its bytes
+    with the paths of the partitions and file systems. Which option is tried when, and where the path is
+    in the option, are answers of cores.
+  - `packages.rs` takes apart the packages of the HII protocols, and `strings.rs` changes them. All of
+    that comes from programs, never from a disk or a device, and nothing the firmware does depends
+    on it. The code is checked Rust without `unsafe`, and tests give it lists with every byte changed.
+  - `addresses.rs`, in the runtime part, finds the part's new address in the map that the operating
+    system passes to `SetVirtualAddressMap`.
 
 **What the page mapping core leaves to Rust.** The core decides what is mapped and with which
 rights, and writes the tables. Its proof covers the entries as the processor reads them, by a walk
@@ -113,14 +121,21 @@ that `Promises.lean` spells out. Outside the proof are:
   for the use that decision D8 names, and `services.rs` asks for that use only for memory that a
   program allocates as code.
 
-`unsafe` is in nineteen files of the firmware. `scripts/check_unsafe.py` lists them, each with its
+`unsafe` is in twenty-four files of the firmware. `scripts/check_unsafe.py` lists them, each with its
 number of uses, and fails if either changes. They hold startup, turning on and
 changing the page tables, device registers, memory that devices share, the processor's own
-registers, calls into programs, pointers from programs, the one shared state, and the faces of the
-eleven cores. QEMU does not model
+registers, calls into programs, pointers from programs, the one shared state, the services of the runtime part, and
+the faces of the fifteen cores. QEMU does not model
 caches, so the cache maintenance at startup and after loading a program is held by review alone.
 
 The hand-back to Odo in step 8 lists each Rust module that handles raw pointers.
+
+## After boot services
+
+The runtime part stays in memory that the operating system maps for it. The system trusts it, as any
+firmware, and it trusts the system: it uses the addresses that it is given without a check, because
+the page tables are not the firmware's any more. It writes nowhere but to its own data and to where
+the caller asks. A write to its variables is refused from then on, which is proved of the core.
 
 ## Pointers from a program
 

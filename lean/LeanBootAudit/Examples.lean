@@ -127,4 +127,8 @@ example {Name : Type} (m : Variables.Machine Name) (s : m.State) (h : Variables.
     Option.map_some, Option.getD_some, List.sum_cons, List.sum_nil] at hw
   omega
 
+/-- A load option with nothing in it that is started all the same. -/
+example : ¬ LoadOption.Promise fun _ => some (⟨0, 0⟩, ⟨0, 0⟩) := fun h =>
+  absurd (h.path_ends (bytesOf []) _ _ rfl).1 (by decide)
+
 end LeanBootAudit

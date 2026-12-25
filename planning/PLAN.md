@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Plan
 
-**Status (25 December 2026, version 0.7.0):** steps 1 to 5 are merged, with the page mapping
-core, row 4.6, and the move to Lean 4.37.1 (D38). Step 6 is in review. Step 7 starts when it is
+**Status (25 December 2026, version 0.8.0):** steps 1 to 6 are merged, with the page mapping
+core, row 4.6, and the move to Lean 4.37.1 (D38). Step 7 is in review. Step 8 starts when it is
 merged.
 
 Steps run in this order. Each is one or more pull requests and starts when the one above
@@ -89,7 +89,7 @@ which take pointers, came with the boot services table in row 4.4.
 
 | Row | Work | Done when |
 |---|---|---|
-| 7.1 | The variable store core and the boot order core | `Variables.Promise` and `BootOrder.Promise` are kept |
+| 7.1 | The variable store core and the boot order core, and small ones for load options and the clock's dates | `Variables.Promise`, `BootOrder.Promise` and `LoadOption.Promise` are kept |
 | 7.2 | The boot manager: load options, short device paths, the fallback program | each path is tested, and each way to fail |
 | 7.3 | The runtime part, 64 KiB-aligned, with no absolute pointers; `SetVirtualAddressMap`, reset, the clock, the property tables | it works at new addresses, with boot memory overwritten first |
 | 7.4 | The HII database and string protocols | EBBR's list is complete but for the known gaps |
@@ -159,15 +159,19 @@ places where the exact statement says something the brief did not spell out.
 16. **The promises about FAT are about one read, and the table it reads.** `Core.Fat.reading_kept` holds
     whatever was read before, and `Core.Fat.resuming_did` for a read that goes on where an earlier one
     ended. A disk that says something else at the second read is still read inside its partition.
+17. **What the boot manager reads is copied first.** `BootNext` and `BootOrder` are read once, so the
+    order cannot change while it is followed, and the promise that choosing ends holds for whatever a
+    program that comes back has written.
 
 ## Risks
 
 | Risk | Answer |
 |---|---|
-| Proof effort for six parsers | the pilot took about 2,900 lines of proof for 365 of core, the memory map 4,500 for 329, the program loader 1,600 for 160, the page tables 5,000 for 398, and partitions, FAT and names 4,900 for 554 ([`MEASUREMENTS.md`](../docs/MEASUREMENTS.md)). Two are left, for variables and the boot order |
+| Proof effort for six parsers | the pilot took about 2,900 lines of proof for 365 of core, the memory map 4,500 for 329, the program loader 1,600 for 160, the page tables 5,000 for 398, and partitions, FAT and names 4,900 for 554, and variables, the boot order, load options and dates 3,400 for 383 ([`MEASUREMENTS.md`](../docs/MEASUREMENTS.md)). None is left |
 | A distribution's boot loader breaks a rule on memory permissions | D8. The proved loader accepts the shim, GRUB and kernels of Ubuntu and Debian. Fedora's have not been read, because its hosts are closed to the build environment |
 | The image hosts for Fedora are closed to the build environment | the maintainer is asked to allow them before step 8. Debian's are open |
 | QEMU does not model caches, so the maintenance at startup and after loading a program is untested | review now; run on Odo or on a Raspberry Pi 5 under another hypervisor as soon as one can |
 | Odo's board differs from QEMU | the contract's sections 8 and 9; run on Odo as soon as it can start a guest |
 | A boot loader keeps so many pool blocks that the map is full, since each block is an entry (D19) | step 8 counts them. Cada's allocator can take the map's place, or its size can grow |
+| `reserve-x18` is an option that Rust 1.94.1 warns about and a later Rust may refuse (D52) | the toolchain is pinned, and `check_image.py` reads the machine code. A newer Rust needs another way to say it |
 | A distribution's boot loader needs a service EBBR leaves out | step 8 finds it, and the service table records it |

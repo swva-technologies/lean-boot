@@ -37,6 +37,8 @@ IMAGES = "rust/lean-boot/src/images.rs"
 VIRTIO = "rust/lean-boot/src/virtio.rs"
 SYSTEMS = "rust/lean-boot/src/filesystems.rs"
 FILES = "rust/lean-boot/src/files.rs"
+MANAGER = "rust/lean-boot/src/manager.rs"
+PART = "rust/lean-boot-runtime/src/part.rs"
 HEADER = "-- SPDX-License-Identifier: MIT\n"
 DOC = "/-- Planted. -/\n"
 
@@ -296,6 +298,41 @@ CASES = [
     ("another answer about page tables",
      replace("rust/lean-boot-test/MappingVectors.lean", ".inRam => 5", ".inRam => 4"),
      REPLAY, "page tables, compiled from Lean: after"),
+    ("a variable that is changed with other attributes",
+     replace("lean/LeanBoot/Core/Variables.lean", "load m (p + 4) ≠ attributes then", "load m (p + 4) < attributes then"),
+     LEAN, "Refinement/Variables"),
+    ("a boot order that goes past its end",
+     replace("lean/LeanBoot/Core/BootOrder.lean", "if i < d / 2 then", "if i ≤ d / 2 then"), LEAN, "Refinement/BootOrder"),
+    ("a load option that starts though it is not active",
+     replace("lean/LeanBoot/Core/LoadOption.lean", "t.word 0 % 2 = 1 &&", "t.word 0 % 2 < 2 &&"),
+     LEAN, "Refinement/LoadOption"),
+    ("a leap day in the year 2100",
+     replace("lean/LeanBoot/Core/Clock.lean", "(year % 100 != 0 || year % 400 == 0)", "(year % 100 != 0 || year % 100 == 0)"),
+     LEAN, "Refinement/Clock"),
+    ("another answer about the variables",
+     replace("rust/lean-boot-test/VariableVectors.lean", "| none => [1, 0]", "| none => [2, 0]"),
+     REPLAY, "variables, compiled from Lean: after"),
+    ("another answer about a load option",
+     replace("rust/lean-boot-test/BootVectors.lean", "| .off => [2, 0", "| .off => [1, 0"), REPLAY, "compiled from Lean: after"),
+    ("a runtime part that uses the platform's register",
+     replace(PART, '    "mov x3, x0",\n', '    "mov x18, x0",\n    "mov x3, x18",\n'),
+     IMAGE, "uses the platform's register"),
+    ("a runtime part that can panic",
+     replace(PART, "    own.moved = 1;\n", "    own.moved = 1;\n    assert!(size != 77);\n"),
+     IMAGE, "the_runtime_part_can_panic"),
+    ("a runtime part that holds an address",
+     append(PART, "#[used]\nstatic PLANTED: extern \"efiapi\" fn(u32, Status, u64, Address) = reset_system;\n"),
+     IMAGE, "the runtime part holds an address"),
+    ("a runtime table that is moved and not sealed",
+     replace(PART, "(*table).crc32 = sum;", "(*table).crc32 = !sum;"), firmware("new addresses"), "moved.rs:"),
+    ("a next option that counts more than once",
+     replace(MANAGER, "if next.0 != 0 {", "if next.0 == 1 {"), firmware("load options"), "FAILED  load options"),
+    ("an option's program without a watchdog",
+     replace(MANAGER, "        time::set_watchdog(s, PATIENCE);\n", "        time::set_watchdog(s, PATIENCE * 0);\n"),
+     firmware("does not end"), "FAILED  a started option"),
+    ("strings that are not looked at",
+     replace("rust/lean-boot/src/packages.rs", "measure(package).is_some()", "!package.is_empty()"),
+     firmware("every service"), "packages.rs:"),
 ]
 
 

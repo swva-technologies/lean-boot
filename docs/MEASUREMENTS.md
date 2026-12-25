@@ -213,17 +213,58 @@ from a fixed seed.
 **What a start costs.** Looking for a table takes four reads on a disk that has none. With four disks and
 seven FAT volumes on them, the firmware makes 19 reads before it is ready.
 
-## The firmware (version 0.7.0)
+## Variables, the boot order, load options and dates (version 0.8.0)
+
+Instructions for one call.
+
+| A store of 20 variables | From Lean | in Rust |
+|---|---|---|
+| Write one more, of 64 bytes | 4,973 | 5,089 |
+| Find it | 4,077 | 4,706 |
+| Find what follows the first | 297 | 335 |
+| Write the first one again | 5,479 | 2,345 |
+| Add 4 KiB to it | 59,697 | 29,538 |
+| Take it away | 4,141 | 4,784 |
+
+| | From Lean | in Rust |
+|---|---|---|
+| Choose the third thing to try | 193 | 23 |
+| Read a load option of 60 bytes | 388 | 116 |
+| Turn the last second of the clock into a date | 1,684 | 1,408 |
+| And back | 1,558 | 1,520 |
+
+A variable is changed by writing it again after the last one and closing the gap, so that a call that
+fails has changed nothing.
+
+| | Variables | Boot order | Load options | Dates |
+|---|---|---|---|---|
+| Machine code of the core, linked alone | 3,900 bytes | 156 bytes | 472 bytes | 1,264 bytes |
+| Rounds of all loops in one call, on any input, proved | at most 36,866 | none | at most half the bytes of the option and 16,384 | at most 148 |
+| Specification, lines | 112 | 42 | 58 | 78 |
+| Running core, lines | 206 | 32 | 58 | 87 |
+| Proofs, lines | 2,193 in 112 theorems | 268 in 7 | 428 in 17 | 501 in 31 |
+
+That is about 9 lines of proof for each line of core. Both versions of each give the specifications'
+answers: to 9,500 calls on stores of variables, and to 4,381 questions about boot orders, load options and dates.
+
+The counts of the older tables are from the versions in their headings. Since x18 is kept free
+(D52), they are within 1 % of that for all but some very small calls, which take up to 3 instructions
+more or less. The loader takes 24 more for the headers, because it also reads the alignment (D51).
+
+## The firmware (version 0.8.0)
 
 | | Bytes |
 |---|---|
-| Image file | 394,864 |
-| Memory it takes, `image_size` | 1,392,640 |
+| Image file | 506,128 |
+| of that, about, the HII protocols | 70,000 |
+| of that, the runtime part | 9,000 |
+| Memory it takes, `image_size` | 1,503,232 |
 | of that, page tables | 524,288 |
 | of that, what their core remembers | 12,288 |
 | of that, stacks and their guard page | 274,432 |
 | of that, the cache for FAT and words for partition tables | 102,656 |
-| Outside of it, while it looks for partitions | 528,384 |
+| Outside of it, the runtime part and the variables | 196,608 |
+| while it looks for partitions | 528,384 |
 | for each disk | 266,240 |
 | for the console, and for entropy | 12,288 and 4,096 |
 
@@ -232,8 +273,8 @@ A program runs on the firmware's stack of 256 KiB. UEFI asks for 128 KiB.
 On QEMU's `virt` board with 1 GiB of RAM and no devices, 6 of the 128 page tables are used at the
 start.
 
-**The test program.** It makes 4,202 checks on QEMU's `virt` board, 2,487 of them about partitions,
-files and programs that come from files. It makes more in sessions in which a script types, and on
+**The test program.** It makes 4,595 checks on QEMU's `virt` board, 2,494 of them about partitions,
+files and programs that come from files, 229 about HII, and 46 of the runtime services at new addresses. It makes more in sessions in which a script types, and on
 disks that are damaged from fixed seeds or fail. The 1,119 of them that need no device were also made, by hand, on an emulated
 Raspberry Pi 5, whose interrupt controller is a GIC-400. All passed on both, there with version
 0.6.0.
