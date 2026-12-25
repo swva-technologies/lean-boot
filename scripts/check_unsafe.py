@@ -19,8 +19,12 @@ from rust_tools import PROGRAM_TARGET, RUST, TARGET, run
 # Each file, and how many uses of `unsafe` the compiler sees in it.
 ALLOWED = {
     # The faces of the cores, with the declarations their build scripts write.
+    "lean-boot-crc32/src/lib.rs": 1,
+    "lean-boot-crc32: calls.rs": 1,
     "lean-boot-device/src/calls.rs": 1,
     "lean-boot-device: calls.rs": 1,
+    "lean-boot-fat/src/lib.rs": 4,
+    "lean-boot-fat: calls.rs": 1,
     "lean-boot-handles/src/lib.rs": 6,
     "lean-boot-handles: calls.rs": 1,
     "lean-boot-loader/src/lib.rs": 2,
@@ -29,6 +33,10 @@ ALLOWED = {
     "lean-boot-mapping: calls.rs": 1,
     "lean-boot-memory/src/lib.rs": 9,
     "lean-boot-memory: calls.rs": 1,
+    "lean-boot-names/src/lib.rs": 2,
+    "lean-boot-names: calls.rs": 1,
+    "lean-boot-partition/src/lib.rs": 4,
+    "lean-boot-partition: calls.rs": 1,
     "lean-boot-queue/src/lib.rs": 3,
     "lean-boot-queue: calls.rs": 1,
     "lean-boot-tree/src/lib.rs": 2,
@@ -68,7 +76,7 @@ def reported(*arguments):
                 span = span["expansion"]["span"]
                 place = span["byte_start"], span["byte_end"]
             path = (RUST / span["file_name"]).resolve()
-            built = re.search(r"/build/([a-z-]+)-[0-9a-f]+/out/(.+)$", str(path))
+            built = re.search(r"/build/([a-z0-9-]+)-[0-9a-f]+/out/(.+)$", str(path))
             if built:
                 yield f"{built[1]}: {built[2]}", place
             else:

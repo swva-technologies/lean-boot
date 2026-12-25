@@ -428,6 +428,12 @@ def cases(image, planted):
                                          "written in Rust: 9360 answers agree",
                                          "compiled from Lean: 12600 answers agree",
                                          "written in Rust: 12600 answers agree",
+                                         "partition tables, compiled from Lean: 4000 answers agree",
+                                         "partition tables, written in Rust: 4000 answers agree",
+                                         "FAT volumes, compiled from Lean: 4000 answers agree",
+                                         "FAT volumes, written in Rust: 4000 answers agree",
+                                         "directories, compiled from Lean: 6457 answers agree",
+                                         "directories, written in Rust: 6457 answers agree",
                                          "instructions compiled from Lean", "exit 0"])
 
 

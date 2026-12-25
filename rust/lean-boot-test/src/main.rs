@@ -13,16 +13,22 @@ mod devices;
 mod handles;
 mod mapping;
 mod memory;
+mod names;
+mod partitions;
 mod programs;
 mod queue;
 mod replay;
+mod volumes;
 mod written;
 mod written_devices;
 mod written_handles;
 mod written_mapping;
 mod written_memory;
+mod written_names;
+mod written_partitions;
 mod written_programs;
 mod written_queue;
+mod written_volumes;
 
 use lean_boot_tree::{Finding, Refusal};
 
@@ -106,6 +112,42 @@ const LOADERS: [(&str, Open); 2] = [
     ),
 ];
 
+/// Readers of partition tables, of FAT volumes and of directories to replay.
+type Find = fn() -> Result<usize, replay::Failure>;
+
+/// The readers of partition tables: the linked one and the one written in Rust.
+const PARTITIONS: [(&str, Find); 2] = [
+    (
+        "compiled from Lean",
+        partitions::replay::<partitions::Linked>,
+    ),
+    (
+        "written in Rust",
+        partitions::replay::<written_partitions::Written>,
+    ),
+];
+
+/// The readers of FAT volumes: the linked one and the one written in Rust.
+const VOLUMES: [(&str, Find); 2] = [
+    (
+        "compiled from Lean",
+        volumes::replay::<lean_boot_fat::Volume>,
+    ),
+    (
+        "written in Rust",
+        volumes::replay::<written_volumes::Written>,
+    ),
+];
+
+/// The readers of directories: the linked one and the one written in Rust.
+const NAMES: [(&str, Find); 2] = [
+    (
+        "compiled from Lean",
+        names::replay::<lean_boot_names::Names>,
+    ),
+    ("written in Rust", names::replay::<written_names::Written>),
+];
+
 #[cfg(not(target_os = "none"))]
 fn main() -> Result<(), String> {
     for (name, read) in READERS {
@@ -138,6 +180,16 @@ fn main() -> Result<(), String> {
     for (name, answer) in DEVICES {
         let calls = devices::replay(answer).map_err(|e| format!("devices, {name}: {e}"))?;
         println!("devices, {name}: {calls} answers agree with the specification");
+    }
+    for (what, readers) in [
+        ("partition tables", PARTITIONS),
+        ("FAT volumes", VOLUMES),
+        ("directories", NAMES),
+    ] {
+        for (name, read) in readers {
+            let calls = read().map_err(|e| format!("{what}, {name}: {e}"))?;
+            println!("{what}, {name}: {calls} answers agree with the specification");
+        }
     }
     Ok(())
 }

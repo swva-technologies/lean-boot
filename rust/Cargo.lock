@@ -17,7 +17,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lean-boot-crc32"
+version = "0.6.1"
+
+[[package]]
 name = "lean-boot-device"
+version = "0.6.1"
+
+[[package]]
+name = "lean-boot-fat"
 version = "0.6.1"
 
 [[package]]
@@ -44,6 +52,14 @@ name = "lean-boot-memory"
 version = "0.6.1"
 
 [[package]]
+name = "lean-boot-names"
+version = "0.6.1"
+
+[[package]]
+name = "lean-boot-partition"
+version = "0.6.1"
+
+[[package]]
 name = "lean-boot-queue"
 version = "0.6.1"
 
@@ -51,11 +67,15 @@ version = "0.6.1"
 name = "lean-boot-test"
 version = "0.6.1"
 dependencies = [
+ "lean-boot-crc32",
  "lean-boot-device",
+ "lean-boot-fat",
  "lean-boot-handles",
  "lean-boot-loader",
  "lean-boot-mapping",
  "lean-boot-memory",
+ "lean-boot-names",
+ "lean-boot-partition",
  "lean-boot-queue",
  "lean-boot-tree",
 ]

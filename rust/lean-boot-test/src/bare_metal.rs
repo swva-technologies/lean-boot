@@ -11,22 +11,29 @@ use core::fmt::{self, Write};
 use core::hint::black_box;
 use core::panic::PanicInfo;
 
+use lean_boot_fat::{Next as Step, Place as Cluster};
 use lean_boot_handles::{ENTRIES as ROWS, Protocol, words as rows};
 use lean_boot_loader::Next;
 use lean_boot_mapping::{Firmware, Need, PAGE, Use};
 use lean_boot_memory::{ENTRIES, Kind, Place, words};
+use lean_boot_names::{Names, Wanted};
+use lean_boot_partition::words as partition_words;
 use lean_boot_queue::{Buffer, REQUESTS, Received, words as queue_words};
 
 use crate::handles::{self, Calls as _, Handles};
 use crate::mapping::{self, Calls as _};
 use crate::memory::{Calls, Linked, Maps, Prepare, Space};
+use crate::names;
+use crate::partitions::{self, Question, Tables};
 use crate::programs::{self, Opens, Reads as _};
 use crate::queue::{self, Calls as _, Queues};
 use crate::replay::{self, BLANK, Failure};
+use crate::volumes::{self, Asked};
 use crate::written_memory::Written;
 use crate::{
-    DEVICES, LOADERS, MAPPERS, MAPS, QUEUES, READERS, ROOM, TABLES, devices, written,
-    written_devices, written_handles, written_mapping, written_programs, written_queue,
+    DEVICES, LOADERS, MAPPERS, MAPS, NAMES, PARTITIONS, QUEUES, READERS, ROOM, TABLES, VOLUMES,
+    devices, written, written_devices, written_handles, written_mapping, written_names,
+    written_partitions, written_programs, written_queue, written_volumes,
 };
 
 global_asm!(
@@ -69,6 +76,17 @@ extern "C" fn run() -> ! {
     }
     good &= measure_handles(&mut space).is_some() && measure_loader().is_some();
     good &= measure_queue().is_some() && measure_devices().is_some();
+    for (what, readers) in [
+        ("partition tables", PARTITIONS),
+        ("FAT volumes", VOLUMES),
+        ("directories", NAMES),
+    ] {
+        for (name, read) in readers {
+            good &= says(what, name, read());
+        }
+    }
+    good &= measure_partitions().is_some() && measure_volume().is_some();
+    good &= measure_directory().is_some();
     stop(u64::from(!good))
 }
 
@@ -315,6 +333,135 @@ fn device_calls(answer: devices::Answer) -> Option<[u64; 4]> {
         })
     });
     (checked == Some(0) && read == Some(3 << 32)).then_some(counts)
+}
+
+/// Counts the instructions of reading a partition table, and of its checksum.
+#[inline(never)]
+fn measure_partitions() -> Option<()> {
+    let linked = partition_calls::<partitions::Linked>()?;
+    let direct = partition_calls::<written_partitions::Written>()?;
+    writeln!(Console, "partition table of 8 entries, instructions:").ok()?;
+    let names = [
+        "to sum its 1,024 bytes of entries",
+        "to read the header and the entries",
+    ];
+    compare(&names, &linked, &direct)
+}
+
+/// The instructions of each.
+fn partition_calls<T: Tables>() -> Option<[u64; 2]> {
+    let (header, entries) = partitions::first().ok()?;
+    let (header, entries) = black_box((header.get(), entries.get()));
+    let mut counts = [0; 2];
+    let [sum, read] = &mut counts;
+    let second = count(sum, || T::sum(&[entries]));
+    let start = header.first_chunk::<16>()?;
+    let first = T::sum(&[start, &[0; 4], header.get(20..T::header_size(header)?)?]);
+    let question = Question {
+        blocks: 1 << 40,
+        lba: 1,
+        sums: [first, second],
+    };
+    let table = count(read, || {
+        T::gpt::<{ partition_words(8) }>(header, entries, black_box(question))
+    });
+    table.ok()?.2.ok()?;
+    Some(counts)
+}
+
+/// Counts the instructions of reading a volume, and of finding a file in its table.
+#[inline(never)]
+fn measure_volume() -> Option<()> {
+    let (steps, linked) = volume_calls::<lean_boot_fat::Volume>()?;
+    let (same, direct) = volume_calls::<written_volumes::Written>()?;
+    if steps != same {
+        return None;
+    }
+    writeln!(Console, "FAT16 volume, instructions:").ok()?;
+    let names = ["to read its first sector", "to follow 1,000 clusters"];
+    compare(&names, &linked, &direct)
+}
+
+/// How many runs there are, and the instructions of each call.
+fn volume_calls<R: volumes::Reads>() -> Option<(u64, [u64; 2])> {
+    const CLUSTERS: usize = 1000;
+    let image = volumes::second().ok()?;
+    // A chain of clusters that follow each other, with a gap after every eighth.
+    let mut table = [0; 2 * (CLUSTERS * 2)];
+    let (entries, _) = table.as_chunks_mut::<2>();
+    let mut at: usize = 2;
+    for i in 1..CLUSTERS {
+        let next = at.checked_add(if i.is_multiple_of(8) { 2 } else { 1 })?;
+        *entries.get_mut(at)? = u16::try_from(next).ok()?.to_le_bytes();
+        at = next;
+    }
+    let mut counts = [0; 2];
+    let [open, follow] = &mut counts;
+    let sector = black_box(image.boot.get());
+    let mut volume = count(open, || R::open(sector, volumes::BLOCKS[1]))?;
+    let ([_, _, cluster, _], _) = volume.shape();
+    let size = cluster.checked_mul(CLUSTERS as u64)?;
+    let asked = Asked::File {
+        first: 2,
+        size,
+        from: Cluster {
+            cluster: 2,
+            index: 0,
+        },
+        offset: 0,
+        length: size,
+    };
+    let mut runs = 0_u64;
+    let table = black_box(table.as_slice());
+    count(follow, || {
+        volume.read(asked, |step| match step {
+            Step::Table { number, .. } => Some(volumes::part(table, number)),
+            Step::Refused => None,
+            _ => {
+                runs = runs.wrapping_add(1);
+                Some(None)
+            }
+        })
+    })?;
+    Some((runs, counts))
+}
+
+/// Counts the instructions of reading the entries of a directory.
+#[inline(never)]
+fn measure_directory() -> Option<()> {
+    let (entries, linked) = directory_calls::<Names>()?;
+    let (same, direct) = directory_calls::<written_names::Written>()?;
+    if entries != same {
+        return None;
+    }
+    writeln!(Console, "directory of {entries} files, instructions:").ok()?;
+    let names = ["to read every entry", "to compare each with a name"];
+    compare(&names, &linked, &direct)
+}
+
+/// How many entries there are, and the instructions of reading and comparing them.
+fn directory_calls<R: names::Reads>() -> Option<(u64, [u64; 2])> {
+    let block = names::first().ok()?;
+    let bytes = black_box(block.get());
+    let wanted: [u16; 11] = black_box(*b"BOOTAA64EFI").map(u16::from);
+    let mut reader = R::new();
+    let (mut entries, mut reading, mut comparing) = (0_u64, 0_u64, 0_u64);
+    let mut slot = 0;
+    loop {
+        let mut one = 0;
+        let found = count(&mut one, || {
+            reader.next(bytes, true, Wanted::Files, black_box(slot))
+        });
+        reading = reading.wrapping_add(one);
+        if !found {
+            return Some((entries, [reading, comparing]));
+        }
+        count(&mut one, || reader.is(&wanted));
+        comparing = comparing.wrapping_add(one);
+        let [at, ..] = reader.numbers();
+        slot = at.wrapping_add(1);
+        entries = entries.wrapping_add(1);
+    }
 }
 
 /// Counts the instructions of calls on a small map and on one that is nearly full.

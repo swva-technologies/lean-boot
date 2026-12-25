@@ -24,6 +24,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("Loader", "ProgramVectors.lean", "programs.vectors"),
         ("Virtqueue", "QueueVectors.lean", "queue.vectors"),
         ("Devices", "DeviceVectors.lean", "devices.vectors"),
+        ("Crc32", "PartitionVectors.lean", "partitions.vectors"),
+        ("Fat", "FatVectors.lean", "volumes.vectors"),
+        ("Names", "NameVectors.lean", "names.vectors"),
     ] {
         let generator = here.join(generator);
         println!("cargo::rerun-if-changed={}", generator.display());
