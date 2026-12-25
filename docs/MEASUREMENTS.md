@@ -312,7 +312,7 @@ GRUB too. A second run gave Ubuntu the same accesses, and nearly the same instru
 
 What comes later is mostly the work of shim and GRUB, so it is recorded and has no budget.
 
- In samples of
+In samples of
 Ubuntu's start, about 12 % of the instructions between the two ends were the firmware's own. Most of the rest were GRUB's.
 
 | How full the firmware's tables get, at most | Debian 13 | Ubuntu 24.04 | Fedora 45 | Room |

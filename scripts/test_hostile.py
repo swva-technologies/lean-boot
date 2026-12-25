@@ -114,7 +114,9 @@ class Machine:
                     started = None
                 if may_sleep and not said and time.monotonic() - began > MUTE and self.sleeps():
                     break
-            self.ended = self.process.poll() is not None
+            # How QEMU ended by itself: 0 when the guest powered off, and no other way is good.
+            self.status = self.process.poll()
+            self.ended = self.status is not None
             if not self.ended and may_sleep:
                 self.asleep = self.sleeps()
         finally:
@@ -159,6 +161,10 @@ def verdict(machine, size, lies=False):
     """What is wrong with how a run went, or `None`. A device tree may lie about the machine, and
     then loads and stores fail where nothing is."""
     said = machine.said
+    if machine.status:
+        return f"QEMU itself failed, with status {machine.status}"
+    if not lies and outcome(machine) == "silent":
+        return "the firmware says nothing"
     if "panicked" in said or "overflow" in said:
         return "the firmware panics"
     fault = re.search(r"fault: (.*)\n.*firmware's start \+ (0x[0-9a-f]+)", said)
