@@ -251,14 +251,38 @@ The counts of the older tables are from the versions in their headings. Since x1
 (D52), they are within 1 % of that for all but some very small calls, which take up to 3 instructions
 more or less. The loader takes 24 more for the headers, because it also reads the alignment (D51).
 
-## The firmware (version 0.8.0)
+## HII packages (version 0.8.1)
+
+Instructions for one call, on a list with one package of 100 strings.
+
+| | From Lean | in Rust |
+|---|---|---|
+| Check all of the list | 29,416 | 22,532 |
+| Find its package of strings | 423 | 94 |
+| Find the first string | 910 | 429 |
+| Find the last one | 29,029 | 21,618 |
+
+| | |
+|---|---|
+| Machine code of the core, linked alone | 7,079 bytes |
+| Rounds of all loops in one call, on `n` bytes, proved | at most 5 n + 16 |
+| the same, to find a string | at most 65,536 (4 n + 8) |
+| Specification, lines | 376 |
+| Running core, lines | 330 |
+| Proofs, lines | 3,516 in 133 theorems |
+
+That is about 11 lines of proof for each line of core. Finding a string has the larger bound because a number can be
+the same as another one, and so on for 65,535 numbers. Only a program that makes such a package pays for it.
+Both versions give the specification's 18,620 answers, among them those for packages with bytes changed.
+
+## The firmware (version 0.8.1)
 
 | | Bytes |
 |---|---|
-| Image file | 506,128 |
-| of that, about, the HII protocols | 70,000 |
+| Image file | 510,224 |
+| of that, about, the HII protocols | 74,000 |
 | of that, the runtime part | 9,000 |
-| Memory it takes, `image_size` | 1,503,232 |
+| Memory it takes, `image_size` | 1,507,328 |
 | of that, page tables | 524,288 |
 | of that, what their core remembers | 12,288 |
 | of that, stacks and their guard page | 274,432 |

@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Plan
 
-**Status (25 December 2026, version 0.8.0):** steps 1 to 6 are merged, with the page mapping
-core, row 4.6, and the move to Lean 4.37.1 (D38). Step 7 is in review. Step 8 starts when it is
-merged.
+**Status (25 December 2026, version 0.8.1):** steps 1 to 7 are merged, with the page mapping
+core, row 4.6, and the move to Lean 4.37.1 (D38). The core for HII packages, row 7.6, is in review.
+Step 8 starts when it is merged.
 
 Steps run in this order. Each is one or more pull requests and starts when the one above
 is merged. A row uses only rows above it. A core goes into the firmware together with its
@@ -94,6 +94,7 @@ which take pointers, came with the boot services table in row 4.4.
 | 7.3 | The runtime part, 64 KiB-aligned, with no absolute pointers; `SetVirtualAddressMap`, reset, the clock, the property tables | it works at new addresses, with boot memory overwritten first |
 | 7.4 | The HII database and string protocols | EBBR's list is complete but for the known gaps |
 | 7.5 | A Linux kernel through its EFI stub | it reaches user space, and reads variables at run time |
+| 7.6 | A core that reads the packages of the HII database, in place of the reader in Rust (D55) | `Hii.Promise` is kept |
 
 ## Step 8. The distributions, and the first hand-back
 

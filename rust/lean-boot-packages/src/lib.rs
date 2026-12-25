@@ -322,7 +322,11 @@ pub fn font(package: &[u8]) -> Option<Font> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::arithmetic_side_effects)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing
+)]
 mod tests {
     extern crate std;
     use super::*;
