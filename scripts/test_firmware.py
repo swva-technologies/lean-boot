@@ -6,6 +6,7 @@ only the tests whose names hold one of them."""
 import array
 import json
 import pathlib
+import random
 import re
 import socket
 import struct
@@ -117,6 +118,25 @@ def volumes(file):
     return [(disk_images.gpt([fat12, fat16, None, pattern(1024).tobytes(), fat32]), 512),
             (disk_images.mbr([fat16, None, None, fat12]), 512), (large, 4096),
             (disk_images.gpt([last], block=4096, damage=["header"]), 4096)]
+
+
+def damaged(seed):
+    """Small disks with a few bytes changed in what the firmware reads first, from this seed."""
+    numbers = random.Random(seed)
+    files = {f"{'d' * (i % 3) or 'a'}/file number {i}.bin": bytes(range(256)) * i for i in range(60)}
+    volumes = [disk_images.volume(bits, count, files, seed=seed)
+               for bits, count in [(12, 4000), (16, 5000), (32, 66_000)]]
+    disks = [disk_images.gpt(volumes[:2]), disk_images.mbr(volumes[1:]), volumes[1], volumes[2]]
+    for i, disk in enumerate(disks):
+        disks[i] = disk = bytearray(disk)
+        # The header, the entries or the MBR of a disk, or the first block of its first volume.
+        starts = [(0, 512), (34 * 512 if i == 0 else 8 * 512 if i == 1 else 0, 90)]
+        if i == 0:
+            starts += [(512, 92), (1024, 256), (len(disk) - 512, 92)]
+        for _ in range(numbers.randint(1, 4)):
+            start, size = numbers.choice(starts)
+            disk[start + numbers.randrange(size)] = numbers.choice([0, 1, 255, numbers.randrange(256)])
+    return [(bytes(disk), 512) for disk in disks]
 
 
 def attach_volumes(here, disks):
@@ -347,11 +367,14 @@ def programs(planted, file):
             "-device", "virtio-blk-device,drive=n"]
     yield "a disk that does not answer", start(21, more=slow), ["\na slow disk: 5 checks, 0 failed"]
     yield ("files on four disks", lambda: start(23, disks=volumes(file))(), [
-        "has a GUID partition table\r\n", "has an MBR\r\n",
+        "has a GUID partition table\n", "has an MBR\n",
         "has a second GUID partition table, and the first is damaged",
         "  partition 1 at 0x22 +", "  partition 5 at ", "  FAT12 at 0x22, 3000 clusters",
         "FAT16 at 0x8, 5000 clusters", "FAT16 at 0x0, 4200 clusters", ", 66000 clusters",
         "FAT12 at 0x6, 1000 clusters", "\nfiles: 2422 checks, 0 failed"])
+    for seed in range(4):
+        yield (f"damaged disks, seed {seed}", lambda seed=seed: start(24, disks=damaged(seed))(),
+               ["\ndamaged disks: ", " checks, 0 failed", " files and directories"])
     for part, name, said in [
             (10, "a program that writes to its code", "write to memory that is read-only"),
             (11, "a program that writes to its constants", "write to memory that is read-only"),

@@ -2,6 +2,7 @@
 //! Partitions, files, programs that come from files, and the order of letters. The host makes the
 //! disks, each volume with the same files, and lists what it made in `scripts/test_firmware.py`.
 
+use core::fmt::Write as _;
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use lean_boot_uefi::devices::{BLOCK_IO, BlockIo, Media, PATH_UTILITIES, PathUtilities};
@@ -14,7 +15,9 @@ use lean_boot_uefi::{Address, Guid, Handle, Status};
 
 use crate::child;
 use crate::devices::{ask, protocol, text};
-use crate::guest::{ABORTED, NOWHERE, Options, at, call, conclude, handle, read, same, write};
+use crate::guest::{
+    ABORTED, Console, NOWHERE, Options, at, call, conclude, handle, read, same, write,
+};
 use crate::handles::{A, install, uninstall};
 use crate::images::{about, free, start};
 use crate::memory::pool;
@@ -750,4 +753,122 @@ fn collation() {
         ask!(order, from_fat(this, 4, to, bad));
     }
     same!(says(place, "SHIM"), true);
+}
+
+/// Random numbers from a fixed seed, by the method called xorshift.
+struct Numbers(u64);
+
+impl Numbers {
+    fn next(&mut self, below: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % below
+    }
+}
+
+/// Opens and reads everything below a directory, some levels deep. What a damaged disk holds may
+/// be anything, so all that counts is that each call ends, with a status that fits, and that
+/// no more is written than there is room for. Gives how many files and directories there were.
+fn walk(directory: Opened, data: Address, depth: u32) -> u64 {
+    let fits = [
+        DONE,
+        MISSING,
+        Status::DEVICE_ERROR,
+        Status::VOLUME_CORRUPTED,
+        Status::OUT_OF_RESOURCES,
+    ];
+    let mut seen = 0;
+    let mut name = [0_u16; (ROOM / 2) as usize];
+    let to = at(name.as_mut_ptr());
+    // A directory that names itself again and again has no end.
+    for _ in 0..40 {
+        let (status, size) = directory.read(ROOM - 2, to);
+        if status != DONE || size == 0 {
+            same!((status, size), (DONE, 0));
+            break;
+        }
+        seen += 1;
+        let is_directory = read::<FileInfo>(to).attributes & 0x10 != 0;
+        // The directory itself is listed in it.
+        if read::<u16>(to + 80) == u16::from(b'.') {
+            continue;
+        }
+        let mut found = 0;
+        let place = at(&raw mut found);
+        let calls = directory.calls();
+        let status = ask!(calls, open(directory.0, place, to + 80, 1, 0));
+        same!(fits.contains(&status), true);
+        if status != DONE {
+            continue;
+        }
+        let file = Opened(found);
+        if is_directory && depth > 0 {
+            seen += walk(file, data, depth - 1);
+        } else if !is_directory {
+            for from in [0, 65_000, u64::from(u32::MAX) - 9] {
+                same!(file.go(from), DONE);
+                write(data + 65_536, 0x5a_u8);
+                let (status, size) = file.read(65_536, data);
+                same!((fits.contains(&status), size <= 65_536), (true, true));
+                same!(read::<u8>(data + 65_536), 0x5a);
+            }
+        }
+        file.close();
+    }
+    seen
+}
+
+/// Reads all file systems of disks that the host has damaged, and damages them further.
+pub(crate) fn damaged() -> Status {
+    let before = free();
+    let (_, data) = pool(2, 65_537);
+    let (_, kept) = pool(2, 4096);
+    let (_, new) = pool(2, 4096);
+    let (found, count) = handles(&FILE_SYSTEM);
+    let mut numbers = Numbers(0x1234_5678_9abc_def1);
+    let mut seen = 0;
+    for &handle in &found[..count] {
+        let system = protocol(handle, &FILE_SYSTEM);
+        let volume = read::<FileSystem>(system);
+        let this = protocol(handle, &BLOCK_IO);
+        let io = read::<BlockIo>(this);
+        let media = read::<Media>(io.media);
+        let size = u64::from(media.block_size);
+        for round in 0..25 {
+            // The tables and the root are among the first blocks.
+            let block = numbers.next((media.last_block + 1).min(160));
+            same!(ask!(io, read(this, 0, block, size, kept)), DONE);
+            call!(copy_mem(new, kept, size));
+            // Some bits, or all of the block.
+            let changes = if round % 5 == 4 {
+                size
+            } else {
+                1 << (round % 5 * 2)
+            };
+            for _ in 0..changes {
+                write(new + numbers.next(size), numbers.next(256) as u8);
+            }
+            same!(ask!(io, write(this, 0, block, size, new)), DONE);
+            let mut root = 0;
+            if ask!(volume, open_volume(system, at(&raw mut root))) == DONE {
+                seen += walk(Opened(root), data, 2);
+                Opened(root).close();
+            }
+            // Most of the damage stays.
+            if round % 3 == 0 {
+                same!(ask!(io, write(this, 0, block, size, kept)), DONE);
+            }
+        }
+    }
+    for block in [data, kept, new] {
+        same!(call!(free_pool(block)), DONE);
+    }
+    same!((free(), seen > 0 || count == 0), (before, true));
+    let _ = conclude("damaged disks");
+    let _ = writeln!(
+        Console,
+        "{count} file systems, {seen} files and directories"
+    );
+    ABORTED
 }
