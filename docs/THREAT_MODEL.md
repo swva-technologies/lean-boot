@@ -2,8 +2,9 @@
 # Threat model
 
 Startup, the device tree reader, the page tables, the memory map, the handle table, the program
-loader, events and the boot services table are built. The promises of the reader, the page tables,
-the map, the handles and the loader are proved. The rest is not built yet: there, "proved" means that a statement in
+loader, events, the boot services table and the virtio devices are built. The promises of the
+reader, the page tables, the map, the handles, the loader and the queue, and those about what
+devices state, are proved. The rest is not built yet: there, "proved" means that a statement in
 [`Promises.lean`](../lean/LeanBoot/Promises.lean) will cover it once its step is done.
 
 ## What is protected
@@ -22,7 +23,7 @@ become one.
 | Attacker | Controls | What it wants | Answer |
 |---|---|---|---|
 | Whoever wrote the disk | Every byte of it: partition tables, FAT, file names, programs | Code in the guest, or a guest that never finishes booting | Proved cores for partitions, FAT and the program loader. The program itself is trusted once started, because nothing here checks signatures |
-| A compromised device backend | Every byte of the shared pool, at any time; the order, number and content of completions; the configuration registers; when interrupts come | Memory outside the pool, or confusion between requests | All queues and buffers lie in the pool. Each field is read once, copied out, then checked by the queue core. A completion counts only for a request that is pending |
+| A compromised device backend | Every byte of the shared pool, at any time; the order, number and content of completions; the configuration registers; when interrupts come | Memory outside the pool, or confusion between requests | All queues and buffers lie in the pool. Each field is read once, copied out, then checked by the queue core, or by the core for what devices state. A completion counts only for a request that is pending, and data only if the device says that it wrote all of it |
 | A backend that does nothing | Its own silence | To hang the guest | A time limit on every request, after which the device is reset and reported as failed |
 | Whoever wrote the device tree | All of it | Memory outside the tree, or RAM and registers that overlap | Proved reader and memory map. Odo writes the tree and is trusted to describe the machine truthfully; the proofs make a malformed tree harmless to parse, not a lying one true |
 | Whoever set a variable | Names, values, `BootOrder`, load options | A boot that never ends, or a full store that corrupts others | Proved store and boot order. Variables do not outlive the guest's power, so only a program in the same boot can set one |
@@ -74,16 +75,22 @@ handled correctly. A program's own use of a device is its own concern.
   that [`PLATFORM_CONTRACT.md`](PLATFORM_CONTRACT.md) describes.
 - That the specifications say what UEFI, FAT, virtio and the device tree standard mean.
   Review and real disks are the evidence.
+- That the drivers tell a device of no address but those that the queue core gave and the pages of
+  its queues. The tests ask QEMU for the addresses that its devices were given.
 - **All Rust and assembly in the firmware.** It calls the cores in the right order with
   the right buffers, carries out exactly what they answer, and turns on the page tables and
-  exceptions. Tests and review cover it, not proofs. In four places it also decides something on
+  exceptions. Tests and review cover it, not proofs. In six places it also decides something on
   data from outside:
   - `plan.rs` takes the first console, interrupt controller and timer that the proved reader
     found, and refuses a timer whose interrupt is not one of a processor's own. Whether their
     registers can be mapped is the core's answer.
   - `pointers.rs` decides whether a program's pointer can be used.
   - `events.rs` and `opens.rs` keep the events, and who uses which protocol.
-  - `protocols.rs` compares device paths, whose nodes it walks with a limit of 4,096 bytes.
+  - `protocols.rs` compares device paths, whose nodes it walks with a limit of 4,096 bytes, and
+    `paths.rs` takes them apart and describes them. They come from programs.
+  - `virtio.rs` and the drivers below it follow the order in which a device is started, compare
+    registers that they read back, and give up when time is over.
+  - `text.rs` turns a program's text into what a terminal understands.
 
 **What the page mapping core leaves to Rust.** The core decides what is mapped and with which
 rights, and writes the tables. Its proof covers the entries as the processor reads them, by a walk
@@ -100,10 +107,11 @@ that `Promises.lean` spells out. Outside the proof are:
   for the use that decision D8 names, and `services.rs` asks for that use only for memory that a
   program allocates as code.
 
-`unsafe` is in twelve files of the firmware. `scripts/check_unsafe.py` lists them, each with its
+`unsafe` is in fifteen files of the firmware. `scripts/check_unsafe.py` lists them, each with its
 number of uses, and fails if either changes. They hold startup, turning on and
-changing the page tables, device registers, the processor's own registers, calls into programs, pointers from
-programs, the one shared state, and the faces of the five cores. QEMU does not model
+changing the page tables, device registers, memory that devices share, the processor's own
+registers, calls into programs, pointers from programs, the one shared state, and the faces of the
+seven cores. QEMU does not model
 caches, so the cache maintenance at startup and after loading a program is held by review alone.
 
 The hand-back to Odo in step 8 lists each Rust module that handles raw pointers.

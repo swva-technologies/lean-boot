@@ -100,6 +100,7 @@ pub(crate) fn test() {
         ),
         0
     );
+    same!(read::<u64>(at(&raw const length)), 0);
 
     let endless = [4_u8, 4, 3, 0, 0, 0, 0, 0];
     for bad in [0, NOWHERE, at(&endless)] {

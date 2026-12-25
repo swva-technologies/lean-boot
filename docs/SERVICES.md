@@ -5,7 +5,7 @@ Every UEFI service, and every protocol EBBR names or a boot loader is likely to 
 The first release follows UEFI 2.11, reduced to EBBR 2.4.0 (11 March 2026, the latest
 release when this was written on 24 December 2026).
 
-- **Yes**: implemented. The number is the plan's step. Those of steps 1 to 4
+- **Yes**: implemented. The number is the plan's step. Those of steps 1 to 5
   are built.
 - **Unsupported**: the function exists and returns `EFI_UNSUPPORTED`, or the other error
   named.
@@ -82,13 +82,13 @@ work as UEFI says; `BootNext` is deleted before its option starts. `OsIndication
 | Protocol | State | Notes |
 |---|---|---|
 | `EFI_LOADED_IMAGE_PROTOCOL`, `EFI_LOADED_IMAGE_DEVICE_PATH_PROTOCOL` | Yes, 4 | on each image |
-| `EFI_DEVICE_PATH_PROTOCOL` | Yes, 5 | on each device and partition |
-| `EFI_DEVICE_PATH_UTILITIES_PROTOCOL` | Yes, 5 | |
-| `EFI_DEVICE_PATH_TO_TEXT_PROTOCOL` | Yes, 5 | required by EBBR |
-| `EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL` | Yes, 5 | UTF-8 and terminal control sequences on the virtio console; the debug console before that |
-| `EFI_SIMPLE_TEXT_INPUT_PROTOCOL`, `EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL` | Yes, 5 | both required by EBBR |
+| `EFI_DEVICE_PATH_PROTOCOL` | Yes, 5 | on each device, and in 6 on partitions. A virtio device's path is one node, `VenHw` with EDK II's GUID for them and the address of its registers |
+| `EFI_DEVICE_PATH_UTILITIES_PROTOCOL` | Yes, 5 | a path is at most 4,096 bytes long |
+| `EFI_DEVICE_PATH_TO_TEXT_PROTOCOL` | Yes, 5 | required by EBBR. Nodes that a guest here can have get their own text, and all others UEFI's general form |
+| `EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL` | Yes, 5 | UTF-8 and terminal control sequences on the virtio console, or on the debug console if there is none. One mode of 80 columns and 25 rows |
+| `EFI_SIMPLE_TEXT_INPUT_PROTOCOL`, `EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL` | Yes, 5 | both required by EBBR. ASCII, and the keys that have a scan code. A terminal does not tell of keys that are held down. 64 keys can wait, and 8 functions can be told of keys |
 | `EFI_BLOCK_IO_PROTOCOL` | Yes, 5 | on disks, and in 6 on partitions. Writes are passed on, since a boot loader may update its own state; the firmware itself never writes |
-| `EFI_RNG_PROTOCOL` | Yes, 5 | if there is an entropy device |
+| `EFI_RNG_PROTOCOL` | Yes, 5 | if there is an entropy device. One algorithm, `EFI_RNG_ALGORITHM_RAW` |
 | `EFI_SIMPLE_FILE_SYSTEM_PROTOCOL`, `EFI_FILE_PROTOCOL` | Yes, 6 | FAT12, FAT16, FAT32; read-only, so a write returns `EFI_WRITE_PROTECTED` |
 | `EFI_UNICODE_COLLATION_PROTOCOL` | Yes, 6 | required by EBBR. English, upper and lower case as FAT needs them |
 | `EFI_HII_DATABASE_PROTOCOL`, `EFI_HII_STRING_PROTOCOL` | Yes, 7 | required by EBBR "by EFI shell and for compliance testing". No boot loader we know of needs them; see the open point in [`DECISIONS.md`](DECISIONS.md) |
@@ -178,3 +178,20 @@ as numbers and never follows them, but for the four protocols the table names.
 | `CopyMem`, `SetMem` | source: read. Destination: write. Otherwise nothing is done |
 | `SetWatchdogTimer`, `ResetSystem` | the text is not read |
 | `GetNextMonotonicCount` | the place: write |
+
+The protocols of step 5. Each function first checks that its first argument is the protocol's own
+address, or gives `EFI_INVALID_PARAMETER`.
+
+| Call | Checked |
+|---|---|
+| `ReadBlocks`, `WriteBlocks` | nothing to do is no error. Then the medium, a disk that cannot be written, the size, the blocks, and last the buffer: write for a read, all of it, and read for a write |
+| `FlushBlocks`, `Reset` of any protocol | no other pointers |
+| `GetRNG` | algorithm: read, if not 0. Buffer: write, all of it |
+| `GetInfo` of random numbers | size: read and write. List: write, if it is large enough |
+| `OutputString`, `TestString` | the string: read, up to its zero, before anything is printed. One without an end within 2^20 characters is refused |
+| `QueryMode` | columns and rows: write |
+| `SetMode`, `SetAttribute`, `ClearScreen`, `SetCursorPosition`, `EnableCursor` | no other pointers |
+| `ReadKeyStroke`, `ReadKeyStrokeEx` | the place: write, before a key is taken |
+| `SetState` | the state: read |
+| `RegisterKeyNotify`, `UnregisterKeyNotify` | the key: read. The function: code. The place: write. A registration is one that was given out |
+| Device path utilities, and paths to text | these have no such first argument and no status, so they answer 0. Each path and node: read, within 4,096 bytes, and copied before the answer is written |

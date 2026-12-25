@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Plan
 
-**Status (25 December 2026, version 0.5.0):** steps 1 to 4 are merged. The page mapping core,
-row 4.6, is complete and in review: the promises about the page tables are kept, and the Rust
-that decided what to map is gone. Step 5 starts when it is merged.
+**Status (25 December 2026, version 0.6.0):** steps 1 to 4 are merged, with the page mapping
+core, row 4.6. Step 5 is complete and in review: the promises about the virtio queue are kept,
+and programs have disks, a console and random numbers. Step 6 starts when it is merged.
 
 Steps run in this order. Each is one or more pull requests and starts when the one above
 is merged. A row uses only rows above it. A core goes into the firmware together with its
@@ -71,7 +71,7 @@ which take pointers, came with the boot services table in row 4.4.
 | Row | Work | Done when |
 |---|---|---|
 | 5.1 | The queue core, driver side | `Virtqueue.Promise` is kept |
-| 5.2 | Finding devices, agreeing features, setting up queues in the restricted pool, time limits and reset | works with and without a pool in the device tree; every address written lies in the pool |
+| 5.2 | Finding devices, agreeing features, setting up queues in the restricted pool, time limits and reset. What a device states is judged by a small core of its own (D33) | works with and without a pool in the device tree; every address written lies in the pool |
 | 5.3 | Block, with several requests in flight; block I/O protocol | reads agree with the disk's file |
 | 5.4 | Console, output batched; text input and output protocols; device paths | a session by script |
 | 5.5 | Entropy; the random number protocol | bytes arrive |

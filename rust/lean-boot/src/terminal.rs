@@ -325,8 +325,26 @@ fn show_mode(s: &mut State) -> Result<(), Status> {
     s.reach.store(s.devices.terminal.mode, mode)
 }
 
-/// `Reset` of the output.
+/// Starts a console again that has failed.
+fn revive(s: &mut State) -> Result<(), Status> {
+    match &mut s.devices.console {
+        Some(console) if !console.driver.works() => {
+            let restarted = console.driver.restart();
+            restarted.map_err(|_| Status::DEVICE_ERROR)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// `Reset` of the output. Like that of the input, it brings a console back that has failed.
 extern "efiapi" fn reset(this: Address, _extended: u8) -> Status {
+    let revived = serve(|s| {
+        check_output(s, this)?;
+        revive(s)
+    });
+    if revived != Status::SUCCESS {
+        return revived;
+    }
     draw(this, |screen, out| {
         screen.reset(out);
         Ok(())
@@ -466,13 +484,7 @@ extern "efiapi" fn reset_input(this: Address, _extended: u8) -> Status {
         s.devices.listen(&mut s.events);
         let terminal = &mut s.devices.terminal;
         (terminal.keys, terminal.begun, terminal.due) = Default::default();
-        match &mut s.devices.console {
-            Some(console) if !console.driver.works() => {
-                let restarted = console.driver.restart();
-                restarted.map_err(|_| Status::DEVICE_ERROR)
-            }
-            _ => Ok(()),
-        }
+        revive(s)
     })
 }
 

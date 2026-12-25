@@ -13,7 +13,7 @@ use lean_boot_uefi::protocols::DEVICE_PATH;
 use lean_boot_uefi::{Address, Guid, Handle, Status};
 
 use crate::protocols::{install, protocol};
-use crate::registers::{Console, Registers};
+use crate::registers::{self, Console, Registers};
 use crate::shared::{Around, Shared};
 use crate::state::State;
 use crate::terminal::Terminal;
@@ -21,10 +21,9 @@ use crate::{block, processor, random, terminal};
 
 /// The most disks.
 const DISKS: usize = 4;
-/// The most devices: the disks, a console and a source of entropy.
-const MOST: usize = DISKS + 2;
 /// The most areas, those of devices that did not start among them.
-const AREAS: usize = MOST + 10;
+const AREAS: usize = registers::MOST;
+const _: () = assert!(AREAS >= DISKS + 2);
 
 /// A device that programs use.
 pub(crate) struct Device<D> {

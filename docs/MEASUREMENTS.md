@@ -136,20 +136,67 @@ Both versions give the specification's answers to 12,362 calls in 120 lives of p
 from a fixed seed. After each call, how five pages may be used is read from the entries as the
 processor reads them, and compared too.
 
-## The firmware (version 0.5.0)
+## Virtio (version 0.6.0)
+
+Instructions for one call.
+
+| A queue of 64 descriptors | From Lean | in Rust |
+|---|---|---|
+| Start | 2,420 | 44 |
+| Make the first request, of three buffers | 209 | 284 |
+| Make the last, with 20 pending | 405 | 444 |
+| See that nothing is new | 55 | 29 |
+| Take a completion | 79 | 45 |
+| Refuse a false one | 62 | 26 |
+
+| What devices state | From Lean | in Rust |
+|---|---|---|
+| Check a transfer | 29 | 46 |
+| Find its sector | 21 | 20 |
+| Judge a completion | 22 | 17 |
+| Read a key of 6 bytes | 130 | 265 |
+
+A start clears the memory of all 64 requests, once for each queue.
+
+| | Queue | What devices state |
+|---|---|---|
+| Machine code of the core, linked alone | 1,188 bytes | 1,316 bytes |
+| Rounds of all loops in one call, on any input, proved | at most 64 | none |
+| Specification, lines | 140 | 239 |
+| Running core, lines | 143 | 142 |
+| Proofs, lines | 1,585 in 63 theorems | 426 in 25 theorems |
+
+Both versions of each give the specifications' answers: 9,360 for queues whose backend writes what
+it likes, and 12,600 for what devices state.
+
+**What the devices cost.** An access of a device's register is an exit from the guest, so QEMU's own
+trace counts them. The numbers vary a little from run to run.
+
+| | Accesses of virtio registers |
+|---|---|
+| A start with three disks, a console and entropy, and an end with nothing to boot | 263, and 7 of `QueueNotify`. 96 of the first look at the board's 32 slots |
+| 739 requests to disks, in the part of the test program about disks | 310 of `QueueNotify` and 249 of `InterruptACK` |
+
+Several requests at a time so take fewer than one of each per request. Each interrupt also takes
+two accesses of the interrupt controller.
+
+## The firmware (version 0.6.0)
 
 | | Bytes |
 |---|---|
-| Image file | 199,392 |
-| Memory it takes, `image_size` | 1,093,632 |
+| Image file | 282,704 |
+| Memory it takes, `image_size` | 1,179,648 |
 | of that, page tables | 524,288 |
 | of that, what their core remembers | 12,288 |
 | of that, stacks and their guard page | 274,432 |
+| Outside of it, for each disk | 266,240 |
+| for the console, and for entropy | 12,288 and 4,096 |
 
 A program runs on the firmware's stack of 256 KiB. UEFI asks for 128 KiB.
 
-On QEMU's `virt` board with 1 GiB of RAM, 6 of the 128 page tables are used at the start, and
-the memory map has 6 of its 1,024 entries.
+On QEMU's `virt` board with 1 GiB of RAM and no devices, 6 of the 128 page tables are used at the
+start.
 
-**The test program.** It makes 1,146 checks, on QEMU's `virt` board and, by hand, on an emulated
+**The test program.** It makes 1,711 checks on QEMU's `virt` board, and more in sessions in which a
+script types. The 1,119 of them that need no device were also made, by hand, on an emulated
 Raspberry Pi 5, whose interrupt controller is a GIC-400. All pass on both.

@@ -175,7 +175,7 @@ const MIDDLE: u32 = 0x8080_8080;
 /// The first interrupt of a device, and the end of them.
 const DEVICES: core::ops::Range<u32> = 32..1020;
 /// The most devices whose interrupts are on.
-const MOST: usize = 8;
+pub(crate) const MOST: usize = 16;
 // `plan::interrupts` checks that the controller has every register used here.
 const _: () = assert!(TRIGGERS as u64 + 256 == plan::DISTRIBUTOR_EXTENT);
 const _: () = assert!(FINISH as u64 + 4 == plan::INTERFACE_EXTENT);
@@ -282,7 +282,9 @@ impl Interrupts {
     }
 
     /// Keeps an interrupt of a device from coming.
-    pub(crate) fn disable(&self, number: u32) {
+    pub(crate) fn disable(&mut self, number: u32) {
+        let places = self.on.iter_mut().filter(|place| **place == number);
+        places.for_each(|place| *place = 0);
         let (at, place) = word(number, 32);
         let bit = 1_u32.wrapping_shl(place);
         self.set(self.distributor, DISABLE.wrapping_add(at), bit);

@@ -165,6 +165,11 @@ extern "efiapi" fn next_instance(place: Address, size_place: Address) -> Address
         let path: Address = s.reach.load(place).ok()?;
         s.reach.can_store::<Address>(place).ok()?;
         s.reach.can_store::<u64>(size_place).ok()?;
+        if path == 0 {
+            // After the last one.
+            s.reach.store(size_place, 0_u64).ok()?;
+            return None;
+        }
         let whole = path_bytes(&s.reach, path).ok()?;
         let mut new = Copied::new();
         let mut rest = whole;
