@@ -267,7 +267,7 @@ fn queue_calls<Q: Queues>() -> Option<[u64; 6]> {
         length: 1 << 20,
     });
     let part = |at: u64, length| Buffer {
-        start: at + (1 << 30),
+        start: at.wrapping_add(1 << 30),
         length,
     };
     let buffers = black_box([part(0, 16), part(4096, 1 << 16), part(16, 1)]);
