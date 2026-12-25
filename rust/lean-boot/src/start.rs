@@ -20,13 +20,14 @@ use lean_boot_tree::{Findings, Kind};
 use lean_boot_uefi::tpl;
 
 use crate::devices::{self, Devices};
+use crate::filesystems::Volumes;
 use crate::images::{self, Images};
 use crate::pointers::Reach;
 use crate::registers::{Console, Interrupts};
 use crate::shared::Around;
 use crate::state::{self, HANDLE_WORDS, LOADER_WORDS, State};
 use crate::time::{self, Clock};
-use crate::{pages, path_services, processor, system, terminal};
+use crate::{collation, pages, path_services, processor, system, terminal};
 
 /// Findings there is room for. QEMU's `virt` board has 39.
 const FINDINGS: usize = 256;
@@ -262,6 +263,8 @@ struct Memory {
     handles: [u64; HANDLE_WORDS],
     /// For the program loader.
     loader: [u64; LOADER_WORDS],
+    /// For what is on the disks.
+    volumes: Volumes,
 }
 
 /// Where the parts of the running image are.
@@ -295,6 +298,7 @@ extern "C" fn begin(tree: *const u8, asked: u64) -> ! {
         tables: Words::EMPTY,
         handles: [0; _],
         loader: [0; _],
+        volumes: Volumes::new(),
     };
     let memory = &raw mut MEMORY;
     // SAFETY: `begin` is entered once, so this is the only reference there ever is.
@@ -387,6 +391,7 @@ fn boot(tree: &'static [u8], memory: &'static mut Memory, asked: u64) -> Result<
         events: Events::new(),
         clock: Clock::start(interrupts),
         devices: Devices::new(),
+        volumes: &mut memory.volumes,
         images: Images::new(),
         loader: &mut memory.loader,
         system: 0,
@@ -397,6 +402,7 @@ fn boot(tree: &'static [u8], memory: &'static mut Memory, asked: u64) -> Result<
         system::make(s, tree)?;
         images::name_firmware(s, &image.whole())?;
         path_services::make(s)?;
+        collation::make(s)?;
         let around = Around {
             findings: &findings,
             tree: &place,

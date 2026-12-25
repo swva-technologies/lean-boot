@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Programs: loading them from memory, starting and ending them (UEFI 2.11, section 7.4).
+//! Programs: loading them from memory and from files, starting and ending them (UEFI 2.11, section 7.4).
 //!
 //! What to copy where, and which words to relocate, is decided by the proved core behind
 //! [`lean_boot_loader`]. Here its plan is carried out.
@@ -10,14 +10,15 @@ use core::ops::Range;
 use lean_boot_loader::{Access, Next, Part, Refusal};
 use lean_boot_mapping::{Need, PAGE, Use};
 use lean_boot_memory::{Kind, Place};
+use lean_boot_uefi::files::{LOAD_FILE, LOAD_FILE_2};
 use lean_boot_uefi::protocols::{DEVICE_PATH, LOADED_IMAGE, LOADED_IMAGE_DEVICE_PATH, LoadedImage};
-use lean_boot_uefi::{Address, Handle, Status};
+use lean_boot_uefi::{Address, Guid, Handle, Status};
 
 use crate::protocols::{install, locate_path, path_bytes, protocol, take};
 use crate::registers::Console;
 use crate::services::serve;
 use crate::state::{State, with};
-use crate::{calls, controllers, processor, time};
+use crate::{calls, controllers, files, processor, time};
 
 /// How many programs can be loaded at a time.
 pub(crate) const IMAGES: usize = 16;
@@ -393,29 +394,93 @@ fn connect_changed(count: u64) {
     }
 }
 
-/// `LoadImage`.
+/// Loads a program from a block of the firmware's that holds its file, and gives the block back.
+fn load_block(
+    s: &mut State,
+    parent: Handle,
+    path: Address,
+    (at, size): (Address, u64),
+    place: Address,
+) -> Result<(), Status> {
+    let loaded = load(s, parent, path, at..at.saturating_add(size));
+    let _ = s.memory.free_pool(at);
+    s.reach.store(place, loaded?)
+}
+
+/// `LoadImage`. The file is in memory, or the path names one in a file system of the firmware's,
+/// or a program has a way to load what the path names.
 pub(crate) extern "efiapi" fn load_image(
-    _boot_policy: u8,
+    boot_policy: u8,
     parent: Handle,
     path: Address,
     source: Address,
     size: u64,
     place: Address,
 ) -> Status {
-    serve(|s| {
+    let mut missing = false;
+    let done = serve(|s| {
         s.reach.can_store::<Handle>(place)?;
         let parent_is_image = s.handles.find(parent, protocol(LOADED_IMAGE)).is_ok();
         if !parent_is_image || (path == 0 && source == 0) {
             return Err(Status::INVALID_PARAMETER);
         }
         if source == 0 {
-            // No device has files yet.
-            return Err(Status::NOT_FOUND);
+            let file = files::read_whole(s, path);
+            missing = file.is_err();
+            return load_block(s, parent, path, file?, place);
         }
         let end = source.checked_add(size).ok_or(Status::INVALID_PARAMETER)?;
         let handle = load(s, parent, path, source..end)?;
         s.reach.store(place, handle)
-    })
+    });
+    if !missing {
+        return done;
+    }
+    // The second protocol is never for a boot option.
+    for guid in [LOAD_FILE_2, LOAD_FILE] {
+        if guid == LOAD_FILE_2 && boot_policy != 0 {
+            continue;
+        }
+        if let Ok(file) = ask_program(guid, boot_policy, path) {
+            return serve(|s| load_block(s, parent, path, file, place));
+        }
+    }
+    done
+}
+
+/// Has a program load what a path names, into new memory. Gives the address and the size.
+fn ask_program(guid: Guid, boot_policy: u8, path: Address) -> Result<(Address, u64), Status> {
+    let mut found = (0, 0, 0);
+    let known = serve(|s| {
+        let (handle, rest) = locate_path(s, protocol(guid), path)?;
+        let interface = s.handles.find(handle, protocol(guid));
+        let interface = interface.map_err(|_| Status::NOT_FOUND)?;
+        let function: Address = s.reach.load(interface)?;
+        if !s.reach.is_code(function) {
+            return Err(Status::NOT_FOUND);
+        }
+        found = (function, interface, rest);
+        Ok(())
+    });
+    known.done()?;
+    let (function, interface, rest) = found;
+    let mut size = 0;
+    let told = calls::load_file(function, interface, rest, boot_policy, &mut size, 0);
+    if told != Status::BUFFER_TOO_SMALL {
+        return Err(Status::NOT_FOUND);
+    }
+    let (room, mut at) = (size, 0);
+    let allocated = serve(|s| {
+        at = s.memory.allocate_pool(Kind::BOOT_DATA, room)?;
+        Ok(())
+    });
+    allocated.done()?;
+    let done = calls::load_file(function, interface, rest, boot_policy, &mut size, at);
+    if done == Status::SUCCESS && size <= room {
+        return Ok((at, size));
+    }
+    let _ = serve(|s| s.memory.free_pool(at));
+    Err(Status::NOT_FOUND)
 }
 
 /// `StartImage`. It comes back when the program has ended and drivers are connected to what it

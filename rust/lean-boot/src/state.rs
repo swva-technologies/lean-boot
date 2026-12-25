@@ -15,6 +15,7 @@ use lean_boot::opens::{Changes, Uses, Watches};
 use lean_boot_handles::Table;
 
 use crate::devices::Devices;
+use crate::filesystems::Volumes;
 use crate::images::Images;
 use crate::pointers::Reach;
 use crate::processor;
@@ -47,6 +48,8 @@ pub(crate) struct State {
     pub(crate) clock: Clock,
     /// The devices.
     pub(crate) devices: Devices,
+    /// Partitions, file systems and files.
+    pub(crate) volumes: &'static mut Volumes,
     /// Programs.
     pub(crate) images: Images,
     /// Words for the program loader.

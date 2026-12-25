@@ -125,11 +125,7 @@ impl Disk {
     ///
     /// They cannot.
     pub fn check(&self, first: u64, length: u64) -> Result<(), Refusal> {
-        match calls::refusal(self.blocks, self.size.into(), first, length) {
-            0 => Ok(()),
-            1 => Err(Refusal::Size),
-            _ => Err(Refusal::Outside),
-        }
+        check(self.blocks, self.size, first, length)
     }
 
     /// The next part of a transfer that passed [`Self::check`], after `done` bytes.
@@ -140,6 +136,20 @@ impl Disk {
             sector: calls::sector(self.size.into(), first, done),
             bytes: calls::piece(self.largest, left),
         })
+    }
+}
+
+/// Whether `length` bytes from block `first` on can be read or written, where there are so many
+/// blocks of `size` bytes: those of a disk, or of a part of one.
+///
+/// # Errors
+///
+/// They cannot.
+pub fn check(blocks: u64, size: u32, first: u64, length: u64) -> Result<(), Refusal> {
+    match calls::refusal(blocks, size.into(), first, length) {
+        0 => Ok(()),
+        1 => Err(Refusal::Size),
+        _ => Err(Refusal::Outside),
     }
 }
 

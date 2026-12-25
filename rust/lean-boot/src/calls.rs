@@ -13,6 +13,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use lean_boot::events::Notification;
 use lean_boot_uefi::devices::{KeyData, KeyNotify};
+use lean_boot_uefi::files::LoadFile;
 use lean_boot_uefi::protocols::{Offer, Stop, Unload};
 use lean_boot_uefi::tables::Notify;
 use lean_boot_uefi::{Address, Handle, Status};
@@ -188,6 +189,22 @@ pub(crate) fn unload(function: Address, image: Handle) -> Status {
     let function = function!(function, Unload);
     // SAFETY: the program gave the function for this.
     unsafe { function(image) }
+}
+
+/// Calls `LoadFile` of a program.
+pub(crate) fn load_file(
+    function: Address,
+    interface: Address,
+    path: Address,
+    boot_policy: u8,
+    size: &mut u64,
+    data: Address,
+) -> Status {
+    let function = function!(function, LoadFile);
+    let size = ptr::from_mut(size).expose_provenance() as u64;
+    // SAFETY: the program installed the function for this. It writes the size, and as many bytes
+    // to the memory as the size said.
+    unsafe { function(interface, path, boot_policy, size, data) }
 }
 
 /// Calls a function that waits for a key.

@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod devices;
+pub mod files;
 pub mod protocols;
 pub mod tables;
 
@@ -48,6 +49,8 @@ impl Status {
     pub const WRITE_PROTECTED: Self = Self::error(8);
     /// `EFI_OUT_OF_RESOURCES`.
     pub const OUT_OF_RESOURCES: Self = Self::error(9);
+    /// `EFI_VOLUME_CORRUPTED`.
+    pub const VOLUME_CORRUPTED: Self = Self::error(10);
     /// `EFI_MEDIA_CHANGED`.
     pub const MEDIA_CHANGED: Self = Self::error(13);
     /// `EFI_NOT_FOUND`.
@@ -58,6 +61,8 @@ impl Status {
     pub const ALREADY_STARTED: Self = Self::error(20);
     /// `EFI_WARN_UNKNOWN_GLYPH`, which is a warning.
     pub const WARN_UNKNOWN_GLYPH: Self = Self(1);
+    /// `EFI_WARN_DELETE_FAILURE`, which is a warning.
+    pub const WARN_DELETE_FAILURE: Self = Self(2);
 
     /// An error has the highest bit set.
     const fn error(number: u64) -> Self {

@@ -8,9 +8,15 @@ mod block;
 #[cfg(target_os = "none")]
 mod calls;
 #[cfg(target_os = "none")]
+mod collation;
+#[cfg(target_os = "none")]
 mod controllers;
 #[cfg(target_os = "none")]
 mod devices;
+#[cfg(target_os = "none")]
+mod files;
+#[cfg(target_os = "none")]
+mod filesystems;
 #[cfg(target_os = "none")]
 mod images;
 #[cfg(target_os = "none")]
