@@ -158,4 +158,13 @@ theorem clock_date_core : Core.Clock.reader.Promise := Core.Clock.reader_kept
 `Spec.Clock.count_date` and `Spec.Clock.date_right`. -/
 theorem clock_count_core : Core.Clock.counter.Promise := Core.Clock.counter_kept
 
+/-- The eight linked calls that read a list of packages, or one package. -/
+theorem packages_core : Core.Hii.caller.Promise := Core.Hii.caller_kept
+
+/-- The linked call that finds a string, however many numbers stand for one another. -/
+theorem packages_string_core : Core.Hii.follower.Promise := Core.Hii.follower_kept
+
+/-- What the firmware makes of lists and packages, whatever is in them. -/
+theorem packages_safe : Hii.Promise Core.Hii.packages := Core.Hii.packages_kept
+
 end LeanBootAudit

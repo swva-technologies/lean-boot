@@ -47,3 +47,6 @@ import LeanBoot.Refinement.LoadOption
 import LeanBoot.Spec.Clock
 import LeanBoot.Core.Clock
 import LeanBoot.Refinement.Clock
+import LeanBoot.Spec.Hii
+import LeanBoot.Core.Hii
+import LeanBoot.Refinement.Hii
