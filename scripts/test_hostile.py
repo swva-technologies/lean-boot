@@ -163,8 +163,6 @@ def verdict(machine, size, lies=False):
     said = machine.said
     if machine.status:
         return f"QEMU itself failed, with status {machine.status}"
-    if not lies and outcome(machine) == "silent":
-        return "the firmware says nothing"
     if "panicked" in said or "overflow" in said:
         return "the firmware panics"
     fault = re.search(r"fault: (.*)\n.*firmware's start \+ (0x[0-9a-f]+)", said)
@@ -175,6 +173,8 @@ def verdict(machine, size, lies=False):
         return None if lies and known else f"a fault of the firmware: {fault[1]}"
     if not (machine.ended or machine.asleep or machine.left):
         return "it does not come to an end"
+    if not lies and outcome(machine) == "silent":
+        return "it ends and does not say why"
     return None
 
 
