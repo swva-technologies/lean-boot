@@ -1,9 +1,10 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Plan
 
-**Status (25 December 2026, version 0.9.0):** steps 1 to 7 are merged, with the page mapping
-core, row 4.6, the move to Lean 4.37.1 (D38) and the core for HII packages, row 7.6. Step 8 is in review.
-Its budgets are agreed and are gates (D61). Step 9 starts when it is merged.
+**Status (26 December 2026, version 0.9.1):** steps 1 to 8 are merged, with the page mapping
+core, row 4.6, the move to Lean 4.37.1 (D38) and the core for HII packages, row 7.6. Odo pins
+`c4baabf53568e8042e1b462431ed94adf3294f66`, version 0.9.0. Step 9, the design for Secure
+Boot and persistent variables, is decided (D62 to D64), and steps 10 and 11 come from it.
 
 Steps run in this order. Each is one or more pull requests and starts when the one above
 is merged. A row uses only rows above it. A core goes into the firmware together with its
@@ -110,10 +111,36 @@ the platform contract with the smallest RAM; the service table; the exact theore
 measurements; and everything trusted or unproved, with each Rust module that handles raw
 pointers.
 
-## Step 9. A proposal for Secure Boot and persistent variables
+## Step 9. A design for Secure Boot and persistent variables
 
 A document for the maintainer: what each protects, the signature code it needs, how that
-code would be proved, and where keys and variables would live.
+code would be proved, and where keys and variables would live. It is
+[`SECURE_BOOT_AND_VARIABLES.md`](SECURE_BOOT_AND_VARIABLES.md). The maintainer made its
+choices on 26 December 2026, and steps 10 and 11 follow from them.
+
+## Step 10. Secure Boot
+
+Each core comes with its proof.
+
+| Row | Work | Done when |
+|---|---|---|
+| 10.1 | Small blocks of memory no longer take an entry of the map each. Cada's slot pool is the first candidate | the three images hold no more than half of the map with Secure Boot on |
+| 10.2 | SHA-256, from Odo (D63) | its promise is kept, and its cost is measured |
+| 10.3 | What is hashed, the decision for the image's list, and the loader's new promise | the promises are kept |
+| 10.4 | The page in the image, the script that fills it in, the check in `LoadImage`, the variables | the three images start with Secure Boot on; changed programs are refused; a planted fault that skips the check is caught |
+| 10.5 | SLH-DSA's verification, and the script that makes keys and signs | the promise is kept; NIST's published test vectors agree |
+| 10.6 | The signed list | a new shim starts after a list for it is signed, with the same image; a list that is changed, too old or signed by another key is refused |
+
+## Step 11. Persistent variables
+
+It needs nothing from step 10. Odo has to provide the disk, its pool and the reserved mark before a guest there can use it. QEMU is
+enough to build and test it.
+
+| Row | Work | Done when |
+|---|---|---|
+| 11.1 | The format of the disk, with its two copies, and the platform contract for it | the promises are kept, and Odo knows what to provide |
+| 11.2 | Finding the disk, loading at the start, and saving before the system runs | `BootNext` works once; a power cut at any write leaves a guest that boots; a disk with other data on it is left alone |
+| 11.3 | Saving at run time, with the store's changed promise | the three distributions change the boot order and it holds after a restart; a device that does not answer costs a caller no more than the time limit; hibernation loses no data |
 
 ## Conditions the promises carry
 
@@ -173,6 +200,6 @@ places where the exact statement says something the brief did not spell out.
 | A pinned image goes away from its host | the test then fails and says so. Another image is pinned in its place |
 | QEMU does not model caches, so the maintenance at startup and after loading a program is untested | review now; run on Odo or on a Raspberry Pi 5 under another hypervisor as soon as one can |
 | Odo's board differs from QEMU | the contract's sections 8 and 9; run on Odo as soon as it can start a guest |
-| A boot loader keeps so many pool blocks that the map is full, since each block is an entry (D19) | the three distributions reach 131 of 1,024 entries. If one ever comes close, Cada's allocator can take the map's place, or its size can grow |
+| A boot loader keeps so many pool blocks that the map is full, since each block is an entry (D19) | the three distributions reach 131 of 1,024 entries. With Secure Boot on, which only a prototype for step 9 did, Fedora fills the map and Ubuntu comes to 980. Before that is built, Cada's allocator takes the map's place, or its size grows |
 | `reserve-x18` is an option that Rust 1.94.1 warns about and a later Rust may refuse (D52) | the toolchain is pinned, and `check_image.py` reads the machine code. A newer Rust needs another way to say it |
 | A distribution's boot loader needs a service EBBR leaves out | none of the three does |

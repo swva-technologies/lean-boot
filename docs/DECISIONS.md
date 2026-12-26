@@ -68,6 +68,9 @@ them by saying so. Numbers are never reused.
 | D59 | `image.sha256` states the image's digest. A gate builds the image in two directories and compares all three | Default |
 | D60 | Instructions are counted by the processor's own counter, in a build with the feature `counted` that is never released | Default |
 | D61 | The image's size, its memory, and the instructions and device accesses until the first program have budgets, about 25 % above version 0.9.0. CI fails above them | Maintainer |
+| D62 | Secure Boot will allow programs by a list of hashes in the image, and by lists that the owner of the guest signs with a key of their own. Not built yet; the design is in [`SECURE_BOOT_AND_VARIABLES.md`](../planning/SECURE_BOOT_AND_VARIABLES.md) | Maintainer |
+| D63 | Odo's proved SHA-256 (its specification, core and proof) is released under the MIT license as well, so that it can be used here. It is the only code taken from Odo | Maintainer |
+| D64 | Variables that survive a restart will live on a small virtio disk of their own, which the device tree marks as reserved and the runtime part writes. Not built yet; the design is in the same document as D62 | Maintainer |
 
 ## D2 — How a core is linked
 

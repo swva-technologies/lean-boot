@@ -10,7 +10,7 @@ only: status and order of work are in `planning/PLAN.md`, decisions in
 lean-boot is a UEFI firmware that runs inside the guests of Odo, a virtual machine
 monitor for the seLe4n microkernel. It reads a disk, finds a boot loader and starts it.
 Decisions on outside data are made by cores proved in Lean and linked into Rust.
-Lean 4.37.1, workspace version `0.9.0`.
+Lean 4.37.1, workspace version `0.9.1`.
 
 ## Commands
 
@@ -34,9 +34,9 @@ scripts/measure.py         # what a start costs, for the documents
   firmware may cost its own guest and nothing else.
 - **The device tree is the only description of the machine.** Hard-code no address, no
   interrupt number and no RAM size. `docs/PLATFORM_CONTRACT.md` is the whole contract.
-- **Out of scope until the maintainer decides:** Secure Boot, variables that survive a
-  restart, network boot, capsule updates, TPM, ACPI, graphics, a shell, option ROMs and
-  booting from optical images. Leave no stubs for them.
+- **Out of scope until the maintainer decides:** network boot, capsule updates, TPM, ACPI,
+  graphics, a shell, option ROMs and booting from optical images. Leave no stubs for them.
+  Secure Boot and variables that survive a restart are built only as decisions D62 to D64 say.
 
 ## Proofs
 
@@ -87,7 +87,7 @@ scripts/measure.py         # what a start costs, for the documents
 - Tools: Cargo and the `llvm-tools` of its toolchain, Lake, the C compiler in Lean's
   toolchain, Python 3's standard library, shellcheck, QEMU. A new tool needs a decision record.
 - Odo is GPL-3.0-or-later and this project is MIT. Follow Odo's style, and copy none of
-  its code.
+  its code but its proved SHA-256, which is under MIT too (decision D63).
 
 ## Gates
 

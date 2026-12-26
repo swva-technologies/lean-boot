@@ -192,7 +192,7 @@ or without this firmware.
 | G6 | The clock (VM16.11) has no device type | The firmware needs a driver, and Linux too | PL031, which QEMU `virt` has and Linux drives |
 | G7 | Which block and console features are offered, the queue limits, and what an empty slot shows | Fixes what can be negotiated | Offer `BLK_SIZE`, `FLUSH`, `SEG_MAX`, `SIZE_MAX`; at least 64 entries a queue; no node for an empty slot |
 | G8 | How large the pool is | Bounds the firmware's requests in flight. Linux needs far more than the firmware does | At least 276 KiB for the firmware (section 5), and more for Linux |
-| G9 | A restart clears all guest memory (VM18.5) | Variables are lost at a restart, not only at power-off. So `BootNext` can never take effect, and an installer cannot leave a boot entry. Every boot uses the fallback path | Accept it for now; persistent variables are step 9 |
+| G9 | A restart clears all guest memory (VM18.5) | Variables are lost at a restart, not only at power-off. So `BootNext` can never take effect, and an installer cannot leave a boot entry. Every boot uses the fallback path | Accept it for now; persistent variables, on a small disk of their own, are step 11 of the [plan](../planning/PLAN.md) |
 | G10 | The loader's placement is specified now (`Odo/Spec/KernelImage.lean`) and fits section 1: it honors `image_size`, and keeps the tree at most 2 MiB and aligned. The state at entry was not found specified | `x1` to `x3` have to be 0, the MMU off, and image and tree cleaned | Section 2 above |
 | G11 | What an access to an unclaimed address does is manifest policy (VM12.4) | It may stop the guest | None needed: the firmware makes none |
 
