@@ -210,8 +210,12 @@ in the operating system, so **variables that only programs before it could write
 
 - A virtio block device of at least 1 MiB that offers `FLUSH`. Its node in the device tree has `status = "reserved"`, which the Devicetree
   Specification defines as a device that works but belongs to other software. So the operating system leaves it alone.
-- A pool of its own for the device, as for every other one. The device's registers and the pool each lie in 64 KiB frames that nothing
+- A restricted pool of its own for the device, which no other device names, also in a guest whose other devices have a window (D68). The
+  window belongs to the operating system once that runs, so the runtime part must never use it. The firmware does not use a
+  disk that has no such pool. The device's registers and the pool each lie in 64 KiB frames that nothing
   else shares, because the operating system maps them for the runtime part.
+
+Odo has no row for this disk yet. It gets the final contract from row 11.1, before row 11.3 is built.
 
 A guest without such a disk behaves as today: `SetVariable` fails once the operating system runs.
 
@@ -285,5 +289,5 @@ All on 26 December 2026.
 | | Choice | Decided |
 |---|---|---|
 | D62 | Which kind of Secure Boot | a list of hashes, and the owner's own signing key |
-| D63 | Odo's SHA-256 is under the GPL and this project is under MIT | release that core and its proof under MIT too |
+| D63 | Whether Odo's SHA-256 may be used here | yes, under MIT, as all of Odo is since its version 0.1.42 |
 | D64 | Where persistent variables live | on a small disk of their own |

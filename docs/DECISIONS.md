@@ -69,8 +69,12 @@ them by saying so. Numbers are never reused.
 | D60 | Instructions are counted by the processor's own counter, in a build with the feature `counted` that is never released | Default |
 | D61 | The image's size, its memory, and the instructions and device accesses until the first program have budgets, about 25 % above version 0.9.0. CI fails above them | Maintainer |
 | D62 | Secure Boot will allow programs by a list of hashes in the image, and by lists that the owner of the guest signs with a key of their own. Not built yet; the design is in [`SECURE_BOOT_AND_VARIABLES.md`](../planning/SECURE_BOOT_AND_VARIABLES.md) | Maintainer |
-| D63 | Odo's proved SHA-256 (its specification, core and proof) is released under the MIT license as well, so that it can be used here. It is the only code taken from Odo | Maintainer |
+| D63 | Odo's proved SHA-256 (its specification, core and proof) may be used here. It is the only code taken from Odo, all of which is under MIT since its version 0.1.42 | Maintainer |
 | D64 | Variables that survive a restart will live on a small virtio disk of their own, which the device tree marks as reserved and the runtime part writes. Not built yet; the design is in the same document as D62 | Maintainer |
+| D65 | A device whose node names a window for DMA has its queues and buffers there, or is not used. A `memory-region` goes first | Maintainer; which node goes first, and what is refused, is a default |
+| D66 | A device's area may lie in a window that one entry of the tree's reservation block covers whole. Nothing else is given out of the reservation block | Maintainer |
+| D67 | The three distributions also start on a QEMU 8.2.2 that is built here with a few lines more, whose virtio devices refuse addresses outside of one range. Its source is pinned by URL and SHA-256. Meson, Ninja, pkg-config and the headers of GLib and libfdt are allowed tools for it | Default |
+| D68 | The disk for variables needs a pool of its own. The runtime part never uses a window | Maintainer |
 
 ## D2 — How a core is linked
 
@@ -221,7 +225,7 @@ shares its memory with a backend, which could change it after the firmware has l
 has three pages and entropy has one.
 
 An area is never given to anybody else, even if its device fails: only a finished reset says that
-a backend has let go. A device whose pool is missing, too small or not usable RAM is left out, and
+a backend has let go. A device whose pool or window is missing, too small or not usable RAM is left out, and
 the debug console says so. It never falls back to ordinary RAM.
 
 ## D35 and D36 — Waiting
@@ -389,6 +393,31 @@ QEMU says how many instructions a plug-in or a debugger saw, not how many came b
 code. The processor's performance counter does. The feature `counted` reads it at two places, and a small stub
 starts it. The released image has neither.
 
+## D65 and D66 — Windows
+
+Odo confines devices by a restricted pool. Debian's and Fedora's kernels do not support one, so Odo describes a window for
+them (its D27): the devices reach a part of RAM, and the kernel copies through a bounce buffer that it
+puts there itself. A firmware that takes any RAM for its buffers does not start on such a machine.
+
+The proved reader finds the windows, and says for each device what it names. It takes a window only where devices see it at
+the processor's own addresses, since the firmware gives devices nothing but those. The proved core for devices
+places an area in a window that is set aside, as in a pool. A window that is not set aside is ordinary memory, and
+there the memory services give the area. They give the highest place below the window's end, so if that
+is not inside, no place is. The proved core says whether it is.
+
+What names a window in a way that makes no sense stops the start, and a window that is missing or
+too small costs the device. Neither ends in ordinary RAM.
+
+Linux's EFI stub removes the reservation block before the kernel starts. So the window is free memory for the kernel,
+once boot services are over, and until then nothing that lives longer, such as the kernel itself, can be put there.
+
+## D67 — A machine that refuses
+
+QEMU's virtio devices over MMIO reach all of RAM. In the changed one each has an address space of its own with one
+range in it. The script puts the lines into the released source at places that it finds by their text, and
+stops if one is not there. So no code of QEMU's is in this repository. Only the machine and the devices of the tests are
+built, which takes about a minute on four processors.
+
 ## Open points that need no answer now
 
-- **Which clock Odo gives a guest** (gap G6 of the platform contract).
+- **When Odo gets a row for the disk that keeps variables** (gap G9 of the platform contract).

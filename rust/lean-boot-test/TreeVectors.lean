@@ -115,7 +115,26 @@ def trees : List (Array UInt8) :=
        .prop "reg" (cells [0x1000, 0x1000, 0x2000, 0x2000, 0x4000, 0x2000])],
      .node "reserved-memory" [.node "a" [.prop "reg" (wide [0x1000] ++ cells [16])]]])),
    -- Nothing but a root.
-   tree [1, 2, 3, 4] (.node "" [])]
+   tree [1, 2, 3, 4] (.node "" []),
+   -- Windows, with one cell and two for the addresses that devices see, some of them elsewhere.
+   tree [0x40000000, 0x4600000] (.node "" [.prop "#address-cells" (cells [2]),
+     .prop "#size-cells" (cells [2]),
+     .node "window" [.prop "compatible" (texts ["simple-bus"]), .prop "phandle" (cells [5]),
+       .prop "#address-cells" (cells [2]), .prop "#size-cells" (cells [2]),
+       .prop "#interconnect-cells" (cells [0]),
+       .prop "dma-ranges" (wide [0x40000000, 0x40000000, 0x4600000, 0, 0x80000000, 0x1000,
+         0x90000000, 0x90000000, 0x2000])],
+     .node "narrow" [.prop "phandle" (cells [6]), .prop "#address-cells" (cells [1]),
+       .prop "dma-ranges" (cells [0x50000000, 0, 0x50000000, 0x1000, 0, 1, 0, 0x1000])],
+     .node "unnamed" [.prop "dma-ranges" (wide [0, 0]  ++ cells [1])],
+     .node "bus" [.prop "phandle" (cells [8]), .prop "#address-cells" (cells [3]),
+       .prop "dma-ranges" (cells [1])],
+     virtio 0 [.prop "interconnects" (cells [5]), .prop "interconnect-names" (texts ["dma-mem"])],
+     virtio 1 [.prop "interconnects" (cells [6, 9]),
+       .prop "interconnect-names" (texts ["dma-mem", "other"])],
+     virtio 2 [.prop "interconnects" (cells [5]), .prop "interconnect-names" (texts ["dma-mem"]),
+       .prop "memory-region" (cells [7])],
+     virtio 3 [.prop "interconnects" (cells [5])]])]
 
 /-- The next number of a fixed sequence. -/
 def next (s : UInt64) : UInt64 := s * 6364136223846793005 + 1442695040888963407
@@ -142,7 +161,7 @@ structure Case where
 /-- Makes a case. Half the changes hit the header, a token, a length or a name's offset,
 since a random byte elsewhere seldom matters. -/
 def makeCase (trees : Array (Array UInt8)) : StateM UInt64 Case := do
-  let which ← oneOf #[0, 0, 0, 0, 0, 0, 0, 1, 1, 2]
+  let which ← oneOf #[0, 0, 0, 0, 0, 1, 1, 2, 3, 3, 3]
   let bytes := trees[which]!
   let mut size := bytes.size
   if (← below 10) = 0 then size ← below (bytes.size + 1)
@@ -184,6 +203,7 @@ where
     | .virtio => 9
     | .uart => 10
     | .clock => 11
+    | .window => 12
 
 /-- The specification's answer for some bytes. -/
 def answer (bytes : Array UInt8) (size room : Nat) : List Nat :=

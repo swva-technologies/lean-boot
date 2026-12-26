@@ -18,7 +18,7 @@ caller's words:
 | 7, 8 | the same for the child of the root that is open, and whether it is `/reserved-memory` |
 | 9 to 12 | the finding being made: kind, interrupt, flag, link |
 | 13 | what the last inner loop found |
-| 16 to 26 | the innermost node's known properties, `2 ^ 32 * start + length`, or 0 |
+| 16 to 29 | the innermost node's known properties, `2 ^ 32 * start + length`, or 0 |
 | 32 on | the findings, 8 words each |
 
 The status is 1 whenever work is under way, and becomes 0 only when a step is done. So a
@@ -86,7 +86,7 @@ def reservations (t : @& Input n) (total p : UInt64) (m : Mem w) : Mem w :=
 
 /-! ## Properties of the innermost node -/
 
-/-- The number of a property the reader knows, or 11. -/
+/-- The number of a property the reader knows, or 14. -/
 def known (t : @& Input n) (p length : UInt64) : UInt64 :=
   if begins% t p length "#address-cells" then 0
   else if begins% t p length "#size-cells" then 1
@@ -99,7 +99,10 @@ def known (t : @& Input n) (p length : UInt64) : UInt64 :=
   else if begins% t p length "memory-region" then 8
   else if begins% t p length "phandle" then 9
   else if begins% t p length "no-map" then 10
-  else 11
+  else if begins% t p length "dma-ranges" then 11
+  else if begins% t p length "interconnects" then 12
+  else if begins% t p length "interconnect-names" then 13
+  else 14
 
 /-- Where property `k` is. -/
 @[inline] def value (m : @& Mem w) (k : UInt64) (h : (16 + k).toNat < 32 := by decide) :
@@ -173,34 +176,68 @@ def poolKind (t : @& Input n) (p length : UInt64) : UInt64 :=
 
 /-- What the next range of the same `reg` is, or 0 if it is of no use. -/
 @[inline] def next (kind : UInt64) : UInt64 :=
-  if kind ≤ 4 then kind else if kind = 5 then 6 else 0
+  if kind ≤ 4 then kind else if kind = 5 then 6 else if kind = 12 then 12 else 0
 
-/-- Adds a finding like the one in words 9 to 12 for each range of use. -/
+/-- Adds a finding like the one in words 9 to 12 for each range of use in the value `v`. Each
+is an address and a size, after `lead` cells with the address that devices see. -/
+def ranged (t : @& Input n) (m : Mem w) (v lead cells : UInt64) : Mem w :=
+  let a := cells / 4
+  let size := (lead + a + cells % 4) * 4
+  let count := length v / size
+  if count * size = length v then
+    loop (count + 1) (start v) m fun p m =>
+      if p = start v + length v then .stop (put m 0 0)
+      else
+        let q := p + lead * 4
+        let first := if a = 1 then t.cell q else double t q
+        let r := q + a * 4
+        let len := if cells % 4 = 1 then t.cell r else double t r
+        let len := if lead = 0 then len
+          else if (if lead = 1 then t.cell p else double t p) = first then len else 0
+        let m := place m first len
+        if word m 0 = 0 then
+          let k := next (word m 9)
+          if k = 0 then .stop m else .again (p + size) (put (put m 9 k) 0 1)
+        else .stop m
+  else m
+
+/-- The same for the innermost node's `reg`. -/
 def placed (t : @& Input n) (m : Mem w) (cells : UInt64) : Mem w :=
   let v := value m 4
   if v = 0 then put m 0 0
   else if cells = 0 then m
-  else
-    let a := cells / 4
-    let size := (a + cells % 4) * 4
-    let count := length v / size
-    if count * size = length v then
-      loop (count + 1) (start v) m fun p m =>
-        if p = start v + length v then .stop (put m 0 0)
-        else
-          let first := if a = 1 then t.cell p else double t p
-          let q := p + a * 4
-          let len := if cells % 4 = 1 then t.cell q else double t q
-          let m := place m first len
-          if word m 0 = 0 then
-            let k := next (word m 9)
-            if k = 0 then .stop m else .again (p + size) (put (put m 9 k) 0 1)
-          else .stop m
-    else m
+  else ranged t m v 0 cells
 
 /-- Starts a finding. -/
 @[inline] def finding (m : Mem w) (kind interrupt flag link : UInt64) : Mem w :=
   put (put (put (put m 9 kind) 10 interrupt) 11 flag) 12 link
+
+/-- The handle of the pool or the window that a virtio device must use, 0 if it has neither, or
+`2 ^ 32` if that makes no sense. -/
+def shared (t : @& Input n) (m : @& Mem w) : UInt64 :=
+  let v := value m 8
+  if v = 0 then
+    let names := value m 13
+    if names = 0 then 0
+    else
+      let v := value m 12
+      let p := start names
+      if begins% t p (length names) "dma-mem" then
+        if length v < 4 then 4294967296
+        else
+          let handle := t.cell (start v)
+          if handle = 0 then 4294967296 else handle
+      else 4294967296
+  else number t v 0
+
+/-- Adds the windows of a child of the root: the ranges of its `dma-ranges`. -/
+def windows (t : @& Input n) (m : Mem w) : Mem w :=
+  let v := value m 11
+  let handle := number t (value m 9) 0
+  let own := word m 7
+  let root := word m 6
+  if v = 0 ∨ handle = 0 ∨ handle = 4294967296 ∨ own = 0 ∨ root = 0 then put m 0 0
+  else ranged t (finding m 12 0 0 handle) v (own / 4) (root / 4 * 4 + own % 4)
 
 /-- Adds what a child of the root describes. -/
 def describe (t : @& Input n) (m : Mem w) : Mem w :=
@@ -213,7 +250,7 @@ def describe (t : @& Input n) (m : Mem w) : Mem w :=
     else
       let m := firstKnown t m (device t)
       let kind := word m 13
-      if kind = 0 then put m 0 0
+      if kind = 0 then windows t m
       else if kind = 7 then
         let i := interrupt t m 2
         if i = 0 then m else append (finding m 7 (i / 2) (i % 2) 0) 0 0
@@ -227,9 +264,9 @@ def describe (t : @& Input n) (m : Mem w) : Mem w :=
         let c := word m 6
         if kind = 9 then
           let i := interrupt t m 0
-          let pool := number t (value m 8) 0
-          if i = 0 ∨ pool = 4294967296 then m
-          else placed t (finding m 9 (i / 2) (i % 2) pool) c
+          let link := shared t m
+          if i = 0 ∨ link = 4294967296 then m
+          else placed t (finding m 9 (i / 2) (i % 2) link) c
         else placed t (finding m kind 0 0 0) c
   else put m 0 0
 
@@ -281,12 +318,12 @@ def push (m : Mem w) (name length : UInt64) : Mem w :=
   if depth < 3 then
     let m := put (put (put (put m 16 0) 17 0) 18 0) 19 0
     let m := put (put (put (put m 20 0) 21 0) 22 0) 23 0
-    put (put (put m 24 0) 25 0) 26 0
+    put (put (put (put (put (put m 24 0) 25 0) 26 0) 27 0) 28 0) 29 0
   else m
 
 /-- Keeps the place of known property `k`, if it is the first of its name. -/
 @[inline] def keep (m : Mem w) (k place : UInt64) : Mem w :=
-  if h : k < 11 then
+  if h : k < 14 then
     have : (16 + k).toNat < 32 := by
       simp only [UInt64.lt_iff_toNat_lt, UInt64.toNat_add, UInt64.toNat_ofNat] at h ⊢
       omega

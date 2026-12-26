@@ -35,6 +35,7 @@ def code : Kind → Nat
   | .virtio => 9
   | .uart => 10
   | .clock => 11
+  | .window => 12
 
 /-- The number in word `k` of a finding. -/
 def field (f : Finding) : Nat → Nat

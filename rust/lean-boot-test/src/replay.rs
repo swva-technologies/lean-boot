@@ -113,6 +113,7 @@ fn numbers(f: &Finding) -> [u64; 8] {
         Kind::Virtio => 9,
         Kind::Uart => 10,
         Kind::Clock => 11,
+        Kind::Window => 12,
     };
     let length = f.name.end.saturating_sub(f.name.start);
     [
@@ -177,11 +178,11 @@ pub(crate) fn replay(read: Read) -> Result<usize, Failure> {
         vectors.agrees(status, answer)
     };
 
-    let [mut a, mut b, mut c] = [const { None }; 3];
-    if vectors.next::<usize>()? != 3 {
+    let [mut a, mut b, mut c, mut d] = [const { None }; 4];
+    if vectors.next::<usize>()? != 4 {
         return Err(Failure::Malformed);
     }
-    for tree in [&mut a, &mut b, &mut c] {
+    for tree in [&mut a, &mut b, &mut c, &mut d] {
         let size = vectors.next()?;
         let loaded = Tree {
             size,
@@ -196,7 +197,7 @@ pub(crate) fn replay(read: Read) -> Result<usize, Failure> {
         agreed = agreed.saturating_add(1);
         *tree = Some(loaded);
     }
-    let trees = [a, b, c];
+    let trees = [a, b, c, d];
 
     for _ in 0..vectors.next::<usize>()? {
         let which: usize = vectors.next()?;

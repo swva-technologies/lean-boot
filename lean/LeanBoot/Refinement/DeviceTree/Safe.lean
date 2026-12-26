@@ -86,6 +86,16 @@ theorem placed_safe {node : Node} {cells : Option (Nat × Nat)}
   · exact .error _
   · exact placeAll_safe s hf
 
+theorem windows_safe {node : Node} {root : Option (Nat × Nat)}
+    (s : ∀ f ∈ found, Safe t total f) (hn : Texted t total node.name) :
+    AllSafe t total (node.windows t h root room found) := by
+  unfold Node.windows
+  repeat' split
+  all_goals first
+    | exact .ok s
+    | exact .error _
+    | exact placeAll_safe s (.inr hn)
+
 theorem node_describe_safe {node : Node} {cells : Option (Nat × Nat)}
     (s : ∀ f ∈ found, Safe t total f) (hn : Texted t total node.name) :
     AllSafe t total (node.describe t h cells room found) := by
@@ -95,6 +105,7 @@ theorem node_describe_safe {node : Node} {cells : Option (Nat × Nat)}
   all_goals first
     | exact .ok s
     | exact .error _
+    | exact windows_safe s hn
     | exact add_safe s ⟨.inr hn, zero⟩
     | exact placed_safe s (.inr hn)
 

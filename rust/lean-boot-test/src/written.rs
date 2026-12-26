@@ -8,7 +8,7 @@ use lean_boot_tree::{Finding, Kind, Refusal};
 type Span = (usize, usize);
 
 /// The properties the reader knows, in the order of their slots.
-const NAMES: [&[u8]; 11] = [
+const NAMES: [&[u8]; 14] = [
     b"reg\0",
     b"status\0",
     b"interrupts\0",
@@ -20,6 +20,9 @@ const NAMES: [&[u8]; 11] = [
     b"memory-region\0",
     b"phandle\0",
     b"no-map\0",
+    b"dma-ranges\0",
+    b"interconnects\0",
+    b"interconnect-names\0",
 ];
 const REG: usize = 0;
 const STATUS: usize = 1;
@@ -32,6 +35,9 @@ const METHOD: usize = 7;
 const MEMORY_REGION: usize = 8;
 const PHANDLE: usize = 9;
 const NO_MAP: usize = 10;
+const DMA_RANGES: usize = 11;
+const INTERCONNECTS: usize = 12;
+const INTERCONNECT_NAMES: usize = 13;
 
 /// The devices the firmware uses.
 const DEVICES: [(&[u8], Kind); 7] = [
@@ -176,6 +182,62 @@ impl<'t> Tree<'t> {
         Ok(())
     }
 
+    /// The handle of the pool or the window that a virtio device must use, or 0.
+    fn shared(self, slots: &Slots) -> Result<u32, Refusal> {
+        if slots[MEMORY_REGION].is_some() {
+            return self.number(slots[MEMORY_REGION], 0);
+        }
+        let Some(names) = slots[INTERCONNECT_NAMES] else {
+            return Ok(0);
+        };
+        match slots[INTERCONNECTS] {
+            Some((at, 4..)) if self.bytes(names).starts_with(b"dma-mem\0") => {
+                let handle = self.cell(at);
+                (handle != 0).then_some(handle).ok_or(Refusal::Malformed)
+            }
+            _ => Err(Refusal::Malformed),
+        }
+    }
+
+    /// Adds the windows of a child of the root.
+    fn windows(
+        self,
+        name: Span,
+        slots: &Slots,
+        root: Option<(usize, usize)>,
+        out: &mut Out<'_>,
+    ) -> Result<(), Refusal> {
+        let handle = self.number(slots[PHANDLE], 0).unwrap_or(0);
+        let (Some((start, length)), Some((address, _)), Some((lead, size))) =
+            (slots[DMA_RANGES], root, self.cells(slots))
+        else {
+            return Ok(());
+        };
+        if handle == 0 {
+            return Ok(());
+        }
+        let entry = lead
+            .wrapping_add(address)
+            .wrapping_add(size)
+            .wrapping_mul(4);
+        if length.checked_rem(entry) != Some(0) {
+            return Err(Refusal::Malformed);
+        }
+        let mut finding = blank(Kind::Window, name);
+        finding.link = handle.into();
+        for i in 0..length.checked_div(entry).unwrap_or(0) {
+            let seen = start.wrapping_add(i.wrapping_mul(entry));
+            let at = seen.wrapping_add(lead.wrapping_mul(4));
+            finding.start = self.wide(at, address);
+            finding.length = self.wide(at.wrapping_add(address.wrapping_mul(4)), size);
+            // Devices get the addresses that the processor uses.
+            if self.wide(seen, lead) == finding.start {
+                out.place(finding.clone())?;
+            }
+        }
+        Ok(())
+    }
+
     /// Adds what a child of the root describes.
     fn describe(
         self,
@@ -193,7 +255,7 @@ impl<'t> Tree<'t> {
             let known = slots[COMPATIBLE].and_then(|list| self.first_known(list, &DEVICES));
             match known {
                 Some(kind) => kind,
-                None => return Ok(()),
+                None => return self.windows(name, slots, cells, out),
             }
         };
         let mut finding = blank(kind, name);
@@ -212,7 +274,7 @@ impl<'t> Tree<'t> {
             }
             Kind::Virtio => {
                 (finding.interrupt, finding.flag) = self.interrupt(slots, 0)?;
-                finding.link = self.number(slots[MEMORY_REGION], 0)?.into();
+                finding.link = self.shared(slots)?.into();
             }
             _ => {}
         }

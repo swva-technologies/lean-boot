@@ -22,7 +22,7 @@ become one.
 | Attacker | Controls | What it wants | Answer |
 |---|---|---|---|
 | Whoever wrote the disk | Every byte of it: partition tables, FAT, file names, programs | Code in the guest, or a guest that never finishes booting | Proved cores for partitions, FAT, names and the program loader. The program itself is trusted once started, because nothing here checks signatures |
-| A compromised device backend | Every byte of the shared pool, at any time; the order, number and content of completions; the configuration registers; when interrupts come | Memory outside the pool, or confusion between requests | All queues and buffers lie in the pool. Each field is read once, copied out, then checked by the queue core, or by the core for what devices state. A completion counts only for a request that is pending, and data only if the device says that it wrote all of it |
+| A compromised device backend | Every byte of the shared pool or window, at any time; the order, number and content of completions; the configuration registers; when interrupts come | Memory outside of it, or confusion between requests | All queues and buffers lie there. Each field is read once, copied out, then checked by the queue core, or by the core for what devices state. A completion counts only for a request that is pending, and data only if the device says that it wrote all of it |
 | A backend that does nothing | Its own silence | To hang the guest | A time limit on every request, after which the device is reset and reported as failed |
 | Whoever wrote the device tree | All of it | Memory outside the tree, or RAM and registers that overlap | Proved reader and memory map. Odo writes the tree and is trusted to describe the machine truthfully; the proofs make a malformed tree harmless to parse, not a lying one true |
 | Whoever set a variable | Names, values, `BootOrder`, load options | A boot that never ends, or a full store that corrupts others | Proved store and boot order. Variables do not outlive the guest's power, so only a program in the same boot can set one |
@@ -75,14 +75,18 @@ handled correctly. A program's own use of a device is its own concern.
 - That the specifications say what UEFI, FAT, virtio and the device tree standard mean.
   Review and real disks are the evidence.
 - That the drivers tell a device of no address but those that the queue core gave and the pages of
-  its queues. The tests ask QEMU for the addresses that its devices were given.
+  its queues. The tests ask QEMU for the addresses that its devices were given, and start the distributions
+  on a machine whose devices refuse all others.
 - **All Rust and assembly in the firmware.** It calls the cores in the right order with
   the right buffers, carries out exactly what they answer, and turns on the page tables and
-  exceptions. Tests and review cover it, not proofs. In eleven places it also decides something on
+  exceptions. Tests and review cover it, not proofs. In twelve places it also decides something on
   data from outside:
   - `plan.rs` takes the first console, interrupt controller and timer that the proved reader
     found, and refuses a timer whose interrupt is not one of a processor's own. Whether their
     registers can be mapped is the core's answer.
+  - `shared.rs` finds the pool or the window that a device names among what the proved reader found, and
+    whether an entry of the reservation block sets it aside. Where the area lies in it, or whether an
+    allocated one is inside, is the core's answer.
   - `pointers.rs` decides whether a program's pointer can be used.
   - `events.rs` and `opens.rs` keep the events, and who uses which protocol.
   - `protocols.rs` compares device paths, whose nodes it walks with a limit of 4,096 bytes, and

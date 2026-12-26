@@ -100,9 +100,126 @@ theorem halves {i : UInt64} {a : Nat} {b : Bool} (e : i.toNat = a * 2 + b.toNat)
   simp only [UInt64.toNat_div, UInt64.toNat_mod, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
   omega
 
+/-- The core finds the handle that a virtio device's memory comes from. -/
+theorem shared_eq {most : Nat} (k : Known t h m node most) :
+    Reads (shared t m) (node.shared? t.view h) := by
+  have hr := k.slots.get 8 (by decide) (by decide)
+  have hv : Packs n (value m 13) (node.value? t.view h "interconnect-names") :=
+    k.slots.get 13 (by decide) (by decide)
+  have hi : Packs n (value m 12) (node.value? t.view h "interconnects") :=
+    k.slots.get 12 (by decide) (by decide)
+  have hp : Reads (number t (value m 8) 0) (node.number? t.view h "memory-region" 0) :=
+    number_eq (text := "memory-region") hr (by decide)
+  have hr : Packs n (value m 8) (node.value? t.view h "memory-region") := hr
+  unfold shared Node.shared?
+  dsimp only
+  generalize value m 8 _ = r at hr hp
+  generalize node.value? t.view h "memory-region" = r' at hr
+  match r' with
+  | some _ => rw [ite_eq_right hr.ne_zero]; exact hp
+  | none =>
+    obtain rfl : r = 0 := hr
+    rw [ite_eq_left rfl]
+    dsimp only
+    generalize value m 13 _ = x at hv
+    generalize node.value? t.view h "interconnect-names" = v at hv
+    match v with
+    | none => obtain rfl : x = 0 := hv; exact ⟨rfl, by decide⟩
+    | some v =>
+      have e := value_span hv
+      rw [ite_eq_right hv.ne_zero, begins_dma_mem _ _ _ e.2, e.1]
+      dsimp only
+      generalize value m 12 _ = y at hi
+      generalize node.value? t.view h "interconnects" = u at hi
+      match u with
+      | none =>
+        obtain rfl : y = 0 := hi
+        split
+        · rw [ite_eq_left (by decide)]; rfl
+        · rfl
+      | some u =>
+        dsimp only
+        by_cases c : begins t.view v "dma-mem" = true
+        case neg => simp only [c, false_and, ite_false]; rfl
+        have lt : (length y < 4) = ¬ 4 ≤ u.length := by
+          rw [UInt64.lt_iff_toNat_lt, hi.length, Nat.not_le]; rfl
+        simp only [c, true_and, ite_true, lt]
+        by_cases c4 : 4 ≤ u.length
+        case neg => simp only [c4, not_false_eq_true, false_and, ite_true, ite_false]; rfl
+        have hz := cell_eq t (start y) (by have := hi.2.2.1; rw [hi.start]; omega)
+        rw [hi.start] at hz
+        have z0 : (t.cell (start y) = 0) = (t.view.big u.start 4 = 0) := by
+          rw [← UInt64.toNat_inj, hz]; rfl
+        simp only [c4, not_true, true_and, ite_false, z0]
+        by_cases z : t.view.big u.start 4 = 0
+        · simp only [z, ite_true, ne_eq, not_true, ite_false]; rfl
+        · simp only [z, ite_false, ne_eq, not_false_eq_true, ite_true]
+          exact ⟨hz, big4_lt _ _⟩
+
+/-- What the core adds for a node with a window. -/
+theorem windows_did {most : Nat} {found : List Finding} (k : Known t h m node most)
+    (hh : Holds m found) (h0 : m.read 0 = 1) {root : Option (Nat × Nat)}
+    (hc : Cells (m.read 6) root) (ho : Cells (m.read 7) (node.cells? t.view h)) :
+    Did [0, 1, 9, 10, 11, 12, 13] m (windows t m)
+      (node.windows t.view h root (roomIn w) found) (most + 1) := by
+  have hv : Packs n (value m 11) (node.value? t.view h "dma-ranges") :=
+    k.slots.get 11 (by decide) (by decide)
+  have hp : Reads (number t (value m 9) 0) (node.number? t.view h "phandle" 0) :=
+    number_eq (text := "phandle") (k.slots.get 9 (by decide) (by decide)) (by decide)
+  have short := k.short "dma-ranges"
+  unfold windows Node.windows
+  simp only [Mem.word_eq, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
+  generalize value m 11 _ = x at hv
+  generalize node.value? t.view h "dma-ranges" = v at hv short
+  generalize number t (value m 9) 0 = y at hp
+  generalize node.number? t.view h "phandle" 0 = r at hp
+  generalize node.cells? t.view h = own at ho
+  have pass : ∀ {a : Answer}, a = .ok found →
+      (x = 0 ∨ y = 0 ∨ y = 4294967296 ∨ m.read 7 = 0 ∨ m.read 6 = 0) →
+      Did [0, 1, 9, 10, 11, 12, 13] m (if x = 0 ∨ y = 0 ∨ y = 4294967296 ∨ m.read 7 = 0 ∨
+        m.read 6 = 0 then put m 0 0 else ranged t (finding m 12 0 0 y) x (m.read 7 / 4)
+          (m.read 6 / 4 * 4 + m.read 7 % 4)) a (most + 1) := by
+    rintro a rfl c; rw [ite_eq_left c]; exact nothing_did hh _ _ (by simp)
+  match v, r, own, root with
+  | none, _, _, _ => exact pass rfl (.inl hv)
+  | some _, none, _, _ => exact pass rfl (.inr (.inr (.inl hp)))
+  | some _, some _, none, _ => exact pass rfl (.inr (.inr (.inr (.inl ho))))
+  | some _, some _, some _, none => exact pass rfl (.inr (.inr (.inr (.inr hc))))
+  | some v, some r, some (lead, s), some (a, z) =>
+    dsimp only
+    by_cases r0 : r = 0
+    · rw [ite_eq_left r0]
+      exact pass rfl (.inr (.inl (UInt64.toNat_inj.mp (hp.1.trans r0))))
+    rw [ite_eq_right r0]
+    have ne : ¬ (x = 0 ∨ y = 0 ∨ y = 4294967296 ∨ m.read 7 = 0 ∨ m.read 6 = 0) := by
+      have h1 := hp.1; have h2 := hp.2
+      have o1 := ho.1; have o2 := ho.2.1; have c1 := hc.1; have c2 := hc.2.1
+      rintro (e | e | e | e | e)
+      · exact hv.ne_zero e
+      · rw [e] at h1; exact r0 h1.symm
+      · rw [e] at h1; simp at h1; omega
+      · rw [e] at o1; simp at o1; omega
+      · rw [e] at c1; simp at c1; omega
+    rw [ite_eq_right ne]
+    obtain ⟨o1, o2, o3⟩ := ho
+    obtain ⟨c1, c2, c3⟩ := hc
+    have hl : (m.read 7 / 4).toNat = lead ∧ lead ≤ 2 := by
+      simp only [UInt64.toNat_div, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega
+    have hx : Cells (m.read 6 / 4 * 4 + m.read 7 % 4) (some (a, s)) := by
+      refine ⟨?_, c2, o3⟩
+      simp only [UInt64.toNat_add, UInt64.toNat_mul, UInt64.toNat_div, UInt64.toNat_mod,
+        UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
+      omega
+    have q := finding_quiet m 12 0 0 y
+    have d := ranged_did (t := t) hv (q.holds _ hh) (finding_making k
+      (f := { kind := .window, name := node.name, link := r }) rfl rfl rfl rfl hp.1)
+      (by simpa [finding] using h0) hl hx (short v rfl)
+    exact ((q.mono (l' := [0, 1, 9, 10, 11, 12, 13]) (by simp) (Nat.le_refl _)).then
+      (d.mono (by simp) (Nat.le_refl _))).mono (List.Subset.refl _) (by omega)
+
 theorem describe_did {most : Nat} {found : List Finding} (k : Known t h m node most)
     (hh : Holds m found) (h0 : m.read 0 = 1) {cells : Option (Nat × Nat)}
-    (hc : Cells (m.read 6) cells) :
+    (hc : Cells (m.read 6) cells) (ho : Cells (m.read 7) (node.cells? t.view h)) :
     Did [0, 1, 9, 10, 11, 12, 13] m (describe t m)
       (node.describe t.view h cells (roomIn w) found) (2 * most + 1) := by
   unfold describe Node.describe
@@ -138,7 +255,9 @@ theorem describe_did {most : Nat} {found : List Finding} (k : Known t h m node m
   have hh1 := q.holds _ hh
   have h01 : m1.read 0 = 1 := by rw [q.keeps 0 (by decide) (by decide)]; exact h0
   have hc1 : Cells (m1.read 6) cells := by rw [q.keeps 6 (by decide) (by decide)]; exact hc
-  clear q k hh h0 hc
+  have ho1 : Cells (m1.read 7) (node.cells? t.view h) := by
+    rw [q.keeps 7 (by decide) (by decide)]; exact ho
+  clear q k hh h0 hc ho
   suffices d : Did [0, 1, 9, 10, 11, 12, 13] m1 _ _ (most + 1) from
     (q'.then d).mono (List.Subset.refl _) (by omega)
   clear q' mem hv hv'
@@ -155,7 +274,7 @@ theorem describe_did {most : Nat} {found : List Finding} (k : Known t h m node m
     finding_placed k1 hh1 h01 (f := { kind := kind, name := node.name })
       (by cases kind <;> rfl) rfl rfl rfl rfl hc1
   rcases o with _ | o
-  · exact nothing_did hh1 _ _ (by simp)
+  · exact windows_did k1 hh1 h01 hc1 ho1
   cases o
   case memory => exact plain .memory
   case reserved => exact plain .reserved
@@ -165,6 +284,7 @@ theorem describe_did {most : Nat} {found : List Finding} (k : Known t h m node m
   case cpuInterface => exact plain .cpuInterface
   case uart => exact plain .uart
   case clock => exact plain .clock
+  case window => exact plain .window
   case timer =>
     have hi := interrupt_eq k1.slots 2 (by decide)
     have hi' : Interrupts (interrupt t m1 2) (node.interrupt? t.view h 2) := hi
@@ -204,16 +324,15 @@ theorem describe_did {most : Nat} {found : List Finding} (k : Known t h m node m
   case virtio =>
     have hi : Interrupts (interrupt t m1 0) (node.interrupt? t.view h 0) :=
       interrupt_eq k1.slots 0 (by decide)
-    have hp : Reads (number t (value m1 8) 0) (node.number? t.view h "memory-region" 0) :=
-      number_eq (text := "memory-region") (k1.slots.get 8 (by decide) (by decide)) (by decide)
-    show Did _ _ (if interrupt t m1 0 = 0 ∨ number t (value m1 8) 0 = 4294967296 then m1 else
+    have hp : Reads (shared t m1) (node.shared? t.view h) := shared_eq k1
+    show Did _ _ (if interrupt t m1 0 = 0 ∨ shared t m1 = 4294967296 then m1 else
       placed t (finding m1 9 (interrupt t m1 0 / 2) (interrupt t m1 0 % 2)
-        (number t (value m1 8) 0)) (m1.read 6)) _ _
+        (shared t m1)) (m1.read 6)) _ _
     simp only
     generalize node.interrupt? t.view h 0 = i at hi
     generalize interrupt t m1 0 = x at hi
-    generalize node.number? t.view h "memory-region" 0 = r at hp
-    generalize number t (value m1 8) 0 = y at hp
+    generalize node.shared? t.view h = r at hp
+    generalize shared t m1 = y at hp
     match i, r with
     | none, _ => obtain rfl : x = 0 := hi; exact malformed_did h01 _ _
     | some (i, edge), none =>

@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Hand-back to Odo
 
-What Odo needs to use version 0.9.0, and everything that it takes on trust.
+What Odo needs to use version 0.10.0, and everything that it takes on trust.
 
 ## The commit to pin, and the image
 
-Pin the merge commit of the pull request that brought version 0.9.0. A file cannot name the commit
+Pin the merge commit of the pull request that brought version 0.10.0. A file cannot name the commit
 that holds it, so [`PLAN.md`](../planning/PLAN.md) names it from the next change on.
 
 One command builds the one file that Odo loads, and compares it with a build in a directory of
@@ -38,9 +38,10 @@ from the firmware's first instruction to a login prompt on QEMU's `virt` board:
 CI boots all three for every pull request. A kernel of Ubuntu also starts by its own EFI stub, without
 shim and GRUB, in `scripts/test_firmware.py`.
 
-By hand, all three also came to a login prompt on a machine shaped like Odo's: a restricted pool of 64 MiB, four
-virtio slots, no PL011, and devices that offer `ACCESS_PLATFORM`. Its interrupts were still triggered by
-edges, because QEMU has no others for virtio. **Nothing has run on Odo or on real hardware yet.**
+CI also boots all three on a machine that confines devices as Odo plans to. They offer `ACCESS_PLATFORM`, interrupt
+by level, and refuse every address outside of one range: a window of 70 MiB for Debian and Fedora, whose kernels do not support
+restricted pools, and a pool of 64 MiB for Ubuntu. No access was refused. By hand, they also started with four
+virtio slots and no PL011. **Nothing has run on Odo or on real hardware yet.**
 
 No program in them was refused for a section that is both writable and executable.
 
@@ -91,7 +92,7 @@ that the brief for this project did not spell out.
 ## Measurements
 
 [`MEASUREMENTS.md`](MEASUREMENTS.md) has them all. The starts of the three distributions, the size of the
-image and its memory are under "Version 0.9.0". Its budgets are gates (D61).
+image and its memory are under "version 0.9.0", and what changed since is under "version 0.10.0". Its budgets are gates (D61).
 
 ## What is trusted, or not proved
 
@@ -108,8 +109,7 @@ runs in. [`THREAT_MODEL.md`](THREAT_MODEL.md) says more about each point.
 - All Rust and assembly of the firmware. That covers the order in which cores are called, that their answers
   are carried out, and the decisions that Rust still takes on data from outside, which the threat
   model lists file by file.
-- **What was not tested.** QEMU models no caches, so the cache maintenance is held by review alone. Its
-  virtio interrupts are edges, so interrupts by level have no test. The emulated Raspberry Pi 5 last ran
+- **What was not tested.** QEMU models no caches, so the cache maintenance is held by review alone. The emulated Raspberry Pi 5 last ran
   version 0.6.0.
 
 ### Rust that handles raw pointers
