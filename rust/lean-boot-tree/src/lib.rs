@@ -61,6 +61,8 @@ pub enum Kind {
     Uart,
     /// The registers of a PL031.
     Clock,
+    /// A range of RAM that some devices are limited to.
+    Window,
 }
 
 /// One thing the tree describes.
@@ -80,8 +82,8 @@ pub struct Finding {
     /// Whether its interrupt is edge-triggered. For PSCI, whether it is called with
     /// `smc` and not `hvc`.
     pub flag: bool,
-    /// The handle of a pool or a reserved range, or of the pool a device must use.
-    /// 0 if there is none.
+    /// The handle of a pool, a reserved range or a window, or of the pool or window that a
+    /// device must use. 0 if there is none.
     pub link: u64,
 }
 
@@ -133,6 +135,7 @@ fn decode(words: [u64; EACH]) -> Option<Finding> {
         9 => Kind::Virtio,
         10 => Kind::Uart,
         11 => Kind::Clock,
+        12 => Kind::Window,
         _ => return None,
     };
     Some(Finding {

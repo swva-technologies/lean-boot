@@ -5,8 +5,8 @@ What the firmware needs from the machine it runs on, and what it promises in ret
 Odo's virtual board is the target. QEMU `virt` stands in for it until Odo can run a guest.
 Anything not written here is not relied on.
 
-Odo's side was read at commit `f5cd7d2` (version 0.1.8), and for the gaps in section 9 again at `1566c50`
-(version 0.1.39). seLe4n's hypervisor plan was read at `45e4252`. The last two sections list where they are silent or disagree.
+Odo's side was read at commit `f5cd7d2` (version 0.1.8), and for windows and the gaps in section 9 again at `661444f`
+(version 0.1.43). seLe4n's hypervisor plan was read at `45e4252`. The last two sections list where they are silent or disagree.
 
 ## 1. The image
 
@@ -53,8 +53,9 @@ the format, or a node it would use with a property that makes no sense, stops th
 | Node | Used for | Needed |
 |---|---|---|
 | `/memory` | all RAM. Several nodes or ranges are allowed, but if two overlap, the start stops. Partial pages are dropped. No page of a device may hold a byte of RAM | yes |
-| `/reserved-memory`, and the tree's reservation block | ranges never handed out | if present |
-| `restricted-dma-pool` in `/reserved-memory`, named by a device's `memory-region` | where that device's queues and buffers go. Without it, ordinary RAM is used | Odo by default |
+| `/reserved-memory`, and the tree's reservation block | ranges never handed out, as the text below says | if present |
+| `restricted-dma-pool` in `/reserved-memory`, named by a device's `memory-region` | where that device's queues and buffers go | Odo by default |
+| a child of the root with `dma-ranges` and a `phandle`, named by a device's `interconnects` | a **window**: where the queues and buffers of a device without a `memory-region` go | Odo, for a kernel that does not support pools |
 | `/psci`, `method` | `hvc` or `smc` | yes, 1.0 or later |
 | `arm,armv8-timer` | the virtual timer's interrupt (third entry) | yes |
 | `arm,cortex-a15-gic` or `arm,gic-400` | distributor and CPU interface | yes |
@@ -69,9 +70,30 @@ too: the firmware touches no register that is not in this table.
 **What the operating system gets** is a byte-for-byte copy of the tree, as a UEFI
 configuration table in `EfiACPIReclaimMemory`. The firmware edits nothing.
 
-Ranges in `/reserved-memory` marked `no-map` are `EfiReservedMemoryType`. The others, the
-pool among them, are `EfiBootServicesData`, so the operating system learns of them from the
-device tree, as Linux expects.
+**Where a device's memory goes** is decided for each device by its own node:
+
+1. `memory-region` names a pool, and that is used.
+2. Without it, the first entry of `interconnects` names a window, if `interconnect-names` begins with `dma-mem`.
+   Without `interconnect-names` nothing is a window, as in Linux. A list of names that begins with another one stops the
+   start.
+3. Without either, ordinary RAM is used.
+
+A device that names a pool or a window gets memory there or is not used. It never falls back to
+ordinary RAM. The registers of a window's node, if it has any, are not touched, and its type is not looked at.
+
+A window has to be at the same addresses for the devices as for the processor. A range of
+`dma-ranges` that is not is passed over. If several are left, a device's area lies in one of them.
+
+**Memory that is set aside.** Ranges in `/reserved-memory` marked `no-map` are `EfiReservedMemoryType`.
+The others there, the pool among them, and **every range in the reservation block** are
+`EfiBootServicesData` from the start to the end of boot services. The firmware gives no page of them out,
+neither to itself nor to a program, which may ask for any page or for that one. So the operating system can use what the
+reservation block named as soon as it runs, and learns of the rest from the device tree, as Linux expects.
+
+There is **one exception**: the areas of section 5. They lie in a pool, or in a window that one entry of the
+reservation block covers whole. Other reservations inside it are kept out of them, and so are the tree and the firmware.
+A window that is not set aside like that is ordinary memory: programs get pages of it, and a device's area
+is allocated there like any other.
 
 ## 4. Processor, interrupts and time
 
@@ -106,9 +128,9 @@ Virtio 1.2 over MMIO, register version 2. A device with version 1 is ignored.
 | Time limit | after 10 seconds without any progress the device is reset and an error reported. After 1 second the console's text is given up |
 | End | resets every device in `ExitBootServices` and waits until its status reads 0 |
 
-Every queue and buffer for a device with a pool lies in that pool, and data is copied in
-and out. The pool is mapped as normal write-back, inner-shareable memory. The firmware
-takes areas of whole pages from it, one after the other, around whatever else is reserved there:
+Every queue and buffer for a device with a pool or a window lies in it, and data is copied in
+and out. A program's own memory is never named to a device. Pool and window are mapped as normal write-back, inner-shareable memory. The firmware
+takes areas of whole pages there, around whatever else is reserved:
 
 | Device | Area |
 |---|---|
@@ -116,7 +138,7 @@ takes areas of whole pages from it, one after the other, around whatever else is
 | Console | 3 pages |
 | Entropy | 1 page |
 
-**The smallest pool** for one of each is 69 pages, 276 KiB, and 65 pages more for each further disk.
+**The smallest pool or window** for one of each is 69 pages, 276 KiB, and 65 pages more for each further disk.
 A device that finds no room is not used.
 
 Disks are raw, with 512-byte or 4,096-byte blocks. They are read at the start, to find the
@@ -124,7 +146,7 @@ partitions and the FAT volumes, and again after a program has written to them (D
 
 ## 6. Smallest RAM
 
-**The firmware needs 8 MiB.** That is `image_size` (1,472 KiB), 192 KiB for the part that stays for the
+**The firmware needs 8 MiB.** That is `image_size` (1,476 KiB), 192 KiB for the part that stays for the
 operating system, 516 KiB while it looks for partitions, 276 KiB for each disk, the console
 and the entropy device together, and a device tree of at most 2 MiB twice, with its copy. With QEMU's
 tree of 1 MiB and a small program on one disk, it starts with 5 MiB.
@@ -138,12 +160,14 @@ two processors, to a login prompt:
 | Debian 13 | 256 MiB | 192 MiB, where Linux finds no memory for its initial file system |
 | Fedora 45 | 384 MiB | 256 MiB, where Linux starts but shows no prompt within 170 seconds |
 
-A restricted pool comes on top, since the operating system uses it for nothing else.
+A restricted pool comes on top, since the operating system uses it for nothing else. A window is a part of the
+RAM.
 **Recommended: 512 MiB, and the pool.**
 
 ## 7. What the firmware promises Odo
 
 - It uses only the devices in the device tree, and makes no hypervisor call but PSCI.
+- It gives a device no address outside of the pool or window that the device's node names.
 - After `ExitBootServices` it touches no device. Its runtime code makes PSCI calls and
   reads its own memory. It leaves the register x18 alone (D52).
 - With nothing to boot it says so on the console and calls `SYSTEM_OFF`. After a fault of its
@@ -164,37 +188,61 @@ This differs from Odo's board, by QEMU 8.2.2's own device tree:
 |---|---|---|
 | Virtio interrupts | edge-triggered | level-triggered |
 | Empty virtio slots | 32 slots; an empty one has device number 0 | not specified |
-| Pool | none | by default |
+| Pool or window | none | one of them, by default |
 | Console | PL011, named by `stdout-path` | virtio console |
 | Clock | PL031 | planned; type not specified |
 | Other devices | flash, PCIe, GPIO and more, which the firmware ignores | none |
 
-QEMU's devices can reach all of RAM, so a test with a pool in the device tree cannot show
-that a buffer outside it fails. The tests check each address the driver writes instead, and the disk
-that lies (`scripts/hostile_disk.py`) checks each one in its queue.
+**A machine that refuses.** QEMU's devices can reach all of RAM, so a buffer at a wrong place does no harm there.
+`scripts/refusing_qemu.py` builds QEMU 8.2.2 with a few lines more. Its virtio devices reach one range,
+and an access elsewhere fails and is reported. `scripts/distributions.py --confined` starts all three distributions on it,
+up to the login prompt, in every run of CI:
 
-All three distributions were also started by hand on a machine closer to Odo's: a restricted pool of 64 MiB, four
-virtio slots, no PL011, and `iommu_platform=on`, so that every device offers `ACCESS_PLATFORM`. Each came
-to a login prompt on the virtio console. The interrupts were still edges.
+| | Debian 13 and Fedora 45 | Ubuntu 24.04 |
+|---|---|---|
+| What the devices reach | a window of 70 MiB at the start of RAM, in the reservation block | a restricted pool of 64 MiB there |
+| Interrupts of virtio devices | level | level |
+| `ACCESS_PLATFORM` | offered | offered |
+| Linux's own contiguous memory (`linux,cma-default`) | outside the window | wherever Linux puts it |
 
-## 9. Where Odo's specifications are silent or disagree
+Not one access was refused, neither the firmware's nor the kernel's. That each has its own kind is Odo's plan (its D27).
+In a trial, Ubuntu's kernel put its bounce buffer outside of such a window and stopped at its disk. QEMU's lines for virtio are levels
+already and only its device tree calls them edges, so the tests change the tree. With the tree
+that names neither pool nor window, the same devices refuse, which shows that the machine tests something.
 
-For the maintainer. G1 to G5 are as they were at Odo 0.1.39, and G10 is answered in part. None blocks this project. G1 to G4 matter to Odo's own Linux guests, with
-or without this firmware.
+`scripts/test_firmware.py` also asks QEMU for each address that the devices were given, in a pool, in a window of
+either kind, and in a pool that lies in a window. The disk that lies (`scripts/hostile_disk.py`) checks each
+one in its queue.
 
-| # | What | Why it matters | Suggested answer |
+All three distributions were also started by hand with four virtio slots and no PL011, where they came to a login prompt on the virtio
+console.
+
+## 9. Where Odo's specifications were silent or disagreed
+
+Odo has a planned answer for each point now, in its
+[guest firmware plan](https://github.com/swva-technologies/odo/blob/main/docs/planning/ODO_GUEST_FIRMWARE_PLAN.md), read at `661444f`.
+**None is built yet.** The numbers stay, since Odo's documents use them. G1 to G4 matter to Odo's own Linux guests, with or without this
+firmware.
+
+| # | What was open | Odo's planned answer | What it means here |
 |---|---|---|---|
-| **G1** | **`VIRTIO_F_ACCESS_PLATFORM` (bit 33) appears nowhere.** `VirtioTransport` requires only `VERSION_1` | Linux's virtio core uses the DMA interface, and so the restricted pool, only for a device that offers this feature. Without it Linux gives the backend addresses anywhere in RAM, and a backend that sees only the pool fails every request ([discussion among the maintainers](https://lore.kernel.org/all/YtbXxl8STUtQkacb@google.com/T/)) | Offer it, and require it, on every device that has a pool |
-| **G2** | **`Queue.valid` accepts a queue anywhere in RAM** (`Odo/Spec/VirtioTransport.lean`), while under D10 the backend sees only the pool | A queue outside the pool is enabled by the monitor and refused later by the backend. The guest sees `QueueReady = 1` and then silence | Check the queue against the pool when the device has one, so that the refusal is visible |
-| **G3** | **Memory attributes.** Nothing says how a backend maps the pool, that virtio nodes carry `dma-coherent`, or that images are cleaned to the point of coherency | Once Linux uses the DMA interface (G1), it maps queues uncached on arm64 unless the node says `dma-coherent`, and a cached backend and an uncached guest see different data. An image that is not cleaned may be read stale, since the MMU is off | State write-back, inner-shareable mappings; put `dma-coherent` on every virtio node; have the loader clean image and tree |
-| **G4** | **When a reset is finished.** `writeStatus` shows status 0 at once, and the backend is told by an `Effect` | Virtio lets a driver reuse queue memory once the status reads 0. A backend that has not let go yet can still write into memory the guest already reuses | Answer the write only after the backend has let go, or make status read nonzero until then |
-| **G5** | **`/chosen/stdout-path`.** The board's console is a virtio device; VM12.10's UART is for development only | EBBR requires the property. With no UART, a kernel command line that names only `ttyAMA0` has no kernel console, though a login prompt can still appear on `hvc0` | Say what the property names on a release board. The firmware uses the virtio console with or without it |
-| G6 | The clock (VM16.11) has no device type | The firmware needs a driver, and Linux too | PL031, which QEMU `virt` has and Linux drives |
-| G7 | Which block and console features are offered, the queue limits, and what an empty slot shows | Fixes what can be negotiated | Offer `BLK_SIZE`, `FLUSH`, `SEG_MAX`, `SIZE_MAX`; at least 64 entries a queue; no node for an empty slot |
-| G8 | How large the pool is | Bounds the firmware's requests in flight. Linux needs far more than the firmware does | At least 276 KiB for the firmware (section 5), and more for Linux |
-| G9 | A restart clears all guest memory (VM18.5) | Variables are lost at a restart, not only at power-off. So `BootNext` can never take effect, and an installer cannot leave a boot entry. Every boot uses the fallback path | Accept it for now; persistent variables, on a small disk of their own, are step 11 of the [plan](../planning/PLAN.md) |
-| G10 | The loader's placement is specified now (`Odo/Spec/KernelImage.lean`) and fits section 1: it honors `image_size`, and keeps the tree at most 2 MiB and aligned. The state at entry was not found specified | `x1` to `x3` have to be 0, the MMU off, and image and tree cleaned | Section 2 above |
-| G11 | What an access to an unclaimed address does is manifest policy (VM12.4) | It may stop the guest | None needed: the firmware makes none |
+| G1 | No device offered `VIRTIO_F_ACCESS_PLATFORM`, without which Linux ignores the pool | offered and required on every confined device | the firmware takes it if offered |
+| G2 | A queue outside the pool was accepted | `QueueReady` reads back as 0 | the firmware reads it back, and gives up on the device |
+| G3 | How a backend maps the pool, `dma-coherent`, and cleaning the image | write-back, inner-shareable mappings; `dma-coherent` on every virtio node; the loader cleans image and tree. The cleaning needs a call that seLe4n does not have yet | sections 2 and 5 stand |
+| G4 | Status read 0 before the backend had let go | the guest's write is held until it has, because Linux does not read the status back after a reset. If a time limit ends first, the status reads `DEVICE_NEEDS_RESET` | the firmware waits for 0, and gives the device up without it |
+| G5 | What `/chosen/stdout-path` names | the virtio console | nothing: the firmware does not read it |
+| G6 | The clock's type | a PL031 | the driver is there |
+| G7 | Block and console features, queue limits, empty slots | block offers `SIZE_MAX`, `SEG_MAX`, `BLK_SIZE` and `FLUSH`, console `SIZE`; at least 64 entries a queue; no node for an empty slot | fits section 5 |
+| G8 | How large the pool is | a field of the guest's manifest, 64 MiB by default. A window has 68 to 70 MiB | far more than the 276 KiB of section 5 |
+| G9 | A restart clears all guest memory, and UEFI variables with it | accepted. Keeping them would be a device of its own; Odo has no row for it yet | step 11 of the [plan](../planning/PLAN.md), and the requirements below |
+| G10 | The state at entry | will be specified as in section 2 | section 2 stands |
+| G11 | An access to an unclaimed address | the manifest's policy | the firmware makes none |
+
+**The disk for variables, if it is built (step 11),** needs a restricted pool of its own, which no other device
+names. The firmware will not use such a disk whose node names a window, or nothing, and variables are then lost at a
+restart, as today. The runtime part shares memory with the disk while the operating system runs, and by then the
+window belongs to the operating system. [`SECURE_BOOT_AND_VARIABLES.md`](../planning/SECURE_BOOT_AND_VARIABLES.md), section 6,
+has the rest. Row 11.1 makes the final contract, and Odo gets it before row 11.3 is built.
 
 ## 10. Where Odo and the brief for this project differ
 

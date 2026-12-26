@@ -275,6 +275,22 @@ That is about 11 lines of proof for each line of core. Finding a string has the 
 the same as another one, and so on for 65,535 numbers. Only a program that makes such a package pays for it.
 Both versions give the specification's 18,620 answers, among them those for packages with bytes changed.
 
+## Windows for DMA (version 0.10.0)
+
+| | Version 0.9.0 | Version 0.10.0 |
+|---|---|---|
+| Instructions of the reader for its tree of 1,918 bytes, compiled from Lean | 16,246 | 16,533 |
+| the same, written directly in Rust | 21,354 | 21,996 |
+| Instructions until the first program, Debian 13 | 8,222,724 | 8,228,783 |
+| Ubuntu 24.04 | 8,030,101 | 8,036,160 |
+| Fedora 45 | 8,158,712 | 8,164,771 |
+| Accesses of device registers until then | 2,589, 2,636 and 2,584 | the same |
+| Image file | 510,224 bytes | 514,320 bytes |
+| Memory, `image_size` | 1,472 KiB | 1,476 KiB |
+
+The reader's specification has 447 lines now, its core 402 and its proofs 3,026. The core and the version in Rust give the
+specification's answer for 4,004 trees, one of them with windows.
+
 ## The start of three distributions (version 0.9.0)
 
 `scripts/measure.py` prints these, for QEMU's `virt` board with one processor, 1 GiB of RAM, one disk, a console and entropy.

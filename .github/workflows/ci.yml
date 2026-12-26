@@ -22,15 +22,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [code, firmware, hostile, reproduce, gates-1/3, gates-2/3, gates-3/3, distributions]
+        part: [code, firmware, hostile, reproduce, gates-1/3, gates-2/3, gates-3/3, distributions, confined]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The last line is what a QEMU of our own is built with.
       - name: Install zstd, shellcheck and QEMU
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq zstd shellcheck qemu-system-arm
+        run: >
+          sudo apt-get update -qq && sudo apt-get install -y -qq zstd shellcheck qemu-system-arm
+          meson ninja-build pkg-config libglib2.0-dev libfdt-dev libpixman-1-dev
       - run: scripts/setup_lean.sh
       - name: Install the pinned Rust toolchain
         working-directory: rust

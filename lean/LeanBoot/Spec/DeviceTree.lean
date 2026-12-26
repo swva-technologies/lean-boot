@@ -45,6 +45,8 @@ inductive Kind where
   | uart
   /-- A PL031's registers. -/
   | clock
+  /-- A range of RAM that some devices are limited to: a DMA window. -/
+  | window
   deriving DecidableEq, Repr
 
 /-- One thing the tree describes. -/
@@ -60,8 +62,8 @@ structure Finding where
   /-- For an interrupt, that it is edge-triggered. For PSCI, that it is called with
   `smc` and not `hvc`. -/
   flag : Bool := false
-  /-- For a pool or a reserved range, its handle. For a virtio device, the handle of
-  the pool it must use. 0 if there is none. -/
+  /-- For a pool, a reserved range or a window, its handle. For a virtio device, the handle
+  of the pool or the window it must use. 0 if there is none. -/
   link : Nat := 0
   deriving DecidableEq, Repr
 
@@ -231,18 +233,27 @@ def Node.inUse (t : Bytes) (h : Header) (n : Node) : Bool :=
   | none => true
   | some v => is t v "okay" || is t v "ok"
 
+/-- The ranges in a value, each an address of `a` cells and a size of `s`. If `lead` is not 0,
+that many cells before each address say where a device sees the range. The firmware gives
+devices the addresses that it uses itself, so a range that they see elsewhere counts as
+empty. -/
+def rangesOf? (t : Bytes) (v : Span) (lead a s : Nat) : Option (List Span) :=
+  let each := 4 * (lead + a + s)
+  if v.length % each = 0 then
+    some <| (List.range (v.length / each)).map fun i =>
+      let p := v.start + i * each
+      let first := t.big (p + 4 * lead) (4 * a)
+      ⟨first, if lead = 0 ∨ t.big p (4 * lead) = first then
+        t.big (p + 4 * lead + 4 * a) (4 * s) else 0⟩
+  else none
+
 /-- The ranges in a node's `reg`, given its parent's cells. None, if it has no `reg`. -/
 def Node.ranges? (t : Bytes) (h : Header) (n : Node) (cells : Option (Nat × Nat)) :
     Option (List Span) :=
   match n.value? t h "reg", cells with
   | none, _ => some []
   | some _, none => none
-  | some v, some (a, s) =>
-    if v.length % (4 * (a + s)) = 0 then
-      some <| (List.range (v.length / (4 * (a + s)))).map fun i =>
-        ⟨t.big (v.start + i * (4 * (a + s))) (4 * a),
-          t.big (v.start + i * (4 * (a + s)) + 4 * a) (4 * s)⟩
-    else none
+  | some v, some (a, s) => rangesOf? t v 0 a s
 
 /-- Entry `i` of a node's `interrupts`, in the GIC's three cells: shared or private, a
 number, and flags. Gives the GIC's number and whether it is edge-triggered. -/
@@ -285,6 +296,24 @@ def Node.reservation (t : Bytes) (h : Header) (n : Node) : Kind :=
     (firstKnown t · [("restricted-dma-pool", .pool)])).isSome then .pool
   else .reserved
 
+/-- The handle of the pool or the window that a virtio device must use, or 0 if it has
+neither. A pool goes first: it is what `memory-region` names. A window is the node that the
+device names as its parent for DMA, by the first entry of `interconnects`, if that is called
+`dma-mem`. Any other use of `interconnect-names` is not understood. -/
+def Node.shared? (t : Bytes) (h : Header) (n : Node) : Option Nat :=
+  match n.value? t h "memory-region" with
+  | some _ => n.number? t h "memory-region" 0
+  | none =>
+    match n.value? t h "interconnect-names" with
+    | none => some 0
+    | some names =>
+      match n.value? t h "interconnects" with
+      | none => none
+      | some v =>
+        if begins t names "dma-mem" ∧ 4 ≤ v.length ∧ t.big v.start 4 ≠ 0 then
+          some (t.big v.start 4)
+        else none
+
 /-! ## From nodes to findings -/
 
 /-- What the next range of the same `reg` is, if it is of use. -/
@@ -294,6 +323,7 @@ def Kind.next? : Kind → Option Kind
   | .unmapped => some .unmapped
   | .pool => some .pool
   | .distributor => some .cpuInterface
+  | .window => some .window
   | _ => none
 
 /-- Adds a finding for each range of use. -/
@@ -314,12 +344,25 @@ def Node.placed (t : Bytes) (h : Header) (n : Node) (cells : Option (Nat × Nat)
   | none => .error .malformed
   | some ranges => placeAll room f ranges found
 
+/-- Adds a window for each range of a node's `dma-ranges`, if the node has a handle, so that
+devices can name it. `root` are the cells of the root, for addresses as the processor sees
+them. Buses with other cells are passed over: no device that the firmware uses is there. -/
+def Node.windows (t : Bytes) (h : Header) (n : Node) (root : Option (Nat × Nat)) (room : Nat)
+    (found : List Finding) : Answer :=
+  match n.value? t h "dma-ranges", n.number? t h "phandle" 0, n.cells? t h, root with
+  | some v, some handle, some (lead, s), some (a, _) =>
+    if handle = 0 then .ok found
+    else match rangesOf? t v lead a s with
+      | none => .error .malformed
+      | some ranges => placeAll room { kind := .window, name := n.name, link := handle } ranges found
+  | _, _, _, _ => .ok found
+
 /-- Adds what a child of the root describes. -/
 def Node.describe (t : Bytes) (h : Header) (n : Node) (cells : Option (Nat × Nat)) (room : Nat)
     (found : List Finding) : Answer :=
   if n.inUse t h then
     match n.device? t h with
-    | none => .ok found
+    | none => n.windows t h cells room found
     | some .timer =>
       -- The entries are the secure, the physical, the virtual and the hypervisor timer's.
       match n.interrupt? t h 2 with
@@ -333,10 +376,10 @@ def Node.describe (t : Bytes) (h : Header) (n : Node) (cells : Option (Nat × Na
         else if is t v "smc" then add room found { kind := .psci, name := n.name, flag := true }
         else .error .malformed
     | some .virtio =>
-      match n.interrupt? t h 0, n.number? t h "memory-region" 0 with
-      | some (i, edge), some pool =>
+      match n.interrupt? t h 0, n.shared? t h with
+      | some (i, edge), some link =>
         n.placed t h cells room
-          { kind := .virtio, name := n.name, interrupt := i, flag := edge, link := pool } found
+          { kind := .virtio, name := n.name, interrupt := i, flag := edge, link := link } found
       | _, _ => .error .malformed
     | some kind => n.placed t h cells room { kind := kind, name := n.name } found
   else .ok found

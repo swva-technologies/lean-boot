@@ -74,6 +74,26 @@ theorem begins_no_map :
       begins t.view (span p len) "no-map" := by
   same_begins "no-map"
 
+theorem begins_dma_ranges :
+    (begins% t p len "dma-ranges") =
+      begins t.view (span p len) "dma-ranges" := by
+  same_begins "dma-ranges"
+
+theorem begins_interconnects :
+    (begins% t p len "interconnects") =
+      begins t.view (span p len) "interconnects" := by
+  same_begins "interconnects"
+
+theorem begins_interconnect_names :
+    (begins% t p len "interconnect-names") =
+      begins t.view (span p len) "interconnect-names" := by
+  same_begins "interconnect-names"
+
+theorem begins_dma_mem :
+    (begins% t p len "dma-mem") =
+      begins t.view (span p len) "dma-mem" := by
+  same_begins "dma-mem"
+
 theorem begins_virtio_mmio :
     (begins% t p len "virtio,mmio") =
       begins t.view (span p len) "virtio,mmio" := by

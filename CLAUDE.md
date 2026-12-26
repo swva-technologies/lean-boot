@@ -10,7 +10,7 @@ only: status and order of work are in `planning/PLAN.md`, decisions in
 lean-boot is a UEFI firmware that runs inside the guests of Odo, a virtual machine
 monitor for the seLe4n microkernel. It reads a disk, finds a boot loader and starts it.
 Decisions on outside data are made by cores proved in Lean and linked into Rust.
-Lean 4.37.1, workspace version `0.9.1`.
+Lean 4.37.1, workspace version `0.10.0`.
 
 ## Commands
 
@@ -21,7 +21,7 @@ lake build              # the Lean side alone
 scripts/test_firmware.py   # the firmware and the cores, under QEMU
 scripts/test_gates.py      # each gate against its planted fault
 scripts/test_hostile.py    # damaged trees and disks, and a disk that lies
-scripts/distributions.py   # Debian, Ubuntu and Fedora to a login prompt
+scripts/distributions.py   # Debian, Ubuntu and Fedora to a login prompt; --confined as Odo confines devices
 scripts/reproduce.py       # the image from two directories; --write states its SHA-256
 scripts/measure.py         # what a start costs, for the documents
 ```
@@ -70,6 +70,8 @@ scripts/measure.py         # what a start costs, for the documents
 - Nothing panics on data from outside. Overflow checks stay on in release builds.
 - **Read a field that a device can change once, copy it out of the pool, then check the
   copy.**
+- **A device gets no address outside of the pool or window that its node names.** It never falls
+  back to ordinary RAM.
 - **Never hold a borrow of global state across a call out of the firmware.** A program's
   notification function can call back in.
 - Wait with `WFI`, never by spinning. Keep device register accesses few.
@@ -85,9 +87,9 @@ scripts/measure.py         # what a start costs, for the documents
 - Cada (allocation) and Lean-gz (CRC-32) may be used, each pinned to one commit and named
   in the dependency gate. Do not prove again what they prove.
 - Tools: Cargo and the `llvm-tools` of its toolchain, Lake, the C compiler in Lean's
-  toolchain, Python 3's standard library, shellcheck, QEMU. A new tool needs a decision record.
-- Odo is GPL-3.0-or-later and this project is MIT. Follow Odo's style, and copy none of
-  its code but its proved SHA-256, which is under MIT too (decision D63).
+  toolchain, Python 3's standard library, shellcheck, QEMU, and what builds the QEMU of decision D67. A new tool needs a decision record.
+- Odo is under MIT too, since its version 0.1.42. Follow Odo's style, and copy none of
+  its code but its proved SHA-256 (decision D63).
 
 ## Gates
 

@@ -16,8 +16,10 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import device_tree
 import disk_images
 import linux
+from device_tree import Node, cells, wide
 from rust_tools import build, firmware, program
 
 QEMU = ["qemu-system-aarch64", "-cpu", "cortex-a76", "-nographic", "-nodefaults"]
@@ -35,6 +37,8 @@ KEPT = 0x5800_0000
 MEBIBYTE = 1 << 20
 # A pool for devices that is just large enough for a disk, a console and a source of entropy.
 POOL = (0x5600_0000, (65 + 3 + 1) * 4096)
+# The same for a window, which is at the start of RAM, as Odo has it.
+WINDOW = (RAM, POOL[1])
 # The disks of the tests: their size, the bytes of a block, and whether they can be written.
 DISKS = [(3 * MEBIBYTE, 512, True), (MEBIBYTE, 512, False), (MEBIBYTE, 4096, True)]
 # How many checks each part of the UEFI program makes.
@@ -42,61 +46,44 @@ CHECKS = [130, 76, 449, 190, 277, 404, 168, 115, 235, 24]
 
 
 def tree(hidden, console=4096, ram=((RAM, END - RAM),), interface=0x1_0000, timer=True,
-         distributor=0x800_0000, devices=0, pool=None, link=2, interrupt=79,
-         trigger=1):
+         distributor=0x800_0000, devices=0, pool=None, link=None, interrupt=79,
+         trigger=1, window=None, seen=None, reserved=()):
     """A device tree of the board's RAM, console, interrupt controller, timer and PSCI, with one
     `no-map` range and one that is only reserved. The console and the controller's interface have
     this many bytes of registers. It has the board's last virtio devices, of which the last has
-    this interrupt. The trigger is 1 for edges and 4 for levels. With a pool, they name the one with
-    the number `link`."""
-    names, structure = b"", b""
-
-    def token(*parts):
-        nonlocal structure
-        for part in parts:
-            part = struct.pack(">I", part) if isinstance(part, int) else part
-            structure += part + bytes(-len(part) % 4)
-
-    def node(name, properties, inner=lambda: None):
-        nonlocal names
-        token(1, name.encode() + b"\0")
-        for key, value in properties.items():
-            token(3, len(value), len(names), value)
-            names += key.encode() + b"\0"
-        inner()
-        token(2)
-
-    cells = {"#address-cells": struct.pack(">I", 2), "#size-cells": struct.pack(">I", 2)}
-
-    def children():
-        node("memory", {"device_type": b"memory\0", "reg": b"".join(struct.pack(">QQ", *r) for r in ram)})
-        node("psci", {"compatible": b"arm,psci-1.0\0", "method": b"hvc\0"})
-        node("uart", {"compatible": b"arm,pl011\0", "reg": struct.pack(">QQ", 0x900_0000, console)})
-        node("gic", {"compatible": b"arm,cortex-a15-gic\0", "interrupt-controller": b"",
-                     "#interrupt-cells": struct.pack(">I", 3), "phandle": struct.pack(">I", 1),
-                     "reg": struct.pack(">4Q", distributor, 0x1_0000, 0x801_0000, interface)})
-        if timer:
-            node("timer", {"compatible": b"arm,armv8-timer\0", "interrupts": b"".join(
-                struct.pack(">3I", 1, number, 0x104) for number in (13, 14, 11, 10))})
-        node("reserved-memory", cells, lambda: (
-            node("hidden", {"no-map": b"", "reg": struct.pack(">QQ", *hidden)}),
-            node("kept", {"reg": struct.pack(">QQ", KEPT, 1)}),
-            pool and node("pool", {"compatible": b"restricted-dma-pool\0",
-                                   "reg": struct.pack(">QQ", *pool),
-                                   "phandle": struct.pack(">I", 2)})))
-        for i in range(devices):
-            node(f"virtio{i}", {
-                "compatible": b"virtio,mmio\0", "reg": struct.pack(">QQ", 0xa00_3e00 - 512 * i, 512),
-                "interrupts": struct.pack(">3I", 0, interrupt - 32 - i, trigger),
-                **({"memory-region": struct.pack(">I", link)} if pool else {})})
-
-    node("", {**cells, "interrupt-parent": struct.pack(">I", 1)}, children)
-    token(9)
-    start = 40 + 16
-    total = start + len(structure) + len(names)
-    header = struct.pack(">10I", 0xd00dfeed, total, start, start + len(structure), 40, 17, 16, 0,
-                         len(names), len(structure))
-    return header + bytes(16) + structure + names
+    this interrupt. The trigger is 1 for edges and 4 for levels. They name the pool and the
+    window, or what has the number `link`. Devices see the window where it is, or else at `seen`. The
+    reservation block has the ranges in `reserved`."""
+    two = {"#address-cells": cells(2), "#size-cells": cells(2)}
+    kept = Node("reserved-memory", two, [Node("hidden", {"no-map": b"", "reg": wide(*hidden)}),
+                                         Node("kept", {"reg": wide(KEPT, 1)})])
+    shared = {}
+    if pool:
+        kept.children.append(Node("pool", {
+            "compatible": b"restricted-dma-pool\0", "reg": wide(*pool), "phandle": cells(2)}))
+        shared = {"memory-region": cells(link or 2)}
+    if window:
+        shared |= {"interconnects": cells(link or 3), "interconnect-names": b"dma-mem\0"}
+    children = [
+        Node("memory", {"device_type": b"memory\0", "reg": b"".join(wide(*r) for r in ram)}),
+        Node("psci", {"compatible": b"arm,psci-1.0\0", "method": b"hvc\0"}),
+        Node("uart", {"compatible": b"arm,pl011\0", "reg": wide(0x900_0000, console)}),
+        Node("gic", {"compatible": b"arm,cortex-a15-gic\0", "interrupt-controller": b"",
+                     "#interrupt-cells": cells(3), "phandle": cells(1),
+                     "reg": wide(distributor, 0x1_0000, 0x801_0000, interface)})]
+    if timer:
+        children.append(Node("timer", {"compatible": b"arm,armv8-timer\0", "interrupts": b"".join(
+            cells(1, number, 0x104) for number in (13, 14, 11, 10))}))
+    children.append(kept)
+    children += [Node(f"virtio{i}", {
+        "compatible": b"virtio,mmio\0", "reg": wide(0xa00_3e00 - 512 * i, 512),
+        "interrupts": cells(0, interrupt - 32 - i, trigger), **shared}) for i in range(devices)]
+    if window:
+        # It comes after the devices that name it.
+        children.append(Node("window", {
+            **two, "compatible": b"simple-bus\0", "phandle": cells(3), "#interconnect-cells": cells(0),
+            "dma-ranges": wide(window[0] if seen is None else seen, *window)}))
+    return device_tree.write(Node("", {**two, "interrupt-parent": cells(1)}, children), reserved)
 
 
 def pattern(size):
@@ -279,7 +266,7 @@ def boot(image, base=None, at=QEMU_TREE, own=None, asked=0, guest=None, devices=
         return done.stdout + done.stderr + (attached(here) if devices else "")
 
 
-def session(here, more):
+def session(here, more, area=POOL):
     """Types on the console of a running machine, and gives what it printed. Then looks at where
     the devices' queues are."""
     paths = [here / "terminal", here / "control"]
@@ -324,7 +311,7 @@ def session(here, more):
         time.sleep(0.02)
         terminal.sendall(b"[B")
         hear("0002:0000\r\n")
-        where = queues(control)
+        where = queues(control, area)
         terminal.sendall(b"q")
         printed = machine.communicate(timeout=20)[0]
         return f"{said!r}\n{where}\n{printed}the session is over\n"
@@ -336,7 +323,7 @@ def session(here, more):
             end.close()
 
 
-def queues(control):
+def queues(control, area):
     """Where the devices have their queues, by QEMU's own account."""
     stream = control.makefile("rw")
 
@@ -359,9 +346,9 @@ def queues(control):
                 seen = ask("x-query-virtio-queue-element", path=device["path"], queue=number, index=0)
                 # A queue without a request has an empty one there.
                 places += [part["addr"] for part in seen["descs"] if part["len"]] if seen else []
-    start, size = POOL
+    start, size = area
     inside = sum(start <= place < start + size for place in places)
-    return f"{inside} of {len(places)} addresses are in the pool"
+    return f"{inside} of {len(places)} addresses are in the {'pool' if area == POOL else 'window'}"
 
 
 def judged(image, said, given=None, others=()):
@@ -445,6 +432,20 @@ def programs(planted, file):
                "own": tree((HIDDEN, 4096), devices=3, pool=POOL, trigger=trigger)}
         yield (f"a session by {kind}", start(20, meet=session, **own),
                ["17 of 17 addresses are in the pool", "the session: ", " checks, 0 failed", "is over"])
+    # A window that the tree sets aside is kept out of all other use, and one that it does not is
+    # ordinary memory. The devices keep to both.
+    both = (RAM, 200 * 4096)
+    for kind, window, pool, reserved in [("that is set aside", WINDOW, None, [WINDOW]),
+                                         ("of ordinary memory", WINDOW, None, []),
+                                         ("with a pool in it", both, WINDOW, [both])]:
+        own = {"at": OWN_TREE, "own": tree((HIDDEN, 4096), devices=3, window=window, pool=pool, trigger=4,
+                                           reserved=reserved)}
+        yield (f"a session in a window {kind}",
+               start(20, meet=lambda here, more: session(here, more, WINDOW), **own),
+               ["17 of 17 addresses are in the window", "the session: ", " checks, 0 failed", "is over"])
+    own = {"at": OWN_TREE, "own": tree((HIDDEN, 4096), devices=5, window=both, reserved=[both, (KEPT + 1, 1)])}
+    yield ("memory that the reservation block sets aside", start(41, devices=True, **own),
+           ["memory that is set aside: ", " checks, 0 failed"])
     yield ("a machine without a console", start(22),
            ["text for \u2713 anybody", "\na plain console: 3 checks, 0 failed"])
     slow = ["-blockdev", "null-co,node-name=n,size=1048576,latency-ns=13000000000",
@@ -552,6 +553,11 @@ def cases(image, planted):
     yield ("the map with reserved memory", lambda: judged(
         image, boot(image, at, at=OWN_TREE, own=own), own,
         [((HIDDEN + 1, 4096), "reserved"), ((KEPT, 1), "boot data")]), ["map is right"])
+    block = tree((HIDDEN, 4096), window=WINDOW, reserved=[WINDOW, (KEPT + 8192, 1)])
+    yield ("the map with a reservation block", lambda: judged(
+        image, boot(image, at, at=OWN_TREE, own=block), block,
+        [((HIDDEN, 4096), "reserved"), ((KEPT, 1), "boot data"), (WINDOW, "boot data"),
+         ((KEPT + 8192, 1), "boot data")]), ["map is right"])
     # RAM that comes in two parts is as good, but the same RAM twice makes no sense.
     middle = RAM + (END - RAM) // 2
     for name, first, said in [("two parts", middle, "map is right"),
@@ -573,10 +579,22 @@ def cases(image, planted):
            ["cannot start: the registers of a device are inside RAM"])
 
     # Devices that do not get what they need are left out, and the start goes on.
+    missing, small = "its pool or window is missing", "its pool or window is too small"
+    window = {"pool": None, "window": WINDOW}
+    tiny_window = (RAM, 64 * 4096)
     for name, said, wrong in [
-            ("a pool that is missing", "its pool is missing", {"link": 9}),
-            ("a pool that is too small", "its pool is too small", {"pool": (POOL[0], 64 * 4096)}),
-            ("a pool with a hidden page", "its pool is too small", {"pool": (HIDDEN, 65 * 4096)}),
+            ("a pool that is missing", missing, {"link": 9}),
+            ("a pool that is too small", small, {"pool": (POOL[0], 64 * 4096)}),
+            ("a pool with a hidden page", small, {"pool": (HIDDEN, 65 * 4096)}),
+            ("a window that is missing", missing, {**window, "link": 9}),
+            ("a window that devices see elsewhere", missing, {**window, "seen": 0}),
+            ("a window that is too small", small, {**window, "window": tiny_window}),
+            ("a window that is set aside and too small", small,
+             {**window, "window": tiny_window, "reserved": [tiny_window]}),
+            ("a window of which a part is reserved", small, {**window, "reserved": [(RAM + 8192, 4096 * 9)]}),
+            ("a window with another reservation in it", small,
+             {**window, "reserved": [WINDOW, (RAM + 8192, 4096 * 9)]}),
+            ("a window with a hidden page", small, {**window, "window": (HIDDEN, 65 * 4096)}),
             ("an interrupt that is not there", "its interrupt does not work", {"interrupt": 1019})]:
         odd = tree((HIDDEN, 4096), **{"devices": 1, "pool": POOL, **wrong})
         yield (name, lambda odd=odd: boot(image, at, at=OWN_TREE, own=odd, more=[
@@ -596,7 +614,9 @@ def cases(image, planted):
         done = subprocess.run(command, capture_output=True, text=True, timeout=120)
         return f"{done.stdout}{done.stderr}exit {done.returncode}\n"
 
-    yield ("the cores' answers", cores, ["compiled from Lean: 4003 answers agree",
+    yield ("the cores' answers", cores, ["device tree, compiled from Lean: 4004 answers agree",
+                                         "device tree, written in Rust: 4004 answers agree",
+                                         "compiled from Lean: 4003 answers agree",
                                          "written in Rust: 4003 answers agree",
                                          "compiled from Lean: 22406 answers agree",
                                          "written in Rust: 22406 answers agree",

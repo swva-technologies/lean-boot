@@ -92,7 +92,7 @@ theorem note_known {most : Nat} (hf : Fits n h) (k : Known t h m node most)
       · cases e; exact hv
       · cases e
   -- Nothing is noted: the property is not a known one, or its name is outside.
-  have same : (∀ j, ∀ hj : j < 11, named t.view h name.toNat (names[j]'hj) = false) →
+  have same : (∀ j, ∀ hj : j < 14, named t.view h name.toNat (names[j]'hj) = false) →
       Known t h m { node with properties := node.properties ++ [(name.toNat, v)] } most' := by
     intro no
     refine ⟨fun j hj => ?_, k.start, k.length, k.small, short⟩
@@ -117,23 +117,23 @@ theorem note_known {most : Nat} (hf : Fits n h) (k : Known t h m node most)
     rw [UInt64.toNat_sub, hz]; omega
   have ke := known_eq t (strings + name) (size - name) (by omega)
   generalize known t (strings + name) (size - name) = x at ke
-  have ke' : ∀ j, ∀ hj : j < 11, named t.view h name.toNat (names[j]'hj) = decide (x.toNat = j) := by
+  have ke' : ∀ j, ∀ hj : j < 14, named t.view h name.toNat (names[j]'hj) = decide (x.toNat = j) := by
     intro j hj
     rw [Bool.eq_iff_iff, decide_eq_true_iff, ke j hj, named, span, ep, el]
     simp [c]
   unfold keep
-  by_cases c2 : x < 11
+  by_cases c2 : x < 14
   case neg =>
     rw [dite_eq_right c2]
     refine same fun j hj => ?_
-    have : ¬ x.toNat < 11 := fun e => c2 (UInt64.lt_iff_toNat_lt.mpr e)
+    have : ¬ x.toNat < 14 := fun e => c2 (UInt64.lt_iff_toNat_lt.mpr e)
     rw [ke' j hj, decide_eq_false_iff_not]; omega
   rw [dite_eq_left c2]
-  have x11 : x.toNat < 11 := UInt64.lt_iff_toNat_lt.mp c2
+  have x14 : x.toNat < 14 := UInt64.lt_iff_toNat_lt.mp c2
   have ex : (16 + x).toNat = 16 + x.toNat := by
     simp only [UInt64.toNat_add, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega
-  have old := k.slots.get x x11 (by omega)
-  generalize ev : node.value? t.view h (names[x.toNat]'x11) = o at old
+  have old := k.slots.get x x14 (by omega)
+  generalize ev : node.value? t.view h (names[x.toNat]'x14) = o at old
   match o with
   | some o =>
     dsimp only
@@ -160,7 +160,7 @@ theorem note_known {most : Nat} (hf : Fits n h) (k : Known t h m node most)
     · rw [Mem.read_put, ite_eq_right (by omega)]; exact k.length
 
 theorem note_quiet (strings size name start length : UInt64) :
-    Quiet [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26] m
+    Quiet [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29] m
       (note t strings size name start length m) 0 := by
   unfold note
   split
@@ -170,7 +170,7 @@ theorem note_quiet (strings size name start length : UInt64) :
   split
   case isFalse => exact Quiet.refl _ m
   next c =>
-    have x11 : x.toNat < 11 := UInt64.lt_iff_toNat_lt.mp c
+    have x14 : x.toNat < 14 := UInt64.lt_iff_toNat_lt.mp c
     have ex : (16 + x).toNat = 16 + x.toNat := by
       simp only [UInt64.toNat_add, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]; omega
     dsimp only
@@ -238,6 +238,7 @@ theorem settle_did {o : List Node} {reading : Bool} {most : Nat} {found : List F
       have h6 : Cells (m1.read 6) (r.cells? t.view h) := by
         rw [q.keeps 6 (by omega) (by simp)]; exact hs
       have d := describe_did k1 (q.holds _ hh) (by rw [q.keeps 0 (by omega) (by simp)]; exact h0) h6
+        (by rw [e7]; exact cells_eq k.slots)
       refine ⟨((q.mono (l' := [0, 1, 6, 7, 8, 9, 10, 11, 12, 13]) (by simp) (Nat.le_refl _)).then
         (d.mono (by simp) (Nat.le_refl _))).mono (List.Subset.refl _) (by omega), ?_⟩
       refine Settled.keeps (m := m1) d.keeps (by simp) ?_
@@ -275,7 +276,7 @@ theorem settle_did {o : List Node} {reading : Bool} {most : Nat} {found : List F
 /-! ## Opening a node -/
 
 /-- The words that opening a node changes. -/
-abbrev pushed : List Nat := [0, 2, 3, 4, 5, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+abbrev pushed : List Nat := [0, 2, 3, 4, 5, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
 
 /-- What opening a node leaves. -/
 structure Pushed (t : Input n) (h : Header) (m m' : Mem w) (depth : Nat) (name : Span)
@@ -306,13 +307,14 @@ theorem push_did (name length : UInt64) {depth : Nat} (hd : (m.read 2).toNat = d
   by_cases c : depth < 3
   · simp only [lt, ite_eq_left c]
     refine ⟨?_, by simp, by simpa using e2, by simp, fun _ => ?_⟩
-    · iterate 11 refine Quiet.put ?_ _ _ _ (by simp) (by simp)
+    · iterate 14 refine Quiet.put ?_ _ _ _ (by simp) (by simp)
       exact q
     · refine ⟨fun j hj => ?_, by simp, by simp, hn, fun _ _ e => by cases e⟩
       have : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7 ∨ j = 8 ∨ j = 9 ∨
-        j = 10 := by omega
+        j = 10 ∨ j = 11 ∨ j = 12 ∨ j = 13 := by omega
       show _ = _
-      rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp
+      rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+        simp
   · simp only [lt, ite_eq_right c]
     exact ⟨q, by simp, by simpa using e2, by simp, fun x => absurd x c⟩
 

@@ -1,10 +1,11 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Plan
 
-**Status (26 December 2026, version 0.9.1):** steps 1 to 8 are merged, with the page mapping
+**Status (26 December 2026, version 0.10.0):** steps 1 to 8 are merged, with the page mapping
 core, row 4.6, the move to Lean 4.37.1 (D38) and the core for HII packages, row 7.6. Odo pins
 `c4baabf53568e8042e1b462431ed94adf3294f66`, version 0.9.0. Step 9, the design for Secure
-Boot and persistent variables, is decided (D62 to D64), and steps 10 and 11 come from it.
+Boot and persistent variables, is decided (D62 to D64), and steps 10 and 11 come from it. Neither has started.
+Version 0.10.0 adds what Odo asked for on 26 December 2026, row 8.5 (D65 to D68).
 
 Steps run in this order. Each is one or more pull requests and starts when the one above
 is merged. A row uses only rows above it. A core goes into the firmware together with its
@@ -105,6 +106,7 @@ which take pointers, came with the boot services table in row 4.4.
 | 8.2 | Every parser against corrupted input, end to end | no fault, no endless run |
 | 8.3 | Measurements: instructions and device register accesses to the start of the boot loader and to `ExitBootServices`; image size; RAM use | recorded, and budgets proposed. They become gates once the maintainer agrees |
 | 8.4 | Hand-back to Odo | the list below is complete |
+| 8.5 | A window for DMA and the tree's reservation block, as Odo's D27 needs them | the three distributions start on a machine whose devices refuse every other address, with interrupts by level |
 
 **The hand-back** is [`docs/HANDBACK.md`](../docs/HANDBACK.md): one commit to pin; a reproducible build of one image file and its SHA-256;
 the platform contract with the smallest RAM; the service table; the exact theorem names; the
@@ -133,14 +135,14 @@ Each core comes with its proof.
 
 ## Step 11. Persistent variables
 
-It needs nothing from step 10. Odo has to provide the disk, its pool and the reserved mark before a guest there can use it. QEMU is
-enough to build and test it.
+It needs nothing from step 10. Odo has to provide the disk, a pool of its own for it and the reserved mark before a guest there can use
+it, and has no row for them yet. QEMU is enough to build and test it.
 
 | Row | Work | Done when |
 |---|---|---|
-| 11.1 | The format of the disk, with its two copies, and the platform contract for it | the promises are kept, and Odo knows what to provide |
-| 11.2 | Finding the disk, loading at the start, and saving before the system runs | `BootNext` works once; a power cut at any write leaves a guest that boots; a disk with other data on it is left alone |
-| 11.3 | Saving at run time, with the store's changed promise | the three distributions change the boot order and it holds after a restart; a device that does not answer costs a caller no more than the time limit; hibernation loses no data |
+| 11.1 | The format of the disk, with its two copies, and the platform contract for it | the promises are kept, and Odo has the final contract. Row 11.3 does not start before that |
+| 11.2 | Finding the disk, loading at the start, and saving before the system runs | `BootNext` works once; a power cut at any write leaves a guest that boots; a disk with other data on it is left alone; a disk whose node names a window or no pool, or shares its pool, is not used (D68) |
+| 11.3 | Saving at run time, with the store's changed promise | the three distributions change the boot order and it holds after a restart; a device that does not answer costs a caller no more than the time limit; hibernation loses no data; the runtime part gives the disk no address outside of its own pool |
 
 ## Conditions the promises carry
 
@@ -198,6 +200,7 @@ places where the exact statement says something the brief did not spell out.
 | Proof effort for six parsers | the pilot took about 2,900 lines of proof for 365 of core, the memory map 4,500 for 329, the program loader 1,600 for 160, the page tables 5,000 for 398, and partitions, FAT and names 4,900 for 554, and variables, the boot order, load options and dates 3,400 for 383 ([`MEASUREMENTS.md`](../docs/MEASUREMENTS.md)). None is left |
 | A distribution's boot loader breaks a rule on memory permissions | D8. The three pinned images hold no such program. Another release can, and is then reported to the maintainer |
 | A pinned image goes away from its host | the test then fails and says so. Another image is pinned in its place |
+| An update of a kernel turns restricted pools on or off, and the guest stops at its next start, since Odo gives it only one of pool and window | Odo's to answer, in the guest's manifest. The firmware starts with either |
 | QEMU does not model caches, so the maintenance at startup and after loading a program is untested | review now; run on Odo or on a Raspberry Pi 5 under another hypervisor as soon as one can |
 | Odo's board differs from QEMU | the contract's sections 8 and 9; run on Odo as soon as it can start a guest |
 | A boot loader keeps so many pool blocks that the map is full, since each block is an entry (D19) | the three distributions reach 131 of 1,024 entries. With Secure Boot on, which only a prototype for step 9 did, Fedora fills the map and Ubuntu comes to 980. Before that is built, Cada's allocator takes the map's place, or its size grows |

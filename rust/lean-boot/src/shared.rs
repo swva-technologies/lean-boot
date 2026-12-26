@@ -32,8 +32,54 @@ pub(crate) struct Around<'f> {
     pub(crate) image: &'f Range<u64>,
 }
 
+/// The first address of a range, and its length.
+const fn span(range: &Finding) -> (u64, u64) {
+    (range.start, range.length)
+}
+
+/// Whether this is an entry of the tree's reservation block, which comes from no node, that sets
+/// all of a pool or a window aside. The devices it is for may use it then, and nobody else.
+fn set_aside(kept: &Finding, range: &Finding) -> bool {
+    kept.kind == Found::Reserved
+        && kept.name == (0..0)
+        && lean_boot_device::holds(span(kept), span(range))
+}
+
+/// Finds a place in a pool or a window that is out of the memory services' reach.
+fn carve(around: &Around<'_>, range: &Finding, size: u64, given: &[(u64, u64)]) -> Option<u64> {
+    let length = |range: &Range<u64>| (range.start, range.end.saturating_sub(range.start));
+    let kept = around.findings.iter().filter(|f| match f.kind {
+        Found::Pool => f.link != range.link,
+        Found::Reserved => !set_aside(f, range),
+        kind => kind == Found::Unmapped,
+    });
+    let taken = [length(around.tree), length(around.image)].into_iter();
+    let taken = taken
+        .chain(given.iter().copied())
+        .chain(kept.map(|f| span(&f)))
+        .filter(|&(_, length)| length != 0);
+    lean_boot_device::place(span(range), size, taken)
+}
+
+/// Allocates pages in a window that the tree does not set aside, so that its memory is given out
+/// as any other. The memory services give the highest place there is, so if that is not inside,
+/// none is.
+fn allocate(s: &mut State, window: &Finding, size: u64) -> Option<u64> {
+    let last = window.start.saturating_add(window.length.saturating_sub(1));
+    let pages = size.div_ceil(PAGE);
+    let at = s
+        .memory
+        .allocate_pages(Place::below(last), Kind::BOOT_DATA, pages)
+        .ok()?;
+    if lean_boot_device::holds(span(window), (at, size)) {
+        return Some(at);
+    }
+    let _ = s.memory.free_pages(at, pages);
+    None
+}
+
 /// Finds memory of whole pages for a device, and counts it as in use. A device that names a
-/// pool gets a part of that pool or nothing.
+/// pool or a window gets a part of that or nothing.
 fn area(
     s: &mut State,
     around: &Around<'_>,
@@ -48,26 +94,29 @@ fn area(
             .allocate_pages(Place::ANY, Kind::BOOT_DATA, pages)
             .map_err(|_| "there is no memory for it")?
     } else {
-        let mut pools = around.findings.of(Found::Pool);
-        let pool = pools.find(|pool| pool.link == device.link);
-        let pool = pool.ok_or("its pool is missing")?;
-        let length = |range: &Range<u64>| (range.start, range.end.saturating_sub(range.start));
-        let kept = around.findings.iter().filter(|f| match f.kind {
-            Found::Pool => f.link != device.link,
-            kind => matches!(kind, Found::Reserved | Found::Unmapped),
-        });
-        let taken = [length(around.tree), length(around.image)].into_iter();
-        let taken = taken
-            .chain(given.iter().copied())
-            .chain(kept.map(|f| (f.start, f.length)))
-            .filter(|&(_, length)| length != 0);
-        lean_boot_device::place((pool.start, pool.length), size, taken)
-            .ok_or("its pool is too small")?
+        let mut found = Err("its pool or window is missing");
+        for range in around.findings.iter() {
+            if !matches!(range.kind, Found::Pool | Found::Window) || range.link != device.link {
+                continue;
+            }
+            let free = range.kind == Found::Window
+                && !around.findings.iter().any(|kept| set_aside(&kept, &range));
+            let at = if free {
+                allocate(s, &range, size)
+            } else {
+                carve(around, &range, size, given)
+            };
+            found = at.ok_or("its pool or window is too small");
+            if found.is_ok() {
+                break;
+            }
+        }
+        found?
     };
     if s.reach.tables().usable(at, size, Need::Data) {
         Ok(at)
     } else {
-        Err("its pool is not all in usable RAM")
+        Err("its pool or window is not all in usable RAM")
     }
 }
 

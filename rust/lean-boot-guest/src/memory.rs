@@ -3,10 +3,11 @@
 
 use core::arch::asm;
 
-use lean_boot_uefi::protocols::{LOADED_IMAGE, LoadedImage};
+use lean_boot_uefi::protocols::{DEVICE_TREE_TABLE, LOADED_IMAGE, LoadedImage};
 use lean_boot_uefi::{Address, Handle, Status};
 
 use crate::guest::{NOWHERE, at, call, conclude, console, handle, read, same, write};
+use crate::tables::find;
 
 const PAGE: u64 = 4096;
 const ANY: u32 = 0;
@@ -16,6 +17,7 @@ const THERE: u32 = 2;
 const CODE: u32 = 1;
 const DATA: u32 = 2;
 const BOOT_CODE: u32 = 3;
+const BOOT_DATA: u32 = 4;
 const FREE: u32 = 7;
 
 /// Allocates pages, and gives the status and the address.
@@ -232,6 +234,45 @@ fn code() {
         good += u32::from(status == Status::SUCCESS && gone == [Status::SUCCESS; 3]);
     }
     same!(good, 150);
+}
+
+/// What the device tree's reservation block names is shown as boot services data, and no program
+/// gets any of it: not by asking for it, and not by asking for all memory there is.
+pub(crate) fn set_aside() -> Status {
+    let tree = find(DEVICE_TREE_TABLE).unwrap_or(0);
+    let number = |place: Address| u64::from_be(read(place));
+    let mut entry = tree.saturating_add(u32::from_be(read(tree.saturating_add(16))).into());
+    let mut ranges = [(0, 0); 4];
+    for range in &mut ranges {
+        *range = (number(entry), number(entry.saturating_add(8)));
+        if *range == (0, 0) {
+            break;
+        }
+        entry = entry.saturating_add(16);
+    }
+    same!(ranges[0].1 != 0, true);
+    let ranges = || ranges.iter().filter(|range| range.1 != 0);
+    for &(start, length) in ranges() {
+        for page in (start..start + length).step_by(PAGE as usize) {
+            let answer = (kind_of(page).0, pages(THERE, DATA, 1, page).0);
+            if answer != (Some(BOOT_DATA), Status::NOT_FOUND) {
+                same!((page, answer.0), (0, Some(BOOT_DATA)));
+            }
+        }
+    }
+    let mut count = 1 << 20;
+    while count != 0 {
+        let (status, start) = pages(ANY, DATA, count, 0);
+        if status != Status::SUCCESS {
+            count /= 2;
+            continue;
+        }
+        let end = start.saturating_add(count * PAGE);
+        let apart = |&(from, length): &(u64, u64)| end <= from || from + length <= start;
+        same!(ranges().all(apart), true);
+    }
+    same!(pages(ANY, DATA, 1, 0).0, Status::OUT_OF_RESOURCES);
+    conclude("memory that is set aside")
 }
 
 /// Stores a function that gives 42, and calls it.

@@ -1,53 +1,66 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Boots the disk images of distributions, as they were released, up to a login prompt. With words,
-it boots only those whose names hold one of them."""
+it boots only those whose names hold one of them. With `--confined`, it boots them on a machine that is
+closer to Odo's: its devices reach one area of RAM and nothing else, the device tree says so, and the
+interrupts of the devices are by level."""
 
 import dataclasses
 import hashlib
 import os
 import pathlib
 import re
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.request
 
+import device_tree
+import refusing_qemu
+from device_tree import Node, cells, wide
 from rust_tools import RUST, firmware
-from test_firmware import QEMU
+from test_firmware import QEMU, RAM
 
 # How long a distribution may take, in seconds. An emulated machine is slow.
 PATIENCE = 900
 MEBIBYTE = 1 << 20
 MACHINE = [*QEMU, "-M", "virt,gic-version=2", "-smp", "2", "-m", "2G", "-no-reboot",
            "-global", "virtio-mmio.force-legacy=false"]
+# What the devices reach, as Odo plans it: a restricted pool for a kernel that supports one, or else a
+# window, where the kernel puts its own bounce buffer. The tree and the firmware are above them.
+POOL, WINDOW = (RAM, 64 * MEBIBYTE), (RAM, 70 * MEBIBYTE)
+TREE_AT = 0x4700_0000
+BASE = 0x4900_0000
+HANDLE = 0x7001
 
 
 @dataclasses.dataclass(frozen=True)
 class Release:
-    """A disk image: where it is, its SHA-256, and what must be printed on the way to its prompt."""
+    """A disk image: where it is, its SHA-256, the area for its devices on a machine that confines them,
+    and what must be printed on the way to its prompt."""
     name: str
     source: str
     digest: str
+    area: tuple
     wanted: tuple
 
 
 # Shim leaves its table for the kernel, and GRUB puts the name of the kernel into its command line.
 WANTED = (r"\\EFI\\BOOT\\BOOTAA64\.EFI starts", r"efi: EFI v2\.11 by lean-boot", r"MOKvar=",
-          r"command line: BOOT_IMAGE=")
+          r"command line: BOOT_IMAGE=", r" login: ")
 # What is in these directories never changes, and they are kept for years.
 RELEASES = [
     Release("Debian 13", "https://cloud.debian.org/images/cloud/trixie/20261217-2695/"
             "debian-13-generic-arm64-20261217-2695.qcow2",
-            "0ed8a8ff784d9757c02a34b0208248996b4732fa3e63708c6a0f2bf17734f1eb", (*WANTED, r" login: ")),
+            "0ed8a8ff784d9757c02a34b0208248996b4732fa3e63708c6a0f2bf17734f1eb", WINDOW, WANTED),
     Release("Ubuntu 24.04", "https://cloud-images.ubuntu.com/minimal/releases/noble/release-20261211/"
             "ubuntu-24.04-minimal-cloudimg-arm64.img",
-            "7796da5675bf13d2a9b7308b51b655433c4d405b5740994c75bab60ecb72b200",
-            (*WANTED, r" login: ")),
+            "7796da5675bf13d2a9b7308b51b655433c4d405b5740994c75bab60ecb72b200", POOL, WANTED),
     Release("Fedora 45", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/aarch64/images/"
             "Fedora-Cloud-Base-Generic-45-1.4.aarch64.qcow2",
-            "1632acc8bc14d45b6c9596a0acc71b070d3748d1abdcf1a519be5c983bb0286c", (*WANTED, r" login: ")),
+            "1632acc8bc14d45b6c9596a0acc71b070d3748d1abdcf1a519be5c983bb0286c", WINDOW, WANTED),
 ]
 
 
@@ -69,25 +82,76 @@ def fetch(release):
     return kept
 
 
-def boot(image, disk, wanted):
+def tree(machine, here, area):
+    """QEMU's own tree for a machine, with its virtio lines by level, and with the pool or the window for
+    the devices. Without an area, only the lines change."""
+    file = here / "qemu.dtb"
+    subprocess.run([*machine, "-machine", f"dumpdtb={file}"], check=True, capture_output=True)
+    root = device_tree.read(file.read_bytes())
+    devices = [node for node in root.children if node.name.startswith("virtio_mmio@")]
+    if not devices:
+        raise ValueError("QEMU's tree has no virtio devices")
+    names = {None: {}, POOL: {"memory-region": cells(HANDLE)},
+             WINDOW: {"interconnects": cells(HANDLE), "interconnect-names": b"dma-mem\0"}}[area]
+    for node in devices:
+        kind, number, _ = struct.unpack(">3I", node.properties["interrupts"])
+        node.properties |= {"interrupts": cells(kind, number, 4), **names}
+    if not area:
+        return device_tree.write(root)
+    two = {"#address-cells": cells(2), "#size-cells": cells(2), "ranges": b""}
+    if area == POOL:
+        root.children.append(Node("reserved-memory", two, [Node(f"pool@{POOL[0]:x}", {
+            "compatible": b"restricted-dma-pool\0", "reg": wide(*POOL), "phandle": cells(HANDLE)})]))
+        return device_tree.write(root)
+    # The reservation block has the window, and Linux is to take its contiguous memory elsewhere.
+    above = sum(WINDOW)
+    root.children += [
+        Node("dma-window", {**two, "compatible": b"simple-bus\0", "phandle": cells(HANDLE),
+                            "#interconnect-cells": cells(0), "dma-ranges": wide(WINDOW[0], *WINDOW)}),
+        Node("reserved-memory", two, [Node("linux,cma", {
+            "compatible": b"shared-dma-pool\0", "reusable": b"", "linux,cma-default": b"",
+            "size": wide(32 * MEBIBYTE), "alignment": wide(4 * MEBIBYTE),
+            "alloc-ranges": wide(above, RAM + (1 << 30) - above)})])]
+    return device_tree.write(root, [WINDOW])
+
+
+def confined(image, here, options, reach, area):
+    """The command for a machine whose devices reach one area and nothing else. The tree names an area, or
+    none. A stub jumps to the firmware, with the address of the tree in `x0`."""
+    machine = [str(refusing_qemu.program()), *MACHINE[1:], *options,
+               "-global", f"virtio-mmio.dma-start={reach[0]}", "-global", f"virtio-mmio.dma-size={reach[1]}",
+               "-global", "virtio-device.iommu_platform=on", "-d", "guest_errors"]
+    # ldr x0, 1f; ldr x1, 2f; ldr x4, 3f; br x4; 1: 2: 3:
+    code = [0x58000080, 0x580000a1, 0x580000c4, 0xd61f0080]
+    (here / "stub").write_bytes(struct.pack("<4I3Q", *code, TREE_AT, 0, BASE))
+    (here / "tree").write_bytes(tree(machine, here, area))
+    return [*machine, "-kernel", str(here / "stub"),
+            "-device", f"loader,file={image},addr={BASE:#x},force-raw=on",
+            "-device", f"loader,file={here}/tree,addr={TREE_AT:#x},force-raw=on"]
+
+
+def boot(image, disk, wanted, reach=None, area=None):
     """Boots a disk, whose file stays as it is, until all that is wanted was printed. Gives what is
-    missing, what came out of both consoles, and the seconds it took."""
+    missing, what came out of both consoles and of QEMU itself, and the seconds it took. The devices
+    reach all of RAM or what is given, and the tree names the area that is given."""
     with tempfile.TemporaryDirectory() as directory:
         here = pathlib.Path(directory)
-        options = ["-kernel", str(image), "-serial", f"file:{here}/serial",
-                   "-chardev", f"file,id=c,path={here}/console", "-device", "virtio-serial-device",
-                   "-device", "virtconsole,chardev=c", "-device", "virtio-rng-device",
+        options = ["-serial", f"file:{here}/serial", "-chardev", f"file,id=c,path={here}/console",
+                   "-device", "virtio-serial-device", "-device", "virtconsole,chardev=c", "-device", "virtio-rng-device",
                    "-drive", f"if=none,id=d,file={disk},format=qcow2,snapshot=on",
                    "-device", "virtio-blk-device,drive=d"]
+        command = ([*MACHINE, *options, "-kernel", str(image)] if reach is None
+                   else confined(image, here, options, reach, area))
         began = time.monotonic()
-        machine = subprocess.Popen([*MACHINE, *options], stdin=subprocess.DEVNULL)
+        with (here / "errors").open("w") as errors:
+            machine = subprocess.Popen(command, stdin=subprocess.DEVNULL, stderr=errors)
         try:
             while True:
                 ended = machine.poll() is not None or time.monotonic() - began > PATIENCE
                 said = [(here / name).read_text(errors="replace") if (here / name).exists() else ""
-                        for name in ("serial", "console")]
+                        for name in ("serial", "console", "errors")]
                 missing = [text for text in wanted if not any(re.search(text, one) for one in said)]
-                if ended or not missing:
+                if ended or not missing or "nothing to boot" in said[0]:
                     return missing, said, time.monotonic() - began
                 time.sleep(1)
         finally:
@@ -96,20 +160,33 @@ def boot(image, disk, wanted):
 
 
 def main():
-    words = sys.argv[1:]
+    words = [word for word in sys.argv[1:] if word != "--confined"]
+    confine = "--confined" in sys.argv[1:]
     listed = [r for r in RELEASES if not words or any(word in r.name for word in words)]
     _, image = firmware()
     failed = 0 if listed else 1
+    tests = len(listed)
+    if confine and listed:
+        # If the tree names no area, the devices have to refuse what the firmware gives them.
+        tests += 1
+        missing, said, _ = boot(image, fetch(listed[0]), ["nothing to boot"], WINDOW)
+        refused = not missing and "Invalid read at addr" in said[2]
+        failed += not refused
+        print("ok      the devices refuse other addresses" if refused else f"FAILED  nothing is refused: {said}")
     for release in listed:
-        missing, said, seconds = boot(image, fetch(release), release.wanted)
+        area = release.area if confine else None
+        missing, said, seconds = boot(image, fetch(release), release.wanted, area, area)
+        # QEMU says nothing, unless a device was given an address that it cannot reach.
+        if said[2]:
+            missing = [*missing, "silence of QEMU"]
         failed += bool(missing)
         if missing:
-            for name, text in zip(["debug console", "console"], said):
+            for name, text in zip(["debug console", "console", "QEMU"], said):
                 print(f"{release.name}, {name}:\n{text[:4000]}\n...\n{text[-4000:]}")
             print(f"FAILED  {release.name}: no {missing}")
         else:
             print(f"ok      {release.name} asks for a login after {seconds:.0f} seconds")
-    print(f"distributions: {len(listed) - failed} of {len(listed)} boot")
+    print(f"distributions: {tests - failed} of {tests} passed")
     return 1 if failed else 0
 
 

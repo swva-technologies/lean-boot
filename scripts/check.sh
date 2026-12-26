@@ -57,12 +57,17 @@ distributions() {
   python3 scripts/measure.py --budgets
 }
 
+# The distributions again, on a machine that confines its devices as Odo does.
+confined() {
+  python3 scripts/distributions.py --confined
+}
+
 if (($# == 0)); then
-  set -- code firmware hostile reproduce gates distributions
+  set -- code firmware hostile reproduce gates distributions confined
 fi
 for part in "$@"; do
   case "${part}" in
-    code | firmware | hostile | reproduce | gates | distributions) "${part}" ;;
+    code | firmware | hostile | reproduce | gates | distributions | confined) "${part}" ;;
     gates-*) gates --share "${part#gates-}" ;;
     *)
       echo "there is no part ${part}" >&2

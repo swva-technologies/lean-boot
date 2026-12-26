@@ -21,6 +21,7 @@ DEPENDENCIES = [sys.executable, "scripts/check_dependencies.py"]
 UNSAFE = [sys.executable, "scripts/check_unsafe.py"]
 IMAGE = [sys.executable, "scripts/check_image.py"]
 REPRODUCE = [sys.executable, "scripts/reproduce.py"]
+CONFINED = [sys.executable, "scripts/distributions.py", "--confined", "Debian"]
 BUDGETS = [sys.executable, "scripts/measure.py", "--budgets", "Ubuntu"]
 CARGO = ["cargo", "--config", "term.quiet=true"]
 FACE = [*CARGO, "build", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-tree"]
@@ -72,14 +73,16 @@ def replace(name, old, new):
 
 
 def costly(name, old, new):
-    """A change whose gate starts a distribution. The copies share the images that are kept here."""
+    """A change whose gate starts a distribution. The copies share the images that are kept here, and
+    the QEMU that is built here."""
     def change(tree):
         replace(name, old, new)(tree)
-        kept, link = ROOT / "rust/target/images", tree / "rust/target/images"
-        kept.mkdir(parents=True, exist_ok=True)
-        link.parent.mkdir(parents=True, exist_ok=True)
-        if not link.exists():
-            link.symlink_to(kept)
+        for shared in ("rust/target/images", "rust/target/qemu"):
+            kept, link = ROOT / shared, tree / shared
+            kept.mkdir(parents=True, exist_ok=True)
+            link.parent.mkdir(parents=True, exist_ok=True)
+            if not link.exists():
+                link.symlink_to(kept)
     return change
 
 
@@ -218,6 +221,15 @@ CASES = [
     ("a buffer outside the pool",
      replace("rust/lean-boot/src/shared.rs", "if device.link == 0 {", "if device.link < 9 {"),
      firmware("by edges"), "0 of 17 addresses are in the pool"),
+    ("a buffer outside the window",
+     replace("rust/lean-boot/src/shared.rs", "if lean_boot_device::holds(span(window), (at, size)) {", "if size != 0 {"),
+     firmware("a window with a hidden page"), "FAILED  a window with a hidden page"),
+    ("a reserved part of a window that a device gets",
+     replace("rust/lean-boot/src/shared.rs", "Found::Reserved => !set_aside(f, range),", "Found::Reserved => false,"),
+     firmware("another reservation"), "FAILED  a window with another reservation in it"),
+    ("a buffer that a device cannot reach",
+     costly("rust/lean-boot/src/shared.rs", "if device.link == 0 {", "if device.link != 77 {"),
+     CONFINED, "FAILED  Debian 13: no"),
     ("an interrupt that is not acknowledged",
      replace(VIRTIO, "    bus.write(ACKNOWLEDGE, 3);\n", ""), firmware("by edges"), "FAILED  a session"),
     ("devices that go on after boot services",
@@ -244,6 +256,9 @@ CASES = [
     ("a device tree that programs may overwrite",
      replace("rust/lean-boot/src/memory.rs", "        (tree, Kind::BOOT_DATA),\n", ""),
      firmware("boots at"), "as free, not boot data"),
+    ("a reservation block that programs may overwrite",
+     replace("rust/lean-boot/src/memory.rs", "Found::Reserved | Found::Pool", "Found::Pool"),
+     firmware("block sets aside"), "FAILED  memory that the reservation block sets aside"),
     ("a crate from outside", plant_crate("lean-boot", "../planted", "planted"),
      DEPENDENCIES, "crate planted comes from outside"),
     ("the test program's reader in the firmware", plant_crate("lean-boot", "lean-boot-test", "lean-boot-test"),
