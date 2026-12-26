@@ -273,4 +273,4 @@ Steps 10 and 11 do not depend on each other. Step 10 comes first because it is a
 |---|---|---|
 | 1 | Which kind of Secure Boot | **decided on 26 December 2026 (D62):** a list of hashes, and the owner's own signing key |
 | 2 | Persistent variables in a file on the EFI partition, on a small disk of their own, or not now | in the file, after Secure Boot |
-| 3 | Odo's SHA-256 is under the GPL and this project is under MIT. Release that core and its proof under MIT too, or write it again here | release it under MIT |
+| 3 | Odo's SHA-256 is under the GPL and this project is under MIT. Release that core and its proof under MIT too, or write it again here | **decided on 26 December 2026 (D63):** release it under MIT too |

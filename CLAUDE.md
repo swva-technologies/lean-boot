@@ -87,7 +87,7 @@ scripts/measure.py         # what a start costs, for the documents
 - Tools: Cargo and the `llvm-tools` of its toolchain, Lake, the C compiler in Lean's
   toolchain, Python 3's standard library, shellcheck, QEMU. A new tool needs a decision record.
 - Odo is GPL-3.0-or-later and this project is MIT. Follow Odo's style, and copy none of
-  its code.
+  its code but its proved SHA-256, which is under MIT too (decision D63).
 
 ## Gates
 
