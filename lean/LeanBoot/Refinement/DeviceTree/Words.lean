@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Core.DeviceTree
-import LeanBoot.Refinement.Text
+import LeanBoot.Memory.Refinement
+import LeanBoot.Spec.DeviceTree
 
 /-!
 # Device tree reader: the running code answers what the specification says

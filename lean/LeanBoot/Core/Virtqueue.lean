@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Core.Rows
+import LeanBoot.Rows.Impl
 
 /-!
 # The virtio queue, driver side: the code that runs

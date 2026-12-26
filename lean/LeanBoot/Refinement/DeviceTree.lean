@@ -7,7 +7,7 @@ import LeanBoot.Refinement.DeviceTree.Safe
 
 `read_did` joins the parts: whatever the bytes and the words held, the words end up
 showing the specification's answer. `answer` reads them back as one, and `sized` and
-`reader` state the two linked calls as the cores `LeanBoot.Promises` speaks of.
+`reader` state the two linked calls as the cores `LeanBoot.Promises.Spec` speaks of.
 -/
 
 -- A chain of stores is simplified by one list of rules, not all of use in each place.

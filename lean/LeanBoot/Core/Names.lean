@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Core.Text
+import LeanBoot.Text.Impl
 
 /-!
 # Directories: the code that runs

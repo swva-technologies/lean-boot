@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Core.Rows
+import LeanBoot.Rows.Impl
 
 /-!
 # Handles and protocols: the code that runs

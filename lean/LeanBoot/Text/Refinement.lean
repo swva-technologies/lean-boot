@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Core.Text
 import LeanBoot.Spec.DeviceTree
+import LeanBoot.Text.Impl
 
 /-!
 # Reading bytes: what the core's words mean
@@ -67,9 +67,6 @@ theorem cell_eq (i : UInt64) (h : i.toNat + 4 ≤ n.toNat) :
   simp only [UInt64.toNat_add, UInt64.toNat_mul, g, e1, e2, e3, UInt64.toNat_ofNat, Bytes.big,
     Nat.add_zero]
   omega
-
-theorem cell_lt (i : UInt64) (h : i.toNat + 4 ≤ n.toNat) : (t.cell i).toNat < 4294967296 := by
-  rw [cell_eq t i h]; exact big4_lt _ _
 
 theorem little_lt (b : Bytes) (k : Nat) : ∀ p, b.little p k < 256 ^ k := by
   induction k with

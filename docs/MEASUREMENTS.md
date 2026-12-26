@@ -367,3 +367,14 @@ files and programs that come from files, 235 about HII, and 46 of the runtime se
 disks that are damaged from fixed seeds or fail. `scripts/test_hostile.py` starts the firmware 720 times more, with input that is hostile. The 1,119 of them that need no device were also made, by hand, on an emulated
 Raspberry Pi 5, whose interrupt controller is a GIC-400. All passed on both, there with version
 0.6.0.
+
+## The first units in one layout (version 0.10.1)
+
+The whole Lean side, from nothing, on four processors, with nothing else running. Two runs of each, taken in turn.
+
+| | Files as before | Six units moved |
+|---|---|---|
+| Time | 89.2 s and 88.0 s | 89.4 s and 90.0 s |
+| Time of all processors | 325 s and 321 s | 326 s and 325 s |
+
+The C that the compiler makes of the cores is the same but for the names of modules.

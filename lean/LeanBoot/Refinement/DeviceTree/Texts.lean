@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Refinement.Text
+import LeanBoot.Text.Refinement
 
 /-!
 # Device tree reader: its texts

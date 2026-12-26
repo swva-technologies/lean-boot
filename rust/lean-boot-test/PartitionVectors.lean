@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Spec.Crc32
+import LeanBoot.Crc32.Spec
 import LeanBoot.Spec.Partition
 
 /-!

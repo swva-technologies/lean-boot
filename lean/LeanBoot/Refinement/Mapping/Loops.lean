@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Refinement.Mapping.Words
+import LeanBoot.Rows.Refinement
 
 /-!
 # Page mapping: what each loop does to the words

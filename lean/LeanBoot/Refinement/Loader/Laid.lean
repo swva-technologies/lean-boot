@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Spec.Loader
-import LeanBoot.Refinement.Text
+import LeanBoot.Text.Refinement
 
 /-!
 # Program loader: what the specification accepts

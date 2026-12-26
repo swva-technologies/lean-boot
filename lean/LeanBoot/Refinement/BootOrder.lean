@@ -1,8 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Core.BootOrder
-import LeanBoot.Refinement.Calls
-import LeanBoot.Refinement.Text
 import LeanBoot.Spec.BootOrder
+import LeanBoot.Refinement.DeviceTree
 
 /-!
 # What to boot: the core keeps its promises

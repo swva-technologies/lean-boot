@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Refinement.Crc32
 import LeanBoot.Refinement.Partition.Calls
 import LeanBoot.Refinement.Partition.Listed
+import LeanBoot.Crc32.Theorems
 
 /-!
 # Partition tables: the core keeps its promises

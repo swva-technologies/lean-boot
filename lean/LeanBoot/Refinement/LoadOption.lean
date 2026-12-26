@@ -1,8 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Core.LoadOption
-import LeanBoot.Refinement.Calls
-import LeanBoot.Refinement.Text
 import LeanBoot.Spec.LoadOption
+import LeanBoot.Refinement.DeviceTree
 
 /-!
 # Load options: the core keeps its promises

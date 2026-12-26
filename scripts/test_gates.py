@@ -28,9 +28,8 @@ FACE = [*CARGO, "build", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-
 REPLAY = [*CARGO, "run", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-test"]
 DRIVERS = [*CARGO, "test", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot", "virtio"]
 TABLES = [*CARGO, "test", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-mapping"]
-PROMISES = "lean/LeanBoot/Promises.lean"
-KEPT = "lean/LeanBootAudit/Kept.lean"
-SPEC = "lean/LeanBoot/Spec/Planted.lean"
+PROMISES = "lean/LeanBoot/Promises/Spec.lean"
+KEPT = "lean/LeanBoot/Promises/Theorems.lean"
 CORE = "lean/LeanBoot/Core/DeviceTree.lean"
 MAP = "lean/LeanBoot/Core/MemoryMap.lean"
 QUEUE = "lean/LeanBoot/Core/Virtqueue.lean"
@@ -86,12 +85,23 @@ def costly(name, old, new):
     return change
 
 
-def plant_spec(text, imported=True):
+def plant_module(name, text="", imported=True):
+    """Adds a file to a unit of its own, `Planted`."""
     def change(tree):
-        (tree / SPEC).parent.mkdir(parents=True, exist_ok=True)
-        (tree / SPEC).write_text(HEADER + text)
+        path = (tree / "lean/LeanBoot/Planted" / name.replace(".", "/")).with_suffix(".lean")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(HEADER + text)
         if imported:
-            append("lean/LeanBoot.lean", "import LeanBoot.Spec.Planted\n")(tree)
+            append("lean/LeanBoot.lean", f"import LeanBoot.Planted.{name}\n")(tree)
+    return change
+
+
+def link_specification(attribute):
+    """Exports a function that runs a definition from a specification."""
+    def change(tree):
+        append("lean/LeanBoot/Clock/Spec.lean", DOC + attribute + "def planted (x : UInt64) : UInt64 := x + 1\n")(tree)
+        replace("lean/LeanBoot/Clock/Impl.lean", "import ", "import LeanBoot.Clock.Spec\nimport ")(tree)
+        append("lean/LeanBoot/Clock/Impl.lean", EXPORT + "def plantedCall (x : UInt64) : UInt64 := planted x\n")(tree)
     return change
 
 
@@ -152,14 +162,28 @@ CASES = [
     ("a promise kept by a stand-in",
      append(KEPT, DOC + "theorem planted : LeanBoot.Loader.Promise fun _ => none := by\n  constructor <;> intros <;> contradiction\n"),
      LEAN, "is not about a running core"),
-    ("an outside import", plant_spec("import Lean\n"), LEAN, "is reachable from LeanBoot"),
-    ("a file nothing imports", plant_spec("", imported=False), AUDIT, "is not imported from"),
+    ("an outside import", plant_module("Spec", "import Lean\n"), LEAN, "is reachable from LeanBoot"),
+    ("a file nothing imports", plant_module("Spec", imported=False), AUDIT, "is not imported from"),
     ("a promise that rests on a specification",
-     lambda tree: (plant_spec("")(tree),
-                   replace(PROMISES, "/-!", "import LeanBoot.Spec.Planted\n/-!")(tree)),
-     LEAN, "from a layer it may not"),
+     lambda tree: (plant_module("Spec")(tree),
+                   replace(PROMISES, "/-!", "import LeanBoot.Planted.Spec\n/-!")(tree)),
+     LEAN, "the promises rest on LeanBoot.Planted.Spec"),
+    ("a specification that imports code", plant_module("Spec", "import LeanBoot.Clock.Impl\n"),
+     LEAN, "LeanBoot.Planted.Spec may not import LeanBoot.Clock.Impl"),
+    ("code that rests on more than a refinement", plant_module("Impl", "import LeanBoot.Clock.Theorems\n"),
+     LEAN, "LeanBoot.Planted.Impl may not import LeanBoot.Clock.Theorems"),
+    ("a file with no role", plant_module("Notes"), LEAN, "LeanBoot.Planted.Notes is outside the layout"),
+    ("a file that holds more than its directory",
+     lambda tree: (plant_module("Spec.Part")(tree),
+                   plant_module("Spec", "import LeanBoot.Planted.Spec.Part\n" + DOC + "def planted : Nat := 0\n")(tree)),
+     LEAN, "LeanBoot.Planted.Spec has a directory, and does more"),
+    ("a unit that has moved, on the list of the others",
+     replace("lean/LeanBootAudit/Layout.lean", "[`BootOrder,", "[`Clock, `BootOrder,"), LEAN, "Clock has moved"),
+    ("a specification that is linked", link_specification(""), COMPILED, "planted is linked, and is in LeanBoot.Clock.Spec"),
+    ("a specification that the compiler writes out in linked code", link_specification("@[inline] "),
+     COMPILED, "planted is linked, and is in LeanBoot.Clock.Spec"),
     ("no docstring", append(PROMISES, "def LeanBoot.planted : Nat := 0\n"), LEAN, "missing doc"),
-    ("a wrong checksum", replace(PROMISES, "0xedb88320", "0xedb88321"), LEAN, "Refinement/Crc32.lean"),
+    ("a wrong checksum", replace(PROMISES, "0xedb88320", "0xedb88321"), LEAN, "Crc32/Refinement.lean"),
     ("a core that recurses by itself",
      append(CORE, "set_option linter.unusedVariables false\n" + EXPORT +
             "def planted (x : UInt64) : UInt64 :=\n"
@@ -348,8 +372,8 @@ CASES = [
      replace("lean/LeanBoot/Core/Hii.lean", "if kind = 4 then strings t p stop m", "if kind = 4 then put m 27 1"),
      LEAN, "Refinement/Hii"),
     ("a leap day in the year 2100",
-     replace("lean/LeanBoot/Core/Clock.lean", "(year % 100 != 0 || year % 400 == 0)", "(year % 100 != 0 || year % 100 == 0)"),
-     LEAN, "Refinement/Clock"),
+     replace("lean/LeanBoot/Clock/Impl.lean", "(year % 100 != 0 || year % 400 == 0)", "(year % 100 != 0 || year % 100 == 0)"),
+     LEAN, "Clock/Refinement"),
     ("another answer about the variables",
      replace("rust/lean-boot-test/VariableVectors.lean", "| none => [1, 0]", "| none => [2, 0]"),
      REPLAY, "variables, compiled from Lean: after"),

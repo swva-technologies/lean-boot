@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Core.Memory
+import LeanBoot.Memory.Impl
 
 /-!
 # The clock: the code that runs

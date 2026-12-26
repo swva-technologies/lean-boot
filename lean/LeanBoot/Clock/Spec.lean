@@ -1,12 +1,11 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Promises
 
 /-!
 # The clock: what the core must answer
 
 The clock counts the seconds since the start of 1970 in 32 bits. Programs see a date in the Gregorian
 calendar (UEFI 2.11, section 8.3). `seconds` says which moment a valid date is, and the date of a
-moment is the valid date that is this moment. There is just one, which `LeanBoot.Refinement.Clock`
+moment is the valid date that is this moment. There is just one, which `LeanBoot.Clock.Theorems`
 proves.
 -/
 

@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Core.Virtqueue
 import LeanBoot.Refinement.Virtqueue.Safe
-import LeanBoot.Refinement.Rows
+import LeanBoot.Rows.Refinement
 
 /-!
 # The virtio queue: the core that runs keeps the promises

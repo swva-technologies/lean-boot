@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Spec.BootOrder
-import LeanBoot.Spec.Clock
+import LeanBoot.Clock.Spec
 import LeanBoot.Spec.LoadOption
 
 /-!

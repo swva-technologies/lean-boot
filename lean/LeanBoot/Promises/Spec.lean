@@ -4,10 +4,10 @@
 # What lean-boot promises
 
 Every theorem this project exists to prove, as a statement a reader can check
-without reading a proof. `lean/LeanBootAudit/Kept.lean` lists what is proved. Each `structure … : Prop`
+without reading a proof. `lean/LeanBoot/Promises/Theorems.lean` lists what is proved. Each `structure … : Prop`
 is one core's list of promises, and each of its fields is one promise. The step of
 `planning/PLAN.md` that builds a core also proves its list, in
-`lean/LeanBootAudit/Kept.lean`, where the audit counts it as kept.
+`lean/LeanBoot/Promises/Theorems.lean`, where the audit counts it as kept.
 
 **How to read it.** Each section first says, as plain data, what the core is given
 and what it answers. A core may not exist yet, so its functions are
@@ -25,7 +25,7 @@ proving that its words mean these numbers is part of `Core.Promise.equal`.
 **What three lists leave out.** The device tree reader's, the program loader's and the page
 tables' lists say that an answer is safe to act on, not that it is the one that was needed. An
 empty answer, or a refusal, would satisfy most of them. Which answer is right is their
-specification's to say, in `lean/LeanBoot/Spec/`, and `Core.Promise.equal` ties the running code
+specification's to say, and `Core.Promise.equal` ties the running code
 to it.
 -/
 
@@ -1055,8 +1055,6 @@ structure Promise {Handle Id : Type} (m : Machine Handle Id) : Prop where
     (m.step s (.find h id)).2 = .found interface → ⟨h, id, interface⟩ ∈ m.rows s
 
 end Handles
-
-/-! ## 10. Page mapping -/
 
 namespace Mapping
 

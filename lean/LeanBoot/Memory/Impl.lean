@@ -49,9 +49,6 @@ structure Mem (w : UInt64) where
 
 namespace Mem
 
-/-- Word `j`, for specifications: 0 outside the memory. -/
-noncomputable def read {w : UInt64} (m : Mem w) (j : Nat) : UInt64 := m.words.getD j 0
-
 /-- Loads word `i`. -/
 @[extern c inline "((uint64_t const *)#2)[#3]"]
 def get {w : UInt64} (m : @& Mem w) (i : UInt64) (h : i.toNat < w.toNat) : UInt64 :=
@@ -84,34 +81,6 @@ def after {n w : UInt64} (_t : Input n) (m : Mem w) : Mem w := m
 
 variable {w : UInt64} (m : Mem w)
 
-@[simp] theorem get_eq (i : UInt64) (h : i.toNat < w.toNat) : m.get i h = m.read i.toNat := by
-  have h' : i.toNat < m.words.size := m.sized ▸ h
-  simp [get, read, Array.getD, h']
-
-@[simp] theorem read_set (i v : UInt64) (h : i.toNat < w.toNat) (j : Nat) :
-    (m.set i v h).read j = if j = i.toNat then v else m.read j := by
-  have h' : i.toNat < m.words.size := m.sized ▸ h
-  simp only [set, read, Array.getD_eq_getD_getElem?, Array.getElem?_set]
-  by_cases e : j = i.toNat
-  · subst e; simp
-  · rw [ite_eq_right (fun x => e x.symm), ite_eq_right e]
-
-@[simp] theorem rounds_set (i v : UInt64) (h : i.toNat < w.toNat) :
-    (m.set i v h).rounds = m.rounds := rfl
-
-@[simp] theorem word_eq (i : UInt64) (h : i.toNat < 32) : m.word i h = m.read i.toNat := by
-  simp [word]
-
-@[simp] theorem read_put (i v : UInt64) (h : i.toNat < 32) (j : Nat) :
-    (m.put i v h).read j = if j = i.toNat then v else m.read j := by simp [put]
-
-@[simp] theorem rounds_put (i v : UInt64) (h : i.toNat < 32) :
-    (m.put i v h).rounds = m.rounds := rfl
-
-@[simp] theorem read_tick (j : Nat) : m.tick.read j = m.read j := rfl
-
-@[simp] theorem rounds_tick : m.tick.rounds = m.rounds + 1 := rfl
-
 end Mem
 
 /-- What a round of a loop decides. The compiled code never builds one. -/
@@ -134,31 +103,5 @@ decreasing_by
   have := most.toNat_lt
   simp only [UInt64.toNat_sub, UInt64.toNat_one]
   omega
-
-/-- How to prove something of a loop. `P` holds before each round, with the rounds that
-are left, and `Q` when the loop ends. -/
-theorem loop_rule {w : UInt64} {round : UInt64 → Mem w → Round w}
-    (P : Nat → UInt64 → Mem w → Prop) (Q : Mem w → Prop)
-    (step : ∀ left x m, P (left + 1) x m → match round x m.tick with
-      | .again x m => P left x m
-      | .stop m => Q m)
-    (out : ∀ x m, P 0 x m → Q m) {most x : UInt64} {m : Mem w} (start : P most.toNat x m) :
-    Q (loop most x m round) := by
-  generalize hk : most.toNat = k at start
-  induction k generalizing most x m with
-  | zero =>
-    have : most = 0 := UInt64.toNat_inj.mp hk
-    rw [loop, dite_eq_left this]; exact out x m start
-  | succ k ih =>
-    have hne : most ≠ 0 := by rintro rfl; cases hk
-    have e : (most - 1).toNat = k := by
-      have := most.toNat_lt
-      simp only [UInt64.toNat_sub, UInt64.toNat_one]
-      omega
-    have s := step k x m start
-    rw [loop, dite_eq_right hne]
-    split at s
-    next => exact ih e s
-    next => exact s
 
 end LeanBoot.Core

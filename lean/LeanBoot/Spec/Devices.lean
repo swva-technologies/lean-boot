@@ -1,5 +1,4 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Promises
 
 /-!
 # What devices say: what the core must answer

@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Core.Rows
+import LeanBoot.Memory.Refinement
+import LeanBoot.Rows.Impl
 
 /-!
 # Rows of four words: where each word is

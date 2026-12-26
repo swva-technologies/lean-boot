@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Core.MemoryMap
-import LeanBoot.Refinement.Rows
 import LeanBoot.Refinement.MemoryMap.Runs
+import LeanBoot.Rows.Refinement
 
 /-!
 # Memory map: the words that hold it

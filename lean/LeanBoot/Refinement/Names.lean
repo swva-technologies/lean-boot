@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Refinement.Names.Slots
+import LeanBoot.Refinement.DeviceTree
 
 /-!
 # Directories: the core keeps its promises

@@ -14,7 +14,7 @@ repository. Include the commit, a description, and a reproducer if you have one.
 
 - A disk, device tree, device answer or variable that makes the firmware write
   outside its own buffers, run code it should not, or never finish.
-- A promise in `lean/LeanBoot/Promises.lean` that does not mean what its comment
+- A promise in `lean/LeanBoot/Promises/Spec.lean` that does not mean what its comment
   says, or that holds only because its conditions cannot be met.
 - A way past a gate: an axiom, a `sorry`, an outside dependency or `unsafe` code that
   it does not catch.

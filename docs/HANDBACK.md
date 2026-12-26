@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Hand-back to Odo
 
-What Odo needs to use version 0.10.0, and everything that it takes on trust.
+What Odo needs to use version 0.10.1, and everything that it takes on trust.
 
 ## The commit to pin, and the image
 
-Pin the merge commit of the pull request that brought version 0.10.0. A file cannot name the commit
+Pin the merge commit of the pull request that brought version 0.10.1. A file cannot name the commit
 that holds it, so [`PLAN.md`](../planning/PLAN.md) names it from the next change on.
 
 One command builds the one file that Odo loads, and compares it with a build in a directory of
@@ -52,9 +52,9 @@ of its pointers, and the two known gaps against EBBR: optical images, and the ne
 
 ## Theorems
 
-[`Kept.lean`](../lean/LeanBootAudit/Kept.lean) has one theorem for each list of promises. All are in the
+[`Promises/Theorems.lean`](../lean/LeanBoot/Promises/Theorems.lean) has one theorem for each list of promises. All are in the
 namespace `LeanBootAudit`, and what they say is in
-[`Promises.lean`](../lean/LeanBoot/Promises.lean) and can be read without a proof. They use no axiom but `propext`,
+[`Promises/Spec.lean`](../lean/LeanBoot/Promises/Spec.lean) and can be read without a proof. They use no axiom but `propext`,
 `Classical.choice` and `Quot.sound`, which the audit checks at every build. None of the promises was
 found false or too strong, and none is open.
 

@@ -1,11 +1,11 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Core.Text
+import LeanBoot.Text.Impl
 
 /-!
 # CRC-32: the code that runs
 
 Word 0 holds the checksum of the bytes so far, 0 at the start. A call goes on with the bytes it
-is given. `LeanBoot.Refinement.Crc32` proves that this answers what `LeanBoot.Spec.Crc32` says.
+is given. `LeanBoot.Crc32.Refinement` proves that this answers what `LeanBoot.Crc32.Spec` says.
 
 It works bit by bit, with no table. The checksums it is for are those of partition tables,
 16 KiB as a rule.

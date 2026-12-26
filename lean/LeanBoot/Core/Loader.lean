@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Core.Rows
-import LeanBoot.Core.Text
+import LeanBoot.Rows.Impl
+import LeanBoot.Text.Impl
 
 /-!
 # Program loader: the code that runs

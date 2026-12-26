@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Refinement.Names.Loops
+import LeanBoot.Text.Refinement
 
 /-!
 # Directories: what is read of a slot

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! The CRC-32 of UEFI's tables and of GUID partition tables.
 //!
-//! The answers come from Lean code, `LeanBoot.Core.Crc32`, that `build.rs` compiles and
+//! The answers come from Lean code, `LeanBoot.Crc32.Impl`, that `build.rs` compiles and
 //! links. It is proved to compute `LeanBoot.Partition.crc32`.
 
 #![no_std]

@@ -4,7 +4,7 @@
 Startup, the device tree reader, the page tables, the memory map, the handle table, the program
 loader, events, the boot services table, the virtio devices, partitions, FAT, files, variables, the
 boot manager and the runtime services are built. "Proved" means that a statement in
-[`Promises.lean`](../lean/LeanBoot/Promises.lean) covers it, and all of those are proved.
+[`Promises/Spec.lean`](../lean/LeanBoot/Promises/Spec.lean) covers it, and all of those are proved.
 
 ## What is protected
 
@@ -113,7 +113,7 @@ handled correctly. A program's own use of a device is its own concern.
 
 **What the page mapping core leaves to Rust.** The core decides what is mapped and with which
 rights, and writes the tables. Its proof covers the entries as the processor reads them, by a walk
-that `Promises.lean` spells out. Outside the proof are:
+that `Promises/Spec.lean` spells out. Outside the proof are:
 
 - the store of an entry that comes to name a new table, in `lean-boot-mapping`. The core says which
   entry and which value, and the proof assumes that both are stored after every call. The old entry
