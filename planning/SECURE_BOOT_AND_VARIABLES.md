@@ -1,23 +1,24 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Proposal: Secure Boot and persistent variables
 
-**Status: a proposal, 26 December 2026.** Nothing in it is built, and nothing is promised until the
-maintainer decides. It is step 9 of the [plan](PLAN.md). The numbers marked "tried" come from a
+**Status: a proposal, 26 December 2026.** The maintainer has chosen the kind of Secure Boot (D62): a list of
+hashes, and a signing key of the owner's. The other choices of section 9 are open. Nothing is built yet. It is step 9 of the [plan](PLAN.md). The numbers marked "tried" come from a
 prototype that was thrown away, on QEMU.
 
 ## 1. What is proposed
 
-1. **Secure Boot by a list of hashes, without signature code.** The owner of a guest lists the SHA-256
+1. **Secure Boot by a list of hashes.** The owner of a guest lists the SHA-256
    hashes of the programs that may start. The firmware starts nothing else. UEFI allows this form of entry
    in its database `db`. In practice the list holds one program, the distribution's shim. shim then checks
    GRUB and the kernel by the distribution's signatures, with its own code, so kernels can be
    updated freely.
-2. **The list is part of the image file.** Odo's manifest already states the hash of that file, so the list is as
-   trustworthy as the manifest. The guest cannot change it for the next start. Odo needs no new code, and its
-   decision D13 stands.
+2. **The owner's own key, for later changes.** A first list and the public half of a key are part of the image file, whose hash is in
+   Odo's manifest. A newer list can lie on the guest's disk if the owner has signed it. So a new
+   program needs no new image. The signature is SLH-DSA, a standard that is built from SHA-256 alone: no
+   large numbers, no certificates, and nobody else's keys. The code is in the guest and not in Odo, whose decision D13 stands.
 3. **Persistent variables in a file on the guest's own disk,** in the format that EBBR defines. The operating system writes
    the file, by a method that EBBR's next draft describes. Nothing about security depends on it.
-4. **Signature code only if a guest must update its own shim.** Section 5 says what it takes.
+4. **Signatures as on a PC only if a guest must update its own shim.** Section 5 says what they take.
 
 The three choices are in section 9.
 
@@ -79,27 +80,52 @@ is what gets hashed and loaded, so a backend cannot swap it in between.
 
 | Place | Who can change it | Verdict |
 |---|---|---|
-| **A page inside the image file** | whoever writes the manifest | **Proposed.** One page holds 126 hashes. A script fills it in and states the new file's SHA-256. Without a list, the released image behaves as today |
+| **A page inside the image file** | whoever writes the manifest | **Proposed**, for the first list, the public key and the lowest number that a signed list may have. A script fills the page in and states the new file's SHA-256. Without it, the released image behaves as today |
+| **A file on the guest's disk, signed by the owner** | the holder of the owner's key | **Proposed**, for every later list. Anybody can delete or damage the file, and then only the image's list counts |
 | The device tree | whoever writes the manifest, through Odo's code | Works, but Odo's manifest, its generator and the tree reader all need a new field |
-| Variables that signed updates can change, as on a PC | the holder of a signing key | Needs the signature code, and storage that the guest cannot write. The guest has none: its operating system runs at the firmware's privilege, and can write its RAM and its disks |
+| Variables that signed updates can change, as on a PC | the holder of a signing key | Needs the code of section 5, and storage that the guest cannot write. The guest has none: its operating system runs at the firmware's privilege, and can write its RAM and its disks |
 
-The list needs no second list of forbidden hashes. To forbid a program, take it off.
+There is no second list of forbidden hashes. To forbid a program, take it off.
+
+### The signed list
+
+The file holds a number, the hashes and a signature. The firmware looks for it once at the start, on the first file system that has it, and
+copies it before it checks it. It is taken if the signature fits the key in the image and its number is not below the
+lowest one that the image states. Then its hashes are allowed beside those in the image. A list has a largest size,
+so the work has a limit.
+
+**An old list stays valid until the image says otherwise.** The guest has no storage that an intruder
+cannot turn back, so the firmware cannot notice that an older signed list was put in place of a newer one. Allowing
+a program needs only a signature. Withdrawing one for certain needs a new image, with a higher lowest number.
+
+**One key serves the guests that may run the same programs.** A list that is signed for one of them is good for all with that key. Guests that
+must differ get different keys.
+
+**SLH-DSA** is [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final). The parameter set proposed is
+SLH-DSA-SHA2-128s: a public key of 32 bytes, a signature of 7,856, and no hash but SHA-256. Its design does not fall to
+quantum computers. LMS ([RFC 8554](https://www.rfc-editor.org/rfc/rfc8554)) is smaller and also needs only a hash, but its signer
+must never use a part of the key twice, and a restored backup is enough to do that. RSA and elliptic curves need arithmetic
+on large numbers.
+
+**Signing happens away from the guest,** by a script of this project on the owner's machine. The private key never comes near the firmware, Odo or a
+repository. Whoever has it can approve programs for every guest with that key, and nothing else. If it is lost or stolen, a new
+image with a new key replaces it.
 
 ### What the guest sees
 
-`SecureBoot` is 1, `SetupMode` is 0, and `db` holds the list in UEFI's format, which shim reads. All are
+`SecureBoot` is 1, `SetupMode` is 0, and `db` holds all allowed hashes in UEFI's format, which shim reads. All are
 read-only. `PK`, `KEK` and `dbx` are absent, and writing any of these names fails. This is **not the whole of UEFI's Secure
 Boot**, which includes signed updates. EBBR makes Secure Boot optional but wants all of UEFI's if it is
 there, so `SERVICES.md` would list the difference.
 
 ### What it costs the owner
 
-- **A new shim needs a new list, before the guest restarts.** Debian's
+- **A new shim needs a newly signed list, before the guest restarts.** Debian's
   [changelog](https://tracker.debian.org/media/packages/s/shim-signed/changelog-1.511deb13u1) shows eight new signed builds of
-  shim since April 2019, about one a year. List the old and the new one, update, then remove the
-  old one. A guest that updates its shim alone does not start again until the list is changed, so hold
+  shim since April 2019, about one a year. Sign a list with the old and the new one, put it on the disk, then update. A guest that updates its shim alone does not start again until the list is changed, so hold
   that package back.
-- **A new list is a new image file,** so a new manifest. In Odo the manifest is part of the board's boot image.
+- **A key to keep safe.**
+- **Withdrawing a program is a new image file,** so a new manifest. In Odo the manifest is part of the board's boot image.
 - **Linux locks itself down,** so it refuses unsigned kernel modules. Keys that a guest adds for its
   own modules (MOK) would not last, as section 7 explains.
 
@@ -109,20 +135,24 @@ there, so `SERVICES.md` would list the difference.
 |---|---|
 | SHA-256 | It equals FIPS 180-4 on every input. Odo has this proof already: 245 lines of specification, 138 of core, 520 of proof |
 | What is hashed | The ranges that are hashed are those that Authenticode names, inside the file, in order, and none twice. A file whose ranges make no sense is refused |
-| The decision | A program is allowed exactly if its hash is in the list. The answer depends on the list and the program's bytes, and on nothing else: no variable, no disk, no time |
+| The signature | It accepts exactly what the verification of FIPS 205 accepts, on every input, in a fixed largest number of hashes |
+| Reading the signed list | Inside the file, always stops. Every byte that is used is covered by the signature |
+| The decision | A program is allowed exactly if its hash is in the image's list, or in a list that has a good signature and a number that is not too low. Nothing else on the disk, no variable and no time can change the answer |
 | The loader, one new promise | Two files that agree on every hashed byte load as the same program. So the bytes left out of the hash cannot matter |
 
-Two things cannot be proved. That nobody finds two programs with one hash is an assumption about SHA-256. That Rust asks for the
+Two things cannot be proved. That nobody finds two programs with one hash, or signs without the key, are assumptions
+about SHA-256 and SLH-DSA. That Rust asks for the
 decision before it starts a program is Rust, held by review, a test and a planted fault.
 
 ### The cost at run time
 
 Odo's SHA-256 takes 75 instructions a byte, by its own measurement. The three shims have 0.98 to 1.04 million hashed bytes, so
 **73 to 78 million instructions, where a start until shim now has a budget of 10.3 million** (D61). It is 1 to 2.3 % of all
-instructions until boot services end. The check would get a budget of its own, after it is measured.
+instructions until boot services end. The signature adds about 2,100 short hashes on average and at most about 3,900, so some 10 to 19 million instructions. That is an estimate from the
+parameters and Odo's number, not a measurement. The checks would get a budget of their own, after they are measured.
 The processor's SHA-256 instructions would be faster, but they would be trusted assembly. That is not proposed.
 
-## 5. What signatures would need
+## 5. What signatures as on a PC would need
 
 With them a guest could update its shim by itself, and the image would work with stock media unprepared.
 
@@ -150,18 +180,18 @@ So both CAs would have to be trusted.
 and 4,900. RSA itself would be cheap to run: two checks are about 314,000 inner steps, so likely 3 to 6 million instructions,
 also an estimate.
 
-**Why not first:**
+**Why they were not chosen:**
 
 - **It trusts more.** With Microsoft's CAs any shim that they signed for any distribution starts, old ones too, unless
   `dbx` forbids it. Microsoft's [list](https://github.com/microsoft/secureboot_objects) for arm64 has 26 hashes today, and somebody has to keep it current
-  in every image. A list of allowed hashes has neither problem.
+  in every image. A list by the owner has neither problem.
 - **It is the largest parser yet,** on data that the attacker writes, before anything is trusted.
 - **The formats are moving.** The UEFI Forum is [preparing](https://uefi.org/sites/default/files/resources/UEFI_PQC_Update_Whitepaper_Final.pdf) for signatures
   that resist quantum computers. RSA code proved now may need a successor.
 - **Odo's D13** refuses hand-written public-key code. This would be in the guest and not in Odo, so D13 does not
-  forbid it, but its reasons apply.
+  forbid it, but its reasons apply. SLH-DSA has no public-key arithmetic, which is the part that D13 warns of.
 
-Everything in section 4 is needed for signatures too, so starting with hashes wastes nothing.
+SHA-256, the ranges that are hashed and the check in `LoadImage` are needed here too, so section 4 wastes little if this is ever wanted.
 
 ## 6. Persistent variables
 
@@ -210,7 +240,7 @@ This would change D13 of this project, by which the firmware itself writes nothi
 
 The variable file can be written by the guest, and by whoever writes the disk. So:
 
-- **The list never comes from it.** `SecureBoot`, `SetupMode`, `PK`, `KEK`, `db` and `dbx` in the file are ignored. The promise on the decision in
+- **No list and no key ever comes from it.** `SecureBoot`, `SetupMode`, `PK`, `KEK`, `db` and `dbx` in the file are ignored. The promise on the decision in
   section 4 makes that a theorem.
 - **Variables that only boot programs may see are not loaded from it while Secure Boot is on.** shim trusts them:
   `MokSBState` switches its checks off and `MokList` adds keys. It relies on a real machine's firmware to keep the operating system
@@ -225,20 +255,22 @@ Each row is a pull request or more, and each core comes with its proof.
 |---|---|---|
 | 10.1 | Small blocks of memory no longer take an entry of the map each. Cada's slot pool is the first candidate | the three images hold no more than half of the map with Secure Boot on |
 | 10.2 | SHA-256 | its promise is kept, and its cost is measured |
-| 10.3 | What is hashed, the decision, and the loader's new promise | the promises are kept |
-| 10.4 | The page for the list, the script that fills it in, the check in `LoadImage`, the variables | the three images start with Secure Boot on; changed programs are refused; a planted fault that skips the check is caught |
+| 10.3 | What is hashed, the decision for the image's list, and the loader's new promise | the promises are kept |
+| 10.4 | The page in the image, the script that fills it in, the check in `LoadImage`, the variables | the three images start with Secure Boot on; changed programs are refused; a planted fault that skips the check is caught |
+| 10.5 | SLH-DSA's verification, and the script that makes keys and signs | the promise is kept; NIST's published test vectors agree |
+| 10.6 | The signed list | a new shim starts after a list for it is signed, with the same image; a list that is changed, too old or signed by another key is refused |
 | 11.1 | Reading and writing the variable file | the promises are kept, and U-Boot's files are read |
 | 11.2 | Loading at the start, saving before the system runs | a power cut at any write leaves a guest that boots |
 | 11.3 | Writes at run time | `efibootmgr` in Debian and Fedora changes the boot order, and it holds after a restart |
 
-Steps 10 and 11 do not depend on each other. Step 10 comes first because it is about security. Signatures, if ever, would be step 12.
+Steps 10 and 11 do not depend on each other. Step 10 comes first because it is about security. Signatures as on a PC, if ever, would be step 12.
 
 **Row 10.1 is worth doing in any case.** Without it a boot loader that keeps a thousand small blocks fails.
 
 ## 9. What the maintainer decides
 
-| | Choice | Proposed |
+| | Choice | Proposed, or decided |
 |---|---|---|
-| 1 | Secure Boot by hashes, with signatures, or not at all | by hashes, with the list in the image file |
+| 1 | Which kind of Secure Boot | **decided on 26 December 2026 (D62):** a list of hashes, and the owner's own signing key |
 | 2 | Persistent variables in a file on the EFI partition, on a small disk of their own, or not now | in the file, after Secure Boot |
 | 3 | Odo's SHA-256 is under the GPL and this project is under MIT. Release that core and its proof under MIT too, or write it again here | release it under MIT |
