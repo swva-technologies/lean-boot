@@ -34,9 +34,9 @@ scripts/measure.py         # what a start costs, for the documents
   firmware may cost its own guest and nothing else.
 - **The device tree is the only description of the machine.** Hard-code no address, no
   interrupt number and no RAM size. `docs/PLATFORM_CONTRACT.md` is the whole contract.
-- **Out of scope until the maintainer decides:** Secure Boot, variables that survive a
-  restart, network boot, capsule updates, TPM, ACPI, graphics, a shell, option ROMs and
-  booting from optical images. Leave no stubs for them.
+- **Out of scope until the maintainer decides:** network boot, capsule updates, TPM, ACPI,
+  graphics, a shell, option ROMs and booting from optical images. Leave no stubs for them.
+  Secure Boot and variables that survive a restart are built only as decisions D62 to D64 say.
 
 ## Proofs
 

@@ -1,11 +1,10 @@
 <!-- SPDX-License-Identifier: MIT -->
-# Proposal: Secure Boot and persistent variables
+# Design: Secure Boot and persistent variables
 
-**Status: a proposal, 26 December 2026.** The maintainer has chosen the kind of Secure Boot (D62): a list of
-hashes, and a signing key of the owner's. The other choices of section 9 are open. Nothing is built yet. It is step 9 of the [plan](PLAN.md). The numbers marked "tried" come from a
+**Status: decided on 26 December 2026, not built.** The maintainer made the choices in section 9. It is step 9 of the [plan](PLAN.md). The numbers marked "tried" come from a
 prototype that was thrown away, on QEMU.
 
-## 1. What is proposed
+## 1. In short
 
 1. **Secure Boot by a list of hashes.** The owner of a guest lists the SHA-256
    hashes of the programs that may start. The firmware starts nothing else. UEFI allows this form of entry
@@ -16,11 +15,11 @@ prototype that was thrown away, on QEMU.
    Odo's manifest. A newer list can lie on the guest's disk if the owner has signed it. So a new
    program needs no new image. The signature is SLH-DSA, a standard that is built from SHA-256 alone: no
    large numbers, no certificates, and nobody else's keys. The code is in the guest and not in Odo, whose decision D13 stands.
-3. **Persistent variables in a file on the guest's own disk,** in the format that EBBR defines. The operating system writes
-   the file, by a method that EBBR's next draft describes. Nothing about security depends on it.
+3. **Persistent variables on a small disk of their own,** which the operating system leaves alone. The firmware's runtime part
+   writes it when the system calls `SetVariable`. Nothing about security depends on it.
 4. **Signatures as on a PC only if a guest must update its own shim.** Section 5 says what they take.
 
-The three choices are in section 9.
+The choices are in section 9.
 
 ## 2. What was tried
 
@@ -202,75 +201,89 @@ in the operating system, so **variables that only programs before it could write
 
 | Where | For | Against |
 |---|---|---|
-| **A file on the EFI partition** | Odo changes nothing. The settings travel with the disk. EBBR defines the format, and its [next draft](https://github.com/ARM-software/ebbr/blob/main/source/chapter5-variable-storage.rst) describes the method, which U-Boot uses | The system's tools have to help. `libefivar`, which `efibootmgr` uses, does in the pinned Debian and Fedora images, but not in Ubuntu 24.04. Programs that write variables without it, such as systemd's, are not saved |
-| A small virtio disk of its own | Works with every system and tool | Odo has to add a device, marked as reserved in the device tree, and a pool for it. The runtime part, which touches no device today, needs a virtio driver that runs at the system's addresses |
+| **A small virtio disk of its own.** Chosen (D64) | Works with every system and tool, through UEFI's own calls. The firmware writes nothing to the guest's own disk. Odo needs no new kind of device | Each guest that wants it has a second disk and a pool for it. The runtime part, which touches no device today, needs a small driver. The settings stay behind when only the main disk moves to another guest |
+| A file on the EFI partition, by the method in EBBR's [next draft](https://github.com/ARM-software/ebbr/blob/main/source/chapter5-variable-storage.rst) | Odo changes nothing. The settings travel with the disk | The system's tools have to help. `libefivar` does in the pinned Debian and Fedora images, but not in Ubuntu 24.04. Programs that write variables without it, such as systemd's, are not saved. The file has to be prepared, and the firmware would write to the guest's own disk |
 | Memory that Odo keeps over a restart | Simple in the guest | Lost at power-off, and Odo clears a guest's memory at a restart (VM18.5) |
+| Emulated flash, as other virtual machines have | A known pattern | Emulation code in Odo that nothing else there uses |
 
-**Proposed: the file.** How it would work:
+### What Odo provides
 
-1. At the start, the firmware looks for `ubootefi.var` on the first EFI partition that has it, and a proved core reads it.
-   A file that is missing or damaged means no variables, never a failed boot.
-2. In the running system, `SetVariable` changes the copy in memory. The library then reads the
-   variable `VarToFile`, which holds the new file, and writes it to the disk.
-3. Before the operating system runs, the firmware has to save changes itself, above all that `BootNext` was used. The FAT code cannot
-   write and would not learn to. The firmware **overwrites the blocks that the file already has**, and never changes
-   the allocation table or a directory. The file always has one size, padded, which the format allows, so it always fits.
-4. If the use of `BootNext` cannot be saved, it is not followed. Otherwise the guest could start the wrong entry for ever.
+- A virtio block device of at least 1 MiB that offers `FLUSH`. Its node in the device tree has `status = "reserved"`, which the Devicetree
+  Specification defines as a device that works but belongs to other software. So the operating system leaves it alone.
+- A pool of its own for the device, as for every other one. The device's registers and the pool each lie in 64 KiB frames that nothing
+  else shares, because the operating system maps them for the runtime part.
 
-**The file has to exist once.** Neither the firmware nor `libefivar` creates it. Whoever prepares the disk does, with one command.
-Without it, all is as today, and `SetVariable` still fails in the running system instead of losing what it was given.
+A guest without such a disk behaves as today: `SetVariable` fails once the operating system runs.
+
+### How it works
+
+1. At the start the firmware looks at a reserved block device. It uses it only if it holds this format or its first 1 MiB is all
+   zeros, so it never overwrites somebody else's data. A disk with neither is left alone.
+2. The disk holds **two copies** of the store, each with a number that counts up and a checksum. The firmware takes the newer good one.
+   A save writes over the older one and then flushes, so a power cut leaves the last good copy. Two bad copies mean no
+   variables, never a failed boot.
+3. Before the operating system runs, the firmware saves its own changes, above all that `BootNext` was used. If that
+   cannot be saved, `BootNext` is not followed. Otherwise the guest could start the wrong entry for ever.
+4. `ExitBootServices` resets every device but this one. Its registers and pool are in the memory map as runtime memory, so the system gives the
+   runtime part addresses for them.
+5. In the running system `SetVariable` changes the store, saves it and then answers. If the save fails, the caller gets an error and the
+   old value stays in memory. The disk may still hold the new one, if the device finished late.
+
+**The driver at run time is small.** It makes one request at a time and asks for no interrupts. A save rings the device's `QueueNotify` register for the write and for the flush, and touches no other.
+Sleeping is not possible there, so it looks at the queue's memory until the answer is there or a time limit has passed. This is an exception to this
+project's rule never to wait by spinning. After the limit it does not use the device again.
+
+### What was tried
+
+A prototype on QEMU, with the reserved mark added to QEMU's device tree:
+
+- An unmodified Ubuntu 24.04 kernel set a variable, read it after a restart, changed it, and read the new value after the next restart.
+- Linux attached no driver to the reserved disk. Its log named only the main disk.
+- Debian 13 comes to its login prompt with that disk attached.
+
+The prototype kept one copy and no separate pool, and its queue code was written for the trial. Not tried: Odo, the Raspberry Pi 5, a power cut,
+a slow or lying device, `efibootmgr`, and a system that hibernates. The last needs care: hibernation puts the runtime part's old memory
+back while the device has started afresh. Row 11.3 has to find that out and either start the device again or refuse to write.
 
 ### What would be proved
 
 | Subject | Promise |
 |---|---|
-| Reading the file | Inside the file, always stops. What is read from a file that the store wrote is what the store held |
-| Writing the file | Its length and checksum are right. It never exceeds the fixed size |
-| Which blocks are written | Only blocks that the file's own chain names, all inside the partition |
+| Reading the disk | Inside its buffer, always stops. What is read from a copy that the firmware wrote is what the store held |
+| Which copy is taken and which is written | The newer good one is taken, and never the one that is written over. If the device keeps the order of a write and a flush, a cut at any point leaves the old store or the new one |
+| The queue at run time | The queue core that the firmware has now, with its promises. Linking it into the runtime part is new |
 | The store, a **changed promise** | Today `read_only_after` says that every write fails once boot services end. It would say that only variables marked both non-volatile and for run time can change. This needs its own mention in the pull request that does it |
 
-**Not covered.** A power cut during a write can lose the settings; the checksum finds that, and the fallback boots. CRC-32 is
-no protection against someone who changes the file on purpose. On a damaged disk where two files claim the same block,
-a write to one changes the other. If a guest has two EFI partitions, the system may save to the one that the firmware does
-not read.
+The order in which Rust calls these cores is checked by tests, as elsewhere. CRC-32 finds damage. It is no protection against someone who
+changes the disk on purpose.
 
-This would change D13 of this project, by which the firmware itself writes nothing to a disk. The runtime part still touches no device.
+**What changes in the documents when it is built:** D13, by which the firmware itself writes nothing to a disk; the
+[contract](../docs/PLATFORM_CONTRACT.md), by which every device is reset in `ExitBootServices`; and gap G9 in it.
 
 ## 7. How the two meet
 
-The variable file can be written by the guest, and by whoever writes the disk. So:
+The reserved mark is a request and not a lock: root in the guest can write the variables' disk, and so can whoever serves its blocks. So:
 
-- **No list and no key ever comes from it.** `SecureBoot`, `SetupMode`, `PK`, `KEK`, `db` and `dbx` in the file are ignored. The promise on the decision in
+- **No list and no key ever comes from it.** `SecureBoot`, `SetupMode`, `PK`, `KEK`, `db` and `dbx` on it are ignored. The promise on the decision in
   section 4 makes that a theorem.
-- **Variables that only boot programs may see are not loaded from it while Secure Boot is on.** shim trusts them:
+- **Variables that only boot programs may see are neither loaded from it nor saved to it while Secure Boot is on.** shim trusts them:
   `MokSBState` switches its checks off and `MokList` adds keys. It relies on a real machine's firmware to keep the operating system
-  from writing them. Here an intruder could just edit the file. The price is that keys added in the guest do not last.
+  from writing them. Here an intruder could just write the disk. The price is that keys added in the guest do not last.
 - **`BootOrder` and `Boot####` are free to change.** They choose among allowed programs only.
 
-## 8. The work, if it is agreed
+## 8. The work
 
-Each row is a pull request or more, and each core comes with its proof.
-
-| Row | Work | Done when |
-|---|---|---|
-| 10.1 | Small blocks of memory no longer take an entry of the map each. Cada's slot pool is the first candidate | the three images hold no more than half of the map with Secure Boot on |
-| 10.2 | SHA-256 | its promise is kept, and its cost is measured |
-| 10.3 | What is hashed, the decision for the image's list, and the loader's new promise | the promises are kept |
-| 10.4 | The page in the image, the script that fills it in, the check in `LoadImage`, the variables | the three images start with Secure Boot on; changed programs are refused; a planted fault that skips the check is caught |
-| 10.5 | SLH-DSA's verification, and the script that makes keys and signs | the promise is kept; NIST's published test vectors agree |
-| 10.6 | The signed list | a new shim starts after a list for it is signed, with the same image; a list that is changed, too old or signed by another key is refused |
-| 11.1 | Reading and writing the variable file | the promises are kept, and U-Boot's files are read |
-| 11.2 | Loading at the start, saving before the system runs | a power cut at any write leaves a guest that boots |
-| 11.3 | Writes at run time | `efibootmgr` in Debian and Fedora changes the boot order, and it holds after a restart |
-
-Steps 10 and 11 do not depend on each other. Step 10 comes first because it is about security. Signatures as on a PC, if ever, would be step 12.
+The rows are steps 10 and 11 of the [plan](PLAN.md). They do not depend on each other. Step 10 comes first because it is about
+security. Signatures as on a PC, if ever, would be step 12.
 
 **Row 10.1 is worth doing in any case.** Without it a boot loader that keeps a thousand small blocks fails.
 
-## 9. What the maintainer decides
+## 9. What the maintainer decided
 
-| | Choice | Proposed, or decided |
+All on 26 December 2026.
+
+| | Choice | Decided |
 |---|---|---|
-| 1 | Which kind of Secure Boot | **decided on 26 December 2026 (D62):** a list of hashes, and the owner's own signing key |
-| 2 | Persistent variables in a file on the EFI partition, on a small disk of their own, or not now | in the file, after Secure Boot |
-| 3 | Odo's SHA-256 is under the GPL and this project is under MIT. Release that core and its proof under MIT too, or write it again here | **decided on 26 December 2026 (D63):** release it under MIT too |
+| D62 | Which kind of Secure Boot | a list of hashes, and the owner's own signing key |
+| D63 | Odo's SHA-256 is under the GPL and this project is under MIT | release that core and its proof under MIT too |
+| D64 | Where persistent variables live | on a small disk of their own |
