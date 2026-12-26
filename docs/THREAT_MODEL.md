@@ -129,7 +129,13 @@ registers, calls into programs, pointers from programs, the one shared state, th
 the faces of the sixteen cores. QEMU does not model
 caches, so the cache maintenance at startup and after loading a program is held by review alone.
 
-The hand-back to Odo in step 8 lists each Rust module that handles raw pointers.
+[`HANDBACK.md`](HANDBACK.md) lists each Rust module that handles raw pointers.
+
+**Hostile input, end to end.** `scripts/test_hostile.py` starts the released image with 160 device trees and 160
+disks that are damaged from fixed seeds, and 400 times with a disk whose backend lies: it answers another request, twice,
+never or falsely, changes the queue and the data at any time, and states sizes that make no sense. The firmware
+has to come to an end each time without a fault of its own, and give the backend no address outside
+of the pool. That is evidence for the Rust between the cores, not a proof.
 
 ## After boot services
 

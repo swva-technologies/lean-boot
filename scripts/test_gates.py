@@ -20,6 +20,8 @@ COMPILED = ["lake", "build", "LeanBootAudit.Compiled"]
 DEPENDENCIES = [sys.executable, "scripts/check_dependencies.py"]
 UNSAFE = [sys.executable, "scripts/check_unsafe.py"]
 IMAGE = [sys.executable, "scripts/check_image.py"]
+REPRODUCE = [sys.executable, "scripts/reproduce.py"]
+BUDGETS = [sys.executable, "scripts/measure.py", "--budgets", "Ubuntu"]
 CARGO = ["cargo", "--config", "term.quiet=true"]
 FACE = [*CARGO, "build", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-tree"]
 REPLAY = [*CARGO, "run", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-test"]
@@ -36,6 +38,8 @@ PAGES = "lean/LeanBoot/Core/Mapping.lean"
 FACE_CALLS = "rust/lean-boot-tree/build.rs"
 START = "rust/lean-boot/src/start.rs"
 IMAGES = "rust/lean-boot/src/images.rs"
+DISK = "rust/lean-boot/src/virtio/disk.rs"
+DATES = "rust/lean-boot/src/dates.rs"
 VIRTIO = "rust/lean-boot/src/virtio.rs"
 SYSTEMS = "rust/lean-boot/src/filesystems.rs"
 FILES = "rust/lean-boot/src/files.rs"
@@ -50,6 +54,11 @@ def firmware(name):
     return [sys.executable, "scripts/test_firmware.py", name]
 
 
+def hostile(kind, seed):
+    """One run with hostile input that meets the fault."""
+    return [sys.executable, "scripts/test_hostile.py", "--seed", str(seed), kind]
+
+
 def append(name, text):
     return lambda tree: (tree / name).write_text((tree / name).read_text() + text)
 
@@ -59,6 +68,18 @@ def replace(name, old, new):
         text = (tree / name).read_text()
         assert old in text, f"{name} no longer holds {old!r}"
         (tree / name).write_text(text.replace(old, new, 1))
+    return change
+
+
+def costly(name, old, new):
+    """A change whose gate starts a distribution. The copies share the images that are kept here."""
+    def change(tree):
+        replace(name, old, new)(tree)
+        kept, link = ROOT / "rust/target/images", tree / "rust/target/images"
+        kept.mkdir(parents=True, exist_ok=True)
+        link.parent.mkdir(parents=True, exist_ok=True)
+        if not link.exists():
+            link.symlink_to(kept)
     return change
 
 
@@ -347,6 +368,40 @@ CASES = [
     ("a list of packages that is taken though it is not good",
      replace("rust/lean-boot/src/hii.rs", "good.then_some(length)", "(good || length != 0).then_some(length)"),
      firmware("every service"), "packages.rs:"),
+    ("an image with another digest than the one that is stated",
+     replace("image.sha256", "  lean-boot.img", "0  lean-boot.img"), REPRODUCE, "image.sha256 is not that of the image"),
+    ("an image that depends on where it is built",
+     lambda tree: (replace(START, '"lean-boot {} at', 'concat!(env!("CARGO_MANIFEST_DIR"), " {} at')(tree),
+                   replace(START, 'device tree at {:#x}, {} findings",', 'device tree at {:#x}, {} findings"),')(tree)),
+     [*REPRODUCE, "--write"],
+     "depends on where it is built"),
+    ("a start that panics on a damaged tree",
+     replace(START, "plan::interrupts(&mut tables, &findings)?", "plan::interrupts(&mut tables, &findings).unwrap()"),
+     hostile("damaged device trees", 5), "the firmware panics"),
+    ("a loader that panics on a damaged program",
+     replace(IMAGES, 'Refusal::Malformed => ("malformed", Status::LOAD_ERROR)', "Refusal::Malformed => panic!()"),
+     hostile("damaged disks", 9), "the firmware panics"),
+    ("a driver that panics when a disk lies",
+     replace(DISK, "            if !whole(", "            assert!(status == 0 && length == flight.writable);\n            if !whole("),
+     hostile("a disk that lies", 2), "the firmware panics"),
+    ("a driver that leaves the pool",
+     replace("rust/lean-boot/src/shared.rs", "if device.link == 0 {", "if device.link != 77 {"),
+     hostile("a disk that lies", 0), "the firmware names memory outside of the pool"),
+    ("a machine that does not start, in a test with hostile input",
+     replace("scripts/test_hostile.py", '"virtio-rng-device"', '"no-such-device"'),
+     hostile("a disk that lies", 0), "QEMU itself failed"),
+    ("a file that is too large",
+     append(START, "#[used]\nstatic PLANTED: [u8; 200_000] = [1; 200_000];\n"), IMAGE, "bytes, and 655360 are agreed"),
+    ("too much memory",
+     append(START, "#[used]\nstatic PLANTED: [AtomicU8; 400_000] = [const { AtomicU8::new(0) }; 400_000];\n"),
+     IMAGE, "bytes of memory, and 1884160 are agreed"),
+    ("a start that takes too many instructions",
+     costly(MANAGER, "    let mut failed = 0;\n",
+            "    for round in 0..3_000_000u32 {\n        core::hint::black_box(round);\n    }\n    let mut failed = 0;\n"),
+     BUDGETS, "too many instructions"),
+    ("a start that asks devices too often",
+     costly(DATES, "registers.write(CONTROL, 1);", "(0..500).for_each(|_| registers.write(CONTROL, 1));"),
+     BUDGETS, "too many accesses of device registers"),
 ]
 
 
@@ -408,10 +463,16 @@ def run(case, copies):
 
 
 def main():
-    # With words, only the faults whose names hold one of them.
-    words = sys.argv[1:]
-    cases = [c for c in CASES if not words or any(word in c[0] for word in words)]
-    failed = 0
+    # With words, only the faults whose names hold one of them. With `--share 2/3`, every third
+    # fault from the second on, so that machines can divide them.
+    words, share, shares = sys.argv[1:], 1, 1
+    if words[:1] == ["--share"]:
+        share, shares = map(int, words[1].split("/"))
+        words = words[2:]
+    if not 1 <= share <= shares:
+        sys.exit("there is no such share")
+    cases = [c for c in CASES if not words or any(word in c[0] for word in words)][share - 1::shares]
+    failed = 0 if cases else 1
     with tempfile.TemporaryDirectory() as directory, ThreadPoolExecutor(WORKERS) as pool:
         copies = queue.SimpleQueue()
         for i in range(min(WORKERS, len(cases))):

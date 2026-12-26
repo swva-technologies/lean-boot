@@ -2,6 +2,8 @@
 //! The tables that programs are given: the system table, the services, and the configuration
 //! tables (UEFI 2.11, chapter 4).
 
+use core::fmt::Write;
+
 use lean_boot_mapping::PAGE;
 use lean_boot_memory::{Kind, Place};
 use lean_boot_runtime::{Properties, TABLES, Tables, VENDOR};
@@ -14,6 +16,7 @@ use lean_boot_uefi::tables::{
 use lean_boot_uefi::{Address, Guid, Handle, Status, groups};
 
 use crate::protocols as p;
+use crate::registers::Console;
 use crate::services::{self, serve};
 use crate::state::{State, with};
 use crate::{calls, controllers, images, runtime, terminal, time};
@@ -251,6 +254,17 @@ pub(crate) fn exit_boot_services(image: Handle, key: u64) -> Result<(), Status> 
     // Those functions may have changed the map. From here on nothing can fail.
     with(|s| {
         s.memory.exit_boot_services(key)?;
+        // How full the firmware's tables are, since a boot loader decides that.
+        let _ = writeln!(
+            Console,
+            "boot services end, with {} entries in the memory map, at most {} before, {} protocols, {} of {} page tables and {} bytes of variables",
+            s.memory.count(),
+            s.memory.most(),
+            s.handles.entries().count(),
+            s.reach.tables().used(),
+            lean_boot_mapping::TABLES,
+            s.own.variables.space().used
+        );
         s.events.stop_timers();
         time::set_watchdog(s, 0);
         // What was printed is sent first. Waiting for that, and for the devices to let go of
@@ -270,5 +284,7 @@ pub(crate) fn exit_boot_services(image: Handle, key: u64) -> Result<(), Status> 
         let _ = runtime::describe(s, s.memory_attributes);
         let _ = withdraw(s);
     });
+    #[cfg(feature = "counted")]
+    crate::processor::say_executed("boot services have ended");
     Ok(())
 }

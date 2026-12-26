@@ -73,6 +73,46 @@ pub(crate) fn now() -> u64 {
     now
 }
 
+/// How many instructions were executed since whoever started the firmware started performance
+/// counter 0. It has 32 bits, so this has to be called at least once each time that it runs over.
+#[cfg(feature = "counted")]
+pub(crate) fn executed() -> u64 {
+    use core::sync::atomic::{AtomicU64, Ordering};
+
+    static OVER: AtomicU64 = AtomicU64::new(0);
+    let (count, over): (u64, u64);
+    // SAFETY: reads registers, after everything that came before, and clears the sign that the
+    // counter ran over. If it does so between the two, the next call sees it.
+    unsafe {
+        asm!(
+            "isb",
+            "mrs {over}, pmovsclr_el0",
+            "msr pmovsclr_el0, {over}",
+            "isb",
+            "mrs {count}, pmevcntr0_el0",
+            over = out(reg) over,
+            count = out(reg) count,
+            options(nostack, preserves_flags),
+        );
+    }
+    let more = (over & 1) << 32;
+    OVER.fetch_add(more, Ordering::Relaxed)
+        .saturating_add(more)
+        .saturating_add(count)
+}
+
+/// Prints how many instructions were executed.
+#[cfg(feature = "counted")]
+pub(crate) fn say_executed(until: &str) {
+    use core::fmt::Write;
+
+    let count = executed();
+    let _ = writeln!(
+        crate::registers::Console,
+        "{count} instructions until {until}"
+    );
+}
+
 /// Makes the clock interrupt from this time on, or not at all.
 pub(crate) fn wake_at(time: Option<u64>) {
     let (time, control) = time.map_or((0, 0), |time| (time, 1_u64));

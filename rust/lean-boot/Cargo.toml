@@ -12,6 +12,9 @@ publish.workspace = true
 # For the tests alone: after startup, check the page tables with the processor and cause
 # the fault that `x1` asks for. A released image is built without it.
 planted-faults = []
+# For `scripts/measure.py` alone: say how many instructions were executed, by a performance counter
+# that was started before the firmware. A released image is built without it.
+counted = []
 
 [dependencies]
 lean-boot-clock = { path = "../lean-boot-clock" }

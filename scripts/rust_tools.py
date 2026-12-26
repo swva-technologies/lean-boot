@@ -35,11 +35,12 @@ def build(directory, *arguments, target=TARGET):
     return RUST / "target" / directory / target / "release"
 
 
-def firmware(planted=False):
-    """Builds the firmware. Returns its ELF file and its image."""
-    features = ["--features", "planted-faults"] if planted else []
-    # One directory each, since the two differ in features only.
-    elf = build("planted" if planted else "firmware", "-p", "lean-boot", *features) / "lean-boot"
+def firmware(feature=None):
+    """Builds the firmware, with a feature that only tests have. Returns its ELF file and its
+    image."""
+    features = ["--features", feature] if feature else []
+    # One directory each, since they differ in features only.
+    elf = build(feature or "firmware", "-p", "lean-boot", *features) / "lean-boot"
     image = elf.with_suffix(".img")
     run([llvm("llvm-objcopy"), "-O", "binary", elf, image])
     return elf, image

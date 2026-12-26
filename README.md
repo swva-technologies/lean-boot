@@ -13,8 +13,8 @@ Raspberry Pi 5, seLe4n or Odo.
 
 | Attribute | Value |
 |-----------|-------|
-| Version | `0.8.1` |
-| Status | step 7 of 9 is done: the firmware starts, finds what to boot by itself, from its variables or from `\EFI\BOOT\BOOTAA64.EFI`, and starts it. Ubuntu's 6.8 kernel reaches user space through its EFI stub, and reads variables there. Distributions with shim and GRUB are next, in step 8. The promises of every core are proved: the device tree reader, the page tables, the memory services, the handle table, the program loader, the virtio queue, what devices state, partition tables, FAT, variables, the boot order, load options and HII packages |
+| Version | `0.9.0` |
+| Status | step 8 of 9: unmodified cloud images of Debian 13, Ubuntu 24.04 and Fedora 45 start through shim and GRUB to a login prompt, on QEMU. Not run on Odo or on hardware yet. A Linux kernel also starts by its EFI stub. The promises of every core are proved. [`HANDBACK.md`](docs/HANDBACK.md) has what Odo needs, and what is trusted |
 | Target | AArch64 at EL1, GICv2, virtio-mmio, described by a device tree |
 | Specifications | UEFI 2.11, reduced to EBBR 2.4.0; the differences are listed |
 | License | MIT |
@@ -30,6 +30,8 @@ Raspberry Pi 5, seLe4n or Odo.
   firmware needs, and where Odo's specifications are silent or disagree.
 - [`docs/SERVICES.md`](docs/SERVICES.md): every UEFI service and protocol, and whether
   it is there.
+- [`docs/HANDBACK.md`](docs/HANDBACK.md): what Odo pins and builds, the theorem names, and
+  everything that is trusted or unproved.
 - [`docs/MEASUREMENTS.md`](docs/MEASUREMENTS.md): instructions, sizes and proof effort.
 - [`docs/DECISIONS.md`](docs/DECISIONS.md): what was decided, and what is open.
 - [`planning/PLAN.md`](planning/PLAN.md): the order of work.

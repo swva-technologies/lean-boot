@@ -10,7 +10,7 @@ only: status and order of work are in `planning/PLAN.md`, decisions in
 lean-boot is a UEFI firmware that runs inside the guests of Odo, a virtual machine
 monitor for the seLe4n microkernel. It reads a disk, finds a boot loader and starts it.
 Decisions on outside data are made by cores proved in Lean and linked into Rust.
-Lean 4.37.1, workspace version `0.8.1`.
+Lean 4.37.1, workspace version `0.9.0`.
 
 ## Commands
 
@@ -20,6 +20,10 @@ scripts/check.sh        # everything CI runs; run it before every pull request
 lake build              # the Lean side alone
 scripts/test_firmware.py   # the firmware and the cores, under QEMU
 scripts/test_gates.py      # each gate against its planted fault
+scripts/test_hostile.py    # damaged trees and disks, and a disk that lies
+scripts/distributions.py   # Debian, Ubuntu and Fedora to a login prompt
+scripts/reproduce.py       # the image from two directories; --write states its SHA-256
+scripts/measure.py         # what a start costs, for the documents
 ```
 
 ## Boundaries
@@ -105,7 +109,7 @@ scripts/test_gates.py      # each gate against its planted fault
 - When behavior, a promise or status changes, update the documents in the same pull
   request.
 - Every pull request after the first raises the version, in `lakefile.toml`, this file,
-  `README.md` and `rust/Cargo.toml`.
+  `README.md` and `rust/Cargo.toml`. That changes the image, so `image.sha256` is written again.
 - Steps of the plan run in order. A step starts when the one before it is merged.
 
 ## Links and vulnerabilities

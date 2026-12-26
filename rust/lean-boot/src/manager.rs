@@ -271,6 +271,8 @@ fn start(path: &Copied, what: &What) {
         let _ = runtime::write(s.own, variables::BOOT_CURRENT, current);
         time::set_watchdog(s, PATIENCE);
     });
+    #[cfg(feature = "counted")]
+    crate::processor::say_executed("the first program starts");
     let Status(number) = images::start_image(handle, 0, 0);
     let _ = writeln!(Console, "it came back with {number:#x}");
     let stays = with(|s| {

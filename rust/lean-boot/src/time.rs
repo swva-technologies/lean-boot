@@ -134,6 +134,8 @@ pub(crate) extern "C" fn interrupted() {
 /// Every service comes by here when it is done, so this is where a change of the memory map is
 /// seen.
 fn dispatch(level: u64) {
+    #[cfg(feature = "counted")]
+    let _ = processor::executed();
     with(|s| {
         let key = s.memory.key();
         if core::mem::replace(&mut s.told, key) != key {

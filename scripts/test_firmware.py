@@ -624,7 +624,7 @@ def cases(image, planted):
 
 
 def main():
-    (_, image), (_, planted) = firmware(), firmware(planted=True)
+    (_, image), (_, planted) = firmware(), firmware("planted-faults")
     words = sys.argv[1:]
     listed = [case for case in [*cases(image, planted), *programs(planted, program().read_bytes())]
               if not words or any(word in case[0] for word in words)]

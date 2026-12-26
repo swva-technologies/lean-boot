@@ -97,13 +97,30 @@ pub struct MapInfo {
 
 /// UEFI's memory services on a map.
 #[derive(Debug)]
-pub struct Services<'w, const W: usize>(Map<'w, W>);
+pub struct Services<'w, const W: usize> {
+    map: Map<'w, W>,
+    /// The most entries the map has had.
+    most: u64,
+}
 
 impl<'w, const W: usize> Services<'w, W> {
     /// The services on this map.
     #[must_use]
     pub const fn new(map: Map<'w, W>) -> Self {
-        Self(map)
+        let most = map.count();
+        Self { map, most }
+    }
+
+    /// The most entries the map has had, which says how close it came to being full.
+    #[must_use]
+    pub const fn most(&self) -> u64 {
+        self.most
+    }
+
+    /// Notes how many entries a call has left, and gives its answer in UEFI's words.
+    fn done<T>(&mut self, answer: Result<T, Refusal>) -> Result<T, Status> {
+        self.most = self.most.max(self.map.count());
+        answer.map_err(status)
     }
 
     /// `AllocatePages`. Answers with an address.
@@ -112,7 +129,8 @@ impl<'w, const W: usize> Services<'w, W> {
     ///
     /// UEFI's status.
     pub fn allocate_pages(&mut self, place: Place, kind: Kind, count: u64) -> Result<u64, Status> {
-        self.0.allocate_pages(kind, place, count).map_err(status)
+        let answer = self.map.allocate_pages(kind, place, count);
+        self.done(answer)
     }
 
     /// Allocates pages that start at a multiple of `align` pages. Answers with an address.
@@ -152,7 +170,8 @@ impl<'w, const W: usize> Services<'w, W> {
     ///
     /// UEFI's status.
     pub fn free_pages(&mut self, address: u64, count: u64) -> Result<(), Status> {
-        self.0.free_pages(address, count).map_err(status)
+        let answer = self.map.free_pages(address, count);
+        self.done(answer)
     }
 
     /// `AllocatePool`. Answers with an address.
@@ -161,7 +180,8 @@ impl<'w, const W: usize> Services<'w, W> {
     ///
     /// UEFI's status.
     pub fn allocate_pool(&mut self, kind: Kind, bytes: u64) -> Result<u64, Status> {
-        self.0.allocate_pool(kind, bytes).map_err(status)
+        let answer = self.map.allocate_pool(kind, bytes);
+        self.done(answer)
     }
 
     /// `FreePool`.
@@ -170,15 +190,16 @@ impl<'w, const W: usize> Services<'w, W> {
     ///
     /// UEFI's status.
     pub fn free_pool(&mut self, address: u64) -> Result<(), Status> {
-        self.0.free_pool(address).map_err(status)
+        let answer = self.map.free_pool(address);
+        self.done(answer)
     }
 
     /// `GetMemoryMap`. Writes the map if the buffer holds it all, and otherwise nothing.
     pub fn get_memory_map(&mut self, buffer: &mut [u8]) -> (Status, MapInfo) {
-        let count = usize::try_from(self.0.count()).unwrap_or(usize::MAX);
+        let count = usize::try_from(self.map.count()).unwrap_or(usize::MAX);
         let info = MapInfo {
             size: count.saturating_mul(DESCRIPTOR),
-            key: self.0.key(),
+            key: self.map.key(),
             descriptor: DESCRIPTOR,
             version: 1,
         };
@@ -186,7 +207,7 @@ impl<'w, const W: usize> Services<'w, W> {
             return (Status::BUFFER_TOO_SMALL, info);
         };
         let (descriptors, _) = buffer.as_chunks_mut::<DESCRIPTOR>();
-        for (to, entry) in descriptors.iter_mut().zip(self.0.entries()) {
+        for (to, entry) in descriptors.iter_mut().zip(self.map.entries()) {
             // The virtual address is 0 until an operating system gives one.
             let words = [
                 u64::from(entry.kind.0),
@@ -206,23 +227,23 @@ impl<'w, const W: usize> Services<'w, W> {
     /// The map key.
     #[must_use]
     pub const fn key(&self) -> u64 {
-        self.0.key()
+        self.map.key()
     }
 
     /// How many entries there are.
     #[must_use]
     pub const fn count(&self) -> u64 {
-        self.0.count()
+        self.map.count()
     }
 
     /// One of them.
     pub fn entry(&mut self, i: u64) -> Option<Entry> {
-        self.0.entry(i)
+        self.map.entry(i)
     }
 
     /// The entry that holds an address.
     pub fn at(&mut self, address: u64) -> Option<Entry> {
-        self.0.entries().find(|entry| {
+        self.map.entries().find(|entry| {
             let size = entry.pages.saturating_mul(PAGE);
             address.checked_sub(entry.start).is_some_and(|at| at < size)
         })
@@ -234,7 +255,7 @@ impl<'w, const W: usize> Services<'w, W> {
     ///
     /// UEFI's status. The key is an old one, and nothing has changed.
     pub fn exit_boot_services(&mut self, key: u64) -> Result<(), Status> {
-        self.0.exit(key).map_err(status)
+        self.map.exit(key).map_err(status)
     }
 }
 

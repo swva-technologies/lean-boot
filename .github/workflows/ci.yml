@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 #
-# One job, one script: `scripts/check.sh` reproduces it locally. The token is
-# read-only, and the one action used is pinned by commit.
+# One script does the work: `scripts/check.sh` runs all of its parts locally. Here each part has
+# a job of its own, so that they run at the same time. The token is read-only, and the one action
+# used is pinned by commit.
 name: CI
 
 on:
@@ -17,7 +18,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  part:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [code, firmware, hostile, reproduce, gates-1/3, gates-2/3, gates-3/3, distributions]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -30,4 +35,13 @@ jobs:
       - name: Install the pinned Rust toolchain
         working-directory: rust
         run: rustup toolchain install
-      - run: scripts/check.sh
+      - run: scripts/check.sh ${{ matrix.part }}
+
+  # One result for all parts. A job that is skipped would count as good, so this one always runs.
+  check:
+    needs: part
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.part.result }}" = success
