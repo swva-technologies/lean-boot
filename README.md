@@ -13,8 +13,8 @@ Raspberry Pi 5, seLe4n or Odo.
 
 | Attribute | Value |
 |-----------|-------|
-| Version | `0.9.0` |
-| Status | step 8 of 9: unmodified cloud images of Debian 13, Ubuntu 24.04 and Fedora 45 start through shim and GRUB to a login prompt, on QEMU. Not run on Odo or on hardware yet. A Linux kernel also starts by its EFI stub. The promises of every core are proved. [`HANDBACK.md`](docs/HANDBACK.md) has what Odo needs, and what is trusted |
+| Version | `0.9.1` |
+| Status | steps 1 to 8 of 9 are done, and step 9, a [proposal](planning/SECURE_BOOT_AND_VARIABLES.md) for Secure Boot and persistent variables, waits for a decision. Unmodified cloud images of Debian 13, Ubuntu 24.04 and Fedora 45 start through shim and GRUB to a login prompt, on QEMU. Not run on Odo or on hardware yet. A Linux kernel also starts by its EFI stub. The promises of every core are proved. [`HANDBACK.md`](docs/HANDBACK.md) has what Odo needs, and what is trusted |
 | Target | AArch64 at EL1, GICv2, virtio-mmio, described by a device tree |
 | Specifications | UEFI 2.11, reduced to EBBR 2.4.0; the differences are listed |
 | License | MIT |
