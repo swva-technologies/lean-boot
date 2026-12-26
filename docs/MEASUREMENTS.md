@@ -377,4 +377,4 @@ The whole Lean side, from nothing, on four processors, with nothing else running
 | Time | 89.2 s and 88.0 s | 89.4 s and 90.0 s |
 | Time of all processors | 325 s and 321 s | 326 s and 325 s |
 
-The C that the compiler makes of the cores is the same but for the names of modules.
+With the version number put back to 0.10.0, the image is byte for byte the one of 0.10.0, so nothing of what runs has changed.

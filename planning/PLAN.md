@@ -6,7 +6,7 @@ core, row 4.6, the move to Lean 4.37.1 (D38) and the core for HII packages, row 
 `7222794c0ebe07feedf3882f55293d73aea39c95`, version 0.10.0. Step 9, the design for Secure
 Boot and persistent variables, is decided (D62 to D64), and steps 10 and 11 come from it. Neither has started.
 Version 0.10.0 adds what Odo asked for on 26 December 2026, row 8.5 (D65 to D68). Since then the Lean files move to
-one layout (D69), and the image does the same as before.
+one layout (D69), and the image is the same but for its version number.
 
 | The move to one layout | Units | Status |
 |---|---|---|
