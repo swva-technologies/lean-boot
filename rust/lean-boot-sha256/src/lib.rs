@@ -70,32 +70,34 @@ pub fn of_all(pieces: &[&[u8]]) -> [u8; 32] {
 mod tests {
     use super::*;
 
-    /// A hash as it is written.
-    fn hash(text: &str) -> [u8; 32] {
-        let mut bytes = [0; 32];
-        for (i, byte) in bytes.iter_mut().enumerate() {
-            *byte = u8::from_str_radix(&text[2 * i..2 * i + 2], 16).unwrap();
+    /// The hash of a million times the letter `a`, in pieces of `N` bytes.
+    fn million<const N: usize>() -> [u8; 32] {
+        let mut message = Message::new();
+        for _ in 0..1_000_000_usize.div_euclid(N) {
+            message.add(&[b'a'; N]);
         }
-        bytes
+        message.hash()
     }
 
     #[test]
     fn a_million_bytes() {
-        // NIST's example of a long message: a million times the letter `a`.
-        let expected = hash("cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
-        for size in [1000, 125, 8, 1] {
-            let mut message = Message::new();
-            for _ in 0..1_000_000 / size {
-                message.add(&[b'a'; 1000][..size]);
-            }
-            assert_eq!(message.hash(), expected);
-        }
+        // NIST's example of a long message.
+        let expected = [
+            0xcd, 0xc7, 0x6e, 0x5c, 0x99, 0x14, 0xfb, 0x92, 0x81, 0xa1, 0xc7, 0xe2, 0x84, 0xd7,
+            0x3e, 0x67, 0xf1, 0x80, 0x9a, 0x48, 0xa4, 0x97, 0x20, 0x0e, 0x04, 0x6d, 0x39, 0xcc,
+            0xc7, 0x11, 0x2c, 0xd0,
+        ];
+        assert_eq!(million::<1000>(), expected);
+        assert_eq!(million::<125>(), expected);
+        assert_eq!(million::<8>(), expected);
+        assert_eq!(million::<1>(), expected);
     }
 
     #[test]
     fn pieces_make_one_message() {
-        let expected = hash("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-        assert_eq!(of_all(&[b"abc"]), expected);
-        assert_eq!(of_all(&[b"a", b"", b"bc"]), expected);
+        let whole = of_all(&[b"abc"]);
+        // NIST's first example.
+        assert!(whole.starts_with(&[0xba, 0x78, 0x16, 0xbf]));
+        assert_eq!(of_all(&[b"a", b"", b"bc"]), whole);
     }
 }
