@@ -12,6 +12,8 @@ SECTIONS
   .data.rel.ro : { *(.data.rel.ro .data.rel.ro.*) }
   .rela.dyn : { relocations_start = .; *(.rela .rela.*) relocations_end = .; }
   .got : { *(.got .got.plt) }
+  /* One page for the programs that may start. `scripts/secure_boot.py` fills it in. */
+  .allowed : ALIGN(4096) { allowed_start = .; KEEP(*(.allowed)) }
   . = ALIGN(4096);
   data_start = .;
   .data : { *(.data .data.*) . = ALIGN(16); }

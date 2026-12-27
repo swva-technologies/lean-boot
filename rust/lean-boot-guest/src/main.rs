@@ -46,6 +46,8 @@ mod packages;
 #[cfg(target_os = "uefi")]
 mod paths;
 #[cfg(target_os = "uefi")]
+mod secure;
+#[cfg(target_os = "uefi")]
 mod tables;
 #[cfg(target_os = "uefi")]
 mod variables;

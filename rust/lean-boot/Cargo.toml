@@ -17,12 +17,14 @@ planted-faults = []
 counted = []
 
 [dependencies]
+lean-boot-authenticode = { path = "../lean-boot-authenticode" }
 lean-boot-blocks = { path = "../lean-boot-blocks" }
 lean-boot-clock = { path = "../lean-boot-clock" }
 lean-boot-crc32 = { path = "../lean-boot-crc32" }
 lean-boot-device = { path = "../lean-boot-device" }
 lean-boot-fat = { path = "../lean-boot-fat" }
 lean-boot-handles = { path = "../lean-boot-handles" }
+lean-boot-hash-list = { path = "../lean-boot-hash-list" }
 lean-boot-loader = { path = "../lean-boot-loader" }
 lean-boot-mapping = { path = "../lean-boot-mapping" }
 lean-boot-memory = { path = "../lean-boot-memory" }
@@ -33,6 +35,7 @@ lean-boot-packages = { path = "../lean-boot-packages" }
 lean-boot-partition = { path = "../lean-boot-partition" }
 lean-boot-queue = { path = "../lean-boot-queue" }
 lean-boot-runtime = { path = "../lean-boot-runtime" }
+lean-boot-sha256 = { path = "../lean-boot-sha256" }
 lean-boot-tree = { path = "../lean-boot-tree" }
 lean-boot-uefi = { path = "../lean-boot-uefi" }
 

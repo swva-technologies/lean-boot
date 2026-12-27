@@ -65,7 +65,7 @@ ALLOWED = {
     "Cada: crates/cada-tree/src/lib.rs": 13,
     "cada-tree: calls.rs": 1,
     # The firmware: startup, page tables, device registers, and memory that devices share.
-    "lean-boot/src/start.rs": 15,
+    "lean-boot/src/start.rs": 16,
     "lean-boot/src/pages.rs": 6,
     "lean-boot/src/registers.rs": 12,
     "lean-boot/src/shared.rs": 3,
@@ -81,7 +81,7 @@ ALLOWED = {
     "lean-boot-init/src/main.rs": None,
     **{f"lean-boot-guest/src/{name}.rs": None for name in (
         "child", "devices", "drivers", "events", "faults", "files", "guest", "handles", "images", "leave",
-        "memory", "moved", "options", "packages", "paths", "tables", "variables")},
+        "memory", "moved", "options", "packages", "paths", "secure", "tables", "variables")},
 }
 
 

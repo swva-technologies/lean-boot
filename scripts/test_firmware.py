@@ -19,6 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 import device_tree
 import disk_images
 import linux
+import secure_boot
 from device_tree import Node, cells, wide
 from rust_tools import build, firmware, program
 
@@ -42,7 +43,7 @@ WINDOW = (RAM, POOL[1])
 # The disks of the tests: their size, the bytes of a block, and whether they can be written.
 DISKS = [(3 * MEBIBYTE, 512, True), (MEBIBYTE, 512, False), (MEBIBYTE, 4096, True)]
 # How many checks each part of the UEFI program makes.
-CHECKS = [130, 84, 449, 190, 277, 404, 168, 115, 235, 24]
+CHECKS = [130, 84, 449, 190, 277, 404, 168, 134, 235, 24]
 
 
 def tree(hidden, console=4096, ram=((RAM, END - RAM),), interface=0x1_0000, timer=True,
@@ -144,6 +145,38 @@ GREEDY = [
 SMALL = [0xD2800000, 0xD65F03C0]
 
 
+
+
+def signed(file, number):
+    """A program with another checksum and with signatures, which make no sense."""
+    file = bytearray(file + bytes([number]) * 24)
+    header = int.from_bytes(file[0x3c:0x40], "little")
+    struct.pack_into("<I", file, header + 88, number)
+    struct.pack_into("<2I", file, header + 168, len(file) - 24, 24)
+    return bytes(file)
+
+
+def allowing(contents):
+    """What fills the page of an image with a list."""
+    return lambda image: secure_boot.filled(image, contents)
+
+
+def oversized(contents):
+    """The same, but the page says that the list is larger than the page."""
+    def change(image):
+        made = secure_boot.filled(image, contents)
+        size = secure_boot.MARK + struct.pack("<Q", len(contents))
+        return made.replace(size, secure_boot.MARK + struct.pack("<Q", secure_boot.PAGE))
+    return change
+
+
+def started(said):
+    """What the firmware said, with how many programs started and how many Secure Boot refused."""
+    said = said.replace("\r", "")
+    refused = said.count("cannot be loaded: 0x800000000000000f")
+    return f"{said}{said.count('BOOTAA64.EFI starts')} programs started\n{refused} programs were refused\n"
+
+
 # The first read after a write fails, and later the first one of block 0x4e71, where the fourth
 # partition of the disk with an MBR begins.
 FAILS_ONCE = """[set-state]
@@ -229,15 +262,20 @@ def attached(here):
 
 
 def boot(image, base=None, at=QEMU_TREE, own=None, asked=0, guest=None, devices=False, more=(),
-         meet=None, disks=()):
+         meet=None, disks=(), allowed=None):
     """Boots an image and returns what it printed. With a base, a stub jumps to it there, with
     the address of the tree in `x0` and what to ask for in `x1`. A guest is the file of a UEFI
     program and the part of it to begin with. With devices, what came out of them is added.
-    The disks are pairs of what they hold and the bytes of a block.
+    The disks are pairs of what they hold and the bytes of a block. `allowed` makes an image with
+    a list of programs from the image.
     `meet` talks to the running machine."""
     with tempfile.TemporaryDirectory() as directory:
         here = pathlib.Path(directory)
         more = list(more)
+        if allowed is not None:
+            made = allowed(image.read_bytes())
+            image = here / "image"
+            image.write_bytes(made)
         if base is None:
             more += ["-kernel", str(image)]
         else:
@@ -481,6 +519,8 @@ def programs(planted, file):
         "boot option 0001\n\\greedy.efi starts\nit came back with 0x0\n"
         "boot option 0002\n\\small.efi cannot have its load options: 0x8000000000000009\n"
         "boot option 0003\n\\small.efi starts\nit came back with 0x0\n"]
+    alone = secure_boot.listed([secure_boot.hashed(file)])
+    yield "programs from memory with Secure Boot", start(42, allowed=allowing(alone)), ["\nSecure Boot: ", " checks, 0 failed"]
     yield "runtime services at new addresses", start(29), ["\nnew addresses: ", " checks, 0 failed"]
 
     def system():
@@ -600,6 +640,26 @@ def cases(image, planted):
         yield (name, lambda odd=odd: boot(image, at, at=OWN_TREE, own=odd, more=[
             "-drive", "if=none,id=d,driver=null-co,size=1M", "-device", "virtio-blk-device,drive=d"]),
             [f"device at 0xa003e00 not used: {said}", "nothing to boot"])
+
+    # With Secure Boot only a program on the list starts, whatever its checksum and signatures are.
+    good, bad = signed(tiny(SMALL, 2), 7), signed(tiny([0xD2800020, *SMALL[1:]], 2), 8)
+    disks = [(disk_images.gpt([disk_images.volume(12, 3000, {"EFI/BOOT/BOOTAA64.EFI": one}, 512, 2)]), 512)
+             for one in (bad, good)]
+    hashes = [secure_boot.hashed(one) for one in (tiny(SMALL, 2), bad)]
+    full = secure_boot.listed([*(bytes([i]) * 32 for i in range(1, secure_boot.MOST)), hashes[0]])
+    denied = f"the list does not have the program {hashes[1].hex()}\n"
+    # A list that is damaged, or that says it is larger, has no program on it.
+    for name, change, starts in [
+            ("a program on the list", allowing(secure_boot.listed(hashes[:1])), 1),
+            ("a program on a list that is full", allowing(full), 1),
+            ("two programs on the list", allowing(secure_boot.listed(hashes)), 2),
+            ("a list of other programs", allowing(secure_boot.listed([bytes(32)])), 0),
+            ("a list that is damaged", allowing(secure_boot.listed(hashes)[:-1]), 0),
+            ("a list that is larger than its page", oversized(secure_boot.listed(hashes)), 0),
+            ("no list", None, 2)]:
+        yield (name, lambda change=change: started(boot(image, at, disks=disks, allowed=change)),
+               [f"{starts} programs started", f"{2 - starts} programs were refused", "nothing to boot",
+                *([denied] if starts < 2 else [])])
 
     # Registers the tree does not give the console are not touched, so nothing is printed.
     for size, said in [(0x33, "silent"), (0x34, "nothing to boot")]:

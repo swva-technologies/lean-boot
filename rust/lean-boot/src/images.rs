@@ -18,7 +18,7 @@ use crate::protocols::{install, locate_path, path_bytes, protocol, take};
 use crate::registers::Console;
 use crate::services::serve;
 use crate::state::{State, with};
-use crate::{calls, controllers, files, filesystems, processor, time};
+use crate::{calls, controllers, files, filesystems, processor, secure_boot, time};
 
 /// How many programs can be loaded at a time.
 pub(crate) const IMAGES: usize = 16;
@@ -143,12 +143,14 @@ pub(crate) fn free_pages(s: &mut State, start: u64, pages: u64) -> Result<(), St
     Ok(())
 }
 
-/// Reads a file, puts the program in its own memory, and gives it a handle.
+/// Reads a file, puts the program in its own memory, and gives it a handle. With Secure Boot, the file
+/// has to be in memory of the firmware's own, since some bytes of it change.
 ///
 /// `path` is its device path, or 0.
 fn load(s: &mut State, parent: Handle, path: Address, file: Range<u64>) -> Result<Handle, Status> {
     let empty = s.images.images.iter().position(Option::is_none);
     let place = empty.ok_or(Status::OUT_OF_RESOURCES)?;
+    let file = secure_boot::check(s, file)?;
     let bytes = s
         .reach
         .bytes(file.start, file.end.saturating_sub(file.start))?;
@@ -439,6 +441,15 @@ pub(crate) extern "efiapi" fn load_image(
             return load_block(s, parent, path, file?, place);
         }
         let end = source.checked_add(size).ok_or(Status::INVALID_PARAMETER)?;
+        if secure_boot::list(&s.reach).is_some() {
+            // The memory is the caller's, so a copy is what gets checked and loaded.
+            let copy = s.memory.allocate_pool(Kind::BOOT_DATA, size)?;
+            if let Err(status) = s.reach.copy(source, copy, size) {
+                let _ = s.memory.free_pool(copy);
+                return Err(status);
+            }
+            return load_block(s, parent, path, (copy, size), place);
+        }
         let handle = load(s, parent, path, source..end)?;
         s.reach.store(place, handle)
     });

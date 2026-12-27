@@ -11,7 +11,7 @@ use lean_boot_uefi::{Address, Handle, Status};
 
 use crate::{
     child, devices, events, faults, files, handles, images, leave, memory, moved,
-    options as boot_options, packages, tables, variables,
+    options as boot_options, packages, secure, tables, variables,
 };
 
 static HANDLE: AtomicU64 = AtomicU64::new(0);
@@ -209,6 +209,7 @@ extern "efiapi" fn efi_main(handle: Handle, table: Address) -> Status {
         29 => moved::test(),
         40 => boot_options::prepare_greedy(),
         41 => memory::set_aside(),
+        42 => secure::test(&options),
         part @ 10..30 => faults::cause(part),
         part => child::run(part),
     }

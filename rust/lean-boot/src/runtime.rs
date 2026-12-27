@@ -15,6 +15,7 @@ use lean_boot_uefi::{Address, Status};
 
 use crate::pointers::Reach;
 use crate::processor;
+use crate::secure_boot;
 use crate::services::{self, serve, unsupported};
 use crate::start;
 use crate::state::State;
@@ -27,6 +28,8 @@ const _: () = assert!(PART.len() as u64 <= DATA);
 /// The variables that programs can set are gone at every start, so the one that says which bits
 /// of `OsIndications` mean something says that none does.
 const INDICATIONS: u64 = 0;
+/// The attributes of the variables that the firmware sets.
+const ATTRIBUTES: u32 = variables::BOOT | variables::RUNTIME;
 /// The most entries of the table of attributes, which has one page.
 const ENTRIES: u64 = (PAGE - 16) / 40;
 /// `EFI_MEMORY_RUNTIME`.
@@ -99,14 +102,23 @@ pub(crate) fn load(
     own.variables.start();
     let supported = INDICATIONS.to_le_bytes();
     write(own, variables::INDICATIONS_SUPPORTED, &supported)?;
+    if let Some(list) = secure_boot::list(reach) {
+        write(own, variables::SECURE_BOOT, &[1])?;
+        write(own, variables::SETUP_MODE, &[0])?;
+        // Without bytes there would be nothing to set.
+        if !list.is_empty() {
+            let owner = variables::vendor_of(variables::SECURITY_DATABASE);
+            let (name, store) = (variables::ALLOWED, &mut own.variables);
+            variables::write(store, owner, name, ATTRIBUTES, list, false)?;
+        }
+    }
     Ok((data, own))
 }
 
 /// Sets a variable of UEFI's own that programs can only read. Without bytes it goes away.
 pub(crate) fn write(own: &mut Own, name: &[u8], data: &[u8]) -> Result<(), Status> {
     let global = variables::vendor_of(variables::GLOBAL);
-    let attributes = variables::BOOT | variables::RUNTIME;
-    variables::write(&mut own.variables, global, name, attributes, data, false)
+    variables::write(&mut own.variables, global, name, ATTRIBUTES, data, false)
 }
 
 /// The table of the runtime services, for tables at an address.

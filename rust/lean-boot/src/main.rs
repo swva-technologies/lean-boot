@@ -42,6 +42,8 @@ mod registers;
 #[cfg(target_os = "none")]
 mod runtime;
 #[cfg(target_os = "none")]
+mod secure_boot;
+#[cfg(target_os = "none")]
 mod services;
 #[cfg(target_os = "none")]
 mod shared;

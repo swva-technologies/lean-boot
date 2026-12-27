@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: MIT
 """Measures a start of a distribution: the instructions and the accesses of device registers until
 its boot loader starts and until boot services end, and how full the firmware's tables get. With
-`--budgets`, only until the boot loader starts, and it fails if that costs more than was agreed."""
+`--budgets`, only until the boot loader starts, without Secure Boot and with it, and it fails if that costs
+more than was agreed."""
 
 import collections
 import pathlib
@@ -13,7 +14,7 @@ import sys
 import tempfile
 import time
 
-from distributions import PATIENCE, RELEASES, fetch
+from distributions import PATIENCE, RELEASES, allowing, fetch
 from rust_tools import firmware
 from test_firmware import BOARD, QEMU_TREE
 
@@ -36,6 +37,8 @@ CONSOLE = "pl011"
 # both (D61).
 MOST_INSTRUCTIONS = 10_300_000
 MOST_ACCESSES = 360
+# The same with Secure Boot, which has the boot loader hashed first (D73).
+MOST_SECURED = 113_000_000
 
 
 def accesses(trace, ends):
@@ -96,18 +99,22 @@ def instructions(said, end):
     return int(re.search(rf"(\d+) instructions {end}", said)[1])
 
 
-def over_budget(image, release):
-    """Whether a start costs more than was agreed until the first program."""
-    said, [count] = measure(image, fetch(release), ENDS[:1])
-    executed = instructions(said, ENDS[0])
+def over_budget(image, release, secured):
+    """Whether a start, with Secure Boot or without it, costs more than was agreed until the first program."""
+    with tempfile.TemporaryDirectory() as directory:
+        if secured:
+            image = allowing(image, release.program, pathlib.Path(directory))
+        said, [count] = measure(image, fetch(release), ENDS[:1])
+    executed, most = instructions(said, ENDS[0]), MOST_SECURED if secured else MOST_INSTRUCTIONS
     accessed = count.total() - count["of them QueueNotify"] - count["debug console"]
-    print(f"{release.name}, until the first program: {executed:,} of {MOST_INSTRUCTIONS:,} instructions, "
+    name = f"{release.name} with Secure Boot" if secured else release.name
+    print(f"{name}, until the first program: {executed:,} of {most:,} instructions, "
           f"{accessed} of {MOST_ACCESSES} accesses")
-    if executed > MOST_INSTRUCTIONS:
-        print(f"{release.name}: too many instructions", file=sys.stderr)
+    if executed > most:
+        print(f"{name}: too many instructions", file=sys.stderr)
     if accessed > MOST_ACCESSES:
-        print(f"{release.name}: too many accesses of device registers", file=sys.stderr)
-    return executed > MOST_INSTRUCTIONS or accessed > MOST_ACCESSES
+        print(f"{name}: too many accesses of device registers", file=sys.stderr)
+    return executed > most or accessed > MOST_ACCESSES
 
 
 def main():
@@ -115,7 +122,7 @@ def main():
     listed = [r for r in RELEASES if not words or any(word in r.name for word in words)]
     _, image = firmware("counted")
     if "--budgets" in sys.argv[1:]:
-        over = [over_budget(image, release) for release in listed]
+        over = [over_budget(image, release, secured) for release in listed for secured in (False, True)]
         return 1 if any(over) or not over else 0
     for release in listed:
         said, counted = measure(image, fetch(release), ENDS)

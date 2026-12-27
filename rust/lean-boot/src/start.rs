@@ -30,7 +30,10 @@ use crate::registers::{Console, Interrupts};
 use crate::shared::Around;
 use crate::state::{self, HANDLE_WORDS, LOADER_WORDS, State};
 use crate::time::{self, Clock};
-use crate::{collation, hii, manager, pages, path_services, processor, runtime, system, terminal};
+use crate::{
+    collation, hii, manager, pages, path_services, processor, runtime, secure_boot, system,
+    terminal,
+};
 
 /// Findings there is room for. QEMU's `virt` board has 39.
 const FINDINGS: usize = 256;
@@ -239,10 +242,20 @@ global_asm!(
     interrupted = sym time::interrupted,
 );
 
+// The page that says which programs may start. In a released image it has its mark, by which the script finds
+// it, and then only zeros. The compiler does not know what it holds.
+global_asm!(
+    ".section .allowed, \"a\"",
+    ".ascii \"lean-boot allows\"",
+    ".zero {rest}",
+    rest = const secure_boot::PAGE_BYTES - 16,
+);
+
 // SAFETY: the linker script defines these. Only their addresses are used.
 unsafe extern "C" {
     static image_start: u8;
     static constants_start: u8;
+    static allowed_start: u8;
     static data_start: u8;
     static guard_start: u8;
     static guard_end: u8;
@@ -289,6 +302,11 @@ fn image() -> Firmware {
         stack: at!(guard_end),
         end: at!(image_end),
     }
+}
+
+/// The address of the page that says which programs may start.
+pub(crate) fn allowed() -> u64 {
+    address(&raw const allowed_start)
 }
 
 /// An address as 64 bits, which all addresses here are.
