@@ -1,12 +1,13 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Plan
 
-**Status (26 December 2026, version 0.10.5):** steps 1 to 8 are merged, with the page mapping
+**Status (27 December 2026, version 0.11.0):** steps 1 to 8 are merged, with the page mapping
 core, row 4.6, the move to Lean 4.37.1 (D38) and the core for HII packages, row 7.6. Odo pins
 `7222794c0ebe07feedf3882f55293d73aea39c95`, version 0.10.0. Step 9, the design for Secure
-Boot and persistent variables, is decided (D62 to D64), and steps 10 and 11 come from it. Neither has started.
+Boot and persistent variables, is decided (D62 to D64), and steps 10 and 11 come from it. Step 10 has started with row 10.1, in version 0.11.0.
 Version 0.10.0 adds what Odo asked for on 26 December 2026, row 8.5 (D65 to D68). Since then the Lean files
-moved to one layout (D69), in versions 0.10.1 to 0.10.5. The image is the same but for its version number.
+moved to one layout (D69), in versions 0.10.1 to 0.10.5. The last of them is commit
+`0e0d47fdff60bbe57c62f50477b342cadd87d6fa`, whose image is that of 0.10.0 but for its version number.
 
 Steps run in this order. Each is one or more pull requests and starts when the one above
 is merged. A row uses only rows above it. A core goes into the firmware together with its
@@ -127,7 +128,7 @@ Each core comes with its proof.
 
 | Row | Work | Done when |
 |---|---|---|
-| 10.1 | Small blocks of memory no longer take an entry of the map each. Cada's slot pool is the first candidate | the three images hold no more than half of the map with Secure Boot on |
+| 10.1 | Small blocks of memory no longer take an entry of the map each. Cada's region heap finds room for them (D70). Done in version 0.11.0 | the three images hold no more than half of the map with Secure Boot on |
 | 10.2 | SHA-256, from Odo (D63) | its promise is kept, and its cost is measured |
 | 10.3 | What is hashed, the decision for the image's list, and the loader's new promise | the promises are kept |
 | 10.4 | The page in the image, the script that fills it in, the check in `LoadImage`, the variables | the three images start with Secure Boot on; changed programs are refused; a planted fault that skips the check is caught |
@@ -204,6 +205,6 @@ places where the exact statement says something the brief did not spell out.
 | An update of a kernel turns restricted pools on or off, and the guest stops at its next start, since Odo gives it only one of pool and window | Odo's to answer, in the guest's manifest. The firmware starts with either |
 | QEMU does not model caches, so the maintenance at startup and after loading a program is untested | review now; run on Odo or on a Raspberry Pi 5 under another hypervisor as soon as one can |
 | Odo's board differs from QEMU | the contract's sections 8 and 9; run on Odo as soon as it can start a guest |
-| A boot loader keeps so many pool blocks that the map is full, since each block is an entry (D19) | the three distributions reach 131 of 1,024 entries. With Secure Boot on, which only a prototype for step 9 did, Fedora fills the map and Ubuntu comes to 980. Before that is built, Cada's allocator takes the map's place, or its size grows |
+| A boot loader keeps so many large blocks of the pool, or of rare kinds, that the map is full, since each is an entry (D19) | small ones share regions since version 0.11.0 (D70). With Secure Boot on, which only a prototype did, the three distributions reach 45 of 1,024 entries |
 | `reserve-x18` is an option that Rust 1.94.1 warns about and a later Rust may refuse (D52) | the toolchain is pinned, and `check_image.py` reads the machine code. A newer Rust needs another way to say it |
 | A distribution's boot loader needs a service EBBR leaves out | none of the three does |

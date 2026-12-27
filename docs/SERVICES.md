@@ -19,7 +19,7 @@ UEFI requires every function pointer to be valid, so none is absent.
 | `RaiseTPL`, `RestoreTPL` | Yes, 4 | raising to a lower level, or restoring to a higher one, changes nothing |
 | `AllocatePages`, `FreePages` | Yes, 3 | runtime, reserved and NVS types are rounded to 64 KiB and freed only as a whole; page 0 is never given out. Types 7, 8 and 11 to `0x6fffffff` are refused |
 | `GetMemoryMap` | Yes, 3 | descriptors of 40 bytes, version 1. A buffer that is too small is left alone |
-| `AllocatePool`, `FreePool` | Yes, 3 | each block has pages of its own (D19). Of these and of pages, only types 1 and 3, code, can be executed (D8) |
+| `AllocatePool`, `FreePool` | Yes, 3 | a block of more than 4 KiB, or of another type than 0, 2 and 4, has pages of its own (D19). The others share pages with blocks of their type, and start at multiples of 64 bytes (D70). Of these and of pages, only types 1 and 3, code, can be executed (D8) |
 | `CreateEvent`, `CreateEventEx`, `CloseEvent` | Yes, 4 | at most 128 events. A function runs at `TPL_CALLBACK` or `TPL_NOTIFY`; any other level is refused (D26) |
 | `SetTimer`, `SignalEvent`, `CheckEvent` | Yes, 4 | a period of 0 is 10 ms |
 | `WaitForEvent` | Yes, 4 | sleeps with `WFI`. A function of the type `EVT_NOTIFY_WAIT` is called 100 times a second (D25) |
@@ -47,7 +47,7 @@ program returns or calls `Exit` then, the firmware says so and powers the guest 
 **When memory runs out.** The map has room for 1,024 entries. A call that would need one more
 returns `EFI_OUT_OF_RESOURCES` and changes nothing. That can be `FreePages`. Pages of one type
 that touch are one entry, even if several calls gave them out, so freeing what one of those calls
-gave out can split the entry. `FreePool` never needs room. If `UnloadImage` finds no room, the
+gave out can split the entry. Small blocks share up to eight entries (D70). `FreePool` never needs room. If `UnloadImage` finds no room, the
 program is over but still loaded, and can be unloaded later.
 
 **The group `MEMORY_MAP_CHANGE`** is signaled at the end of every service that changed the map.

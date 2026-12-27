@@ -69,7 +69,7 @@ handled correctly. A program's own use of a device is its own concern.
 
 - Lean's kernel, and the axioms `propext`, `Classical.choice` and `Quot.sound`.
 - Lean's compiler to C, the C compiler and linker in its toolchain, and Rust 1.94.1.
-- The load and store functions that connect a core to memory.
+- The load and store functions that connect a core to memory, and those of Cada's, which connect its heap.
 - The processor, the GIC and the timer behave as Arm specifies, and Odo builds the machine
   that [`PLATFORM_CONTRACT.md`](PLATFORM_CONTRACT.md) describes.
 - That the specifications say what UEFI, FAT, virtio and the device tree standard mean.
@@ -79,7 +79,7 @@ handled correctly. A program's own use of a device is its own concern.
   on a machine whose devices refuse all others.
 - **All Rust and assembly in the firmware.** It calls the cores in the right order with
   the right buffers, carries out exactly what they answer, and turns on the page tables and
-  exceptions. Tests and review cover it, not proofs. In twelve places it also decides something on
+  exceptions. Tests and review cover it, not proofs. In thirteen places it also decides something on
   data from outside:
   - `plan.rs` takes the first console, interrupt controller and timer that the proved reader
     found, and refuses a timer whose interrupt is not one of a processor's own. Whether their
@@ -87,6 +87,8 @@ handled correctly. A program's own use of a device is its own concern.
   - `shared.rs` finds the pool or the window that a device names among what the proved reader found, and
     whether an entry of the reservation block sets it aside. Where the area lies in it, or whether an
     allocated one is inside, is the core's answer.
+  - `lean-boot-blocks` asks the regions of small blocks in turn, and takes a new one from the map when none has room. Which
+    allocator a call is for, and whether an address is in a region, is the answer of a core (D70).
   - `pointers.rs` decides whether a program's pointer can be used.
   - `events.rs` and `opens.rs` keep the events, and who uses which protocol.
   - `protocols.rs` compares device paths, whose nodes it walks with a limit of 4,096 bytes, and
@@ -111,6 +113,11 @@ handled correctly. A program's own use of a device is its own concern.
   - `addresses.rs`, in the runtime part, finds the part's new address in the map that the operating
     system passes to `SetVirtualAddressMap`.
 
+**Small blocks share pages** (D70). A program that writes past the end of one can change another of the same kind, which may be the
+firmware's or another program's. It could before too, by any address: programs run at the firmware's privilege, and data pages are
+open to all of them. What the firmware remembers of the regions lies in its own data, where the services refuse a program's
+pointers.
+
 **What the page mapping core leaves to Rust.** The core decides what is mapped and with which
 rights, and writes the tables. Its proof covers the entries as the processor reads them, by a walk
 that `Promises/Spec.lean` spells out. Outside the proof are:
@@ -126,11 +133,11 @@ that `Promises/Spec.lean` spells out. Outside the proof are:
   for the use that decision D8 names, and `services.rs` asks for that use only for memory that a
   program allocates as code.
 
-`unsafe` is in twenty-five files of the firmware. `scripts/check_unsafe.py` lists them, each with its
+`unsafe` is in twenty-six files of the firmware, and in two of Cada's that are linked with it. `scripts/check_unsafe.py` lists them, each with its
 number of uses, and fails if either changes. They hold startup, turning on and
 changing the page tables, device registers, memory that devices share, the processor's own
 registers, calls into programs, pointers from programs, the one shared state, the services of the runtime part, and
-the faces of the sixteen cores. QEMU does not model
+the faces of the seventeen cores. QEMU does not model
 caches, so the cache maintenance at startup and after loading a program is held by review alone.
 
 [`HANDBACK.md`](HANDBACK.md) lists each Rust module that handles raw pointers.
