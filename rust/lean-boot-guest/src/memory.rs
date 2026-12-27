@@ -37,6 +37,18 @@ pub(crate) fn pool(kind: u32, size: u64) -> (Status, Address) {
 /// Reads the memory map. Gives what is asked of its descriptors, and the map's key. Each is a
 /// kind, a start, a virtual address, a number of pages and the attributes.
 pub(crate) fn map<T>(ask: impl FnOnce(&[[u64; 5]]) -> T) -> (T, u64) {
+    let (answer, said) = read_map(ask);
+    same!((said.0, said.1, said.2), (Status::SUCCESS, 40, 1));
+    (answer, said.3)
+}
+
+/// The map's key alone. It is not counted as a check, since it is asked very often.
+pub(crate) fn key() -> u64 {
+    read_map(|_| ()).1.3
+}
+
+/// What is asked of the map's descriptors, with the status, their size, their version and the key.
+fn read_map<T>(ask: impl FnOnce(&[[u64; 5]]) -> T) -> (T, (Status, u64, u32, u64)) {
     let mut map = [[0_u64; 5]; 200];
     let (mut size, mut key, mut step, mut version) = (8000_u64, 0_u64, 0_u64, 0_u32);
     let status = call!(get_memory_map(
@@ -46,9 +58,8 @@ pub(crate) fn map<T>(ask: impl FnOnce(&[[u64; 5]]) -> T) -> (T, u64) {
         at(&raw mut step),
         at(&raw mut version),
     ));
-    same!((status, step, version), (Status::SUCCESS, 40, 1));
     let used = map.get(..(size / 40) as usize).unwrap_or_default();
-    (ask(used), key)
+    (ask(used), (status, step, version, key))
 }
 
 /// The kind of memory an address is, and the map's key.

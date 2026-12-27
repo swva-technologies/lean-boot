@@ -19,7 +19,7 @@ use crate::guest::{
     ABORTED, Console, NOWHERE, Options, at, call, conclude, handle, read, same, write,
 };
 use crate::handles::{A, install, uninstall};
-use crate::images::{about, free, free_with_regions, start};
+use crate::images::{about, free, start};
 use crate::memory::pool;
 
 const DONE: Status = Status::SUCCESS;
@@ -133,7 +133,7 @@ fn says(at: Address, text: &str) -> bool {
 }
 
 pub(crate) fn test(options: &Options) -> Status {
-    let before = free_with_regions();
+    let before = free();
     blocks();
     let (found, count) = handles(&FILE_SYSTEM);
     same!(count, 7);
@@ -1102,7 +1102,7 @@ fn walk(directory: Opened, data: Address, depth: u32) -> u64 {
 
 /// Reads all file systems of disks that the host has damaged, and damages them further.
 pub(crate) fn damaged() -> Status {
-    let before = free_with_regions();
+    let before = free();
     let (_, data) = pool(2, PART + 1);
     let (_, kept) = pool(2, 4096);
     let (_, new) = pool(2, 4096);

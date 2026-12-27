@@ -8,7 +8,7 @@ use crate::child;
 use crate::drivers::{beside_driver, counts};
 use crate::guest::{ABORTED, NOWHERE, Options, at, call, conclude, handle, read, same, write};
 use crate::handles::{A, uninstall};
-use crate::memory::{kind_of, map, pool};
+use crate::memory::{key, kind_of, map, pool};
 
 const DONE: Status = Status::SUCCESS;
 const BAD: Status = Status::INVALID_PARAMETER;
@@ -321,16 +321,74 @@ fn files(options: &Options) {
     copy.free();
 }
 
-/// How many pages are free, when the regions of small blocks that a test needs are there. They stay.
-pub(crate) fn free_with_regions() -> u64 {
-    for kind in [0, 2, 4] {
-        let (_, block) = pool(kind, 1);
-        same!(call!(free_pool(block)), DONE);
-    }
-    free()
+/// How many bytes are free: pages of the map, and room in the regions of small blocks.
+pub(crate) fn free() -> u64 {
+    fill_regions();
+    let pages: u64 = map(|all| all.iter().filter(|d| d[0] == 7).map(|d| d[3]).sum()).0;
+    pages * 4096 + room(2) + room(4)
 }
 
-/// How many pages are free.
-pub(crate) fn free() -> u64 {
-    map(|all| all.iter().filter(|d| d[0] == 7).map(|d| d[3]).sum()).0
+/// Blocks that are held, each with the address of the one before it.
+struct Held(Address);
+
+impl Held {
+    /// Takes one more, and says whether the map changed. `None` if there is none.
+    fn take(&mut self, kind: u32, size: u64) -> Option<bool> {
+        let before = key();
+        let (status, block) = pool(kind, size);
+        if status != DONE {
+            return None;
+        }
+        write(block, self.0);
+        self.0 = block;
+        Some(key() != before)
+    }
+
+    /// Gives the last one back.
+    fn drop_last(&mut self) {
+        let last = self.0;
+        self.0 = read(last);
+        let _ = call!(free_pool(last));
+    }
+}
+
+/// Has the firmware take every region that it may, since they stay. From then on a small block that
+/// has no place in a region is a block of the map.
+fn fill_regions() {
+    let mut held = Held(0);
+    // One region at least for the blocks of programs.
+    if held.take(2, 1).is_some() {
+        held.drop_last();
+    }
+    // A new region has room for the next block, and so two changes in a row are two blocks of the map.
+    let mut changes = 0;
+    while changes < 2 {
+        match held.take(4, 4096) {
+            Some(true) => changes += 1,
+            Some(false) => changes = 0,
+            None => break,
+        }
+    }
+    while held.0 != 0 {
+        held.drop_last();
+    }
+}
+
+/// How many bytes the regions of a kind have left, by taking all of them. Large blocks come first, so that
+/// small ones then find only the gaps between those of their own size.
+fn room(kind: u32) -> u64 {
+    let (mut held, mut bytes) = (Held(0), 0);
+    for size in (1..=64).rev().map(|i| i * 64) {
+        while let Some(changed) = held.take(kind, size) {
+            if changed {
+                held.drop_last();
+                break;
+            }
+            bytes += size;
+        }
+    }
+    while held.0 != 0 {
+        held.drop_last();
+    }
+    bytes
 }
