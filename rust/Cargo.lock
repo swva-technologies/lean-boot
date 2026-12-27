@@ -3,6 +3,17 @@
 version = 4
 
 [[package]]
+name = "cada-heap"
+version = "0.19.1"
+dependencies = [
+ "cada-tree",
+]
+
+[[package]]
+name = "cada-tree"
+version = "0.19.1"
+
+[[package]]
 name = "lean-boot"
 version = "0.10.5"
 dependencies = [
@@ -67,6 +78,10 @@ version = "0.10.5"
 [[package]]
 name = "lean-boot-memory"
 version = "0.10.5"
+dependencies = [
+ "cada-heap",
+ "cada-tree",
+]
 
 [[package]]
 name = "lean-boot-names"

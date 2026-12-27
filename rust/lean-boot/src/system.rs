@@ -257,9 +257,10 @@ pub(crate) fn exit_boot_services(image: Handle, key: u64) -> Result<(), Status> 
         // How full the firmware's tables are, since a boot loader decides that.
         let _ = writeln!(
             Console,
-            "boot services end, with {} entries in the memory map, at most {} before, {} protocols, {} of {} page tables and {} bytes of variables",
+            "boot services end, with {} entries in the memory map, at most {} before, {} regions of small blocks, {} protocols, {} of {} page tables and {} bytes of variables",
             s.memory.count(),
             s.memory.most(),
+            s.memory.regions(),
             s.handles.entries().count(),
             s.reach.tables().used(),
             lean_boot_mapping::TABLES,

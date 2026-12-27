@@ -16,6 +16,7 @@ use lean_boot::opens::{Changes, Uses, Watches};
 use lean_boot::plan::{self, Problem};
 use lean_boot_handles::Table;
 use lean_boot_mapping::{Firmware, Tables, Words};
+use lean_boot_memory::HeapWords;
 use lean_boot_tree::{Findings, Kind};
 use lean_boot_uefi::{Status, tpl};
 
@@ -260,6 +261,8 @@ struct Memory {
     words: [u64; lean_boot_tree::words(FINDINGS)],
     /// For the memory map.
     map: [u64; memory::WORDS],
+    /// For the small blocks of the pool.
+    heaps: HeapWords,
     /// For the page tables.
     tables: Words,
     /// For the handles.
@@ -298,6 +301,7 @@ extern "C" fn begin(tree: *const u8, asked: u64) -> ! {
     static mut MEMORY: Memory = Memory {
         words: [0; _],
         map: [0; _],
+        heaps: [[0; _]; _],
         tables: Words::EMPTY,
         handles: [0; _],
         loader: [0; _],
@@ -389,7 +393,7 @@ fn boot(
     processor::allow_floating_point();
     // SAFETY: both sets of registers were just mapped as those of a device.
     let interrupts = unsafe { Interrupts::new(&interrupts) };
-    let mut memory_services = Services::new(map);
+    let mut memory_services = Services::new(map, &mut memory.heaps);
     // The stack is not among what programs may not name, since they run on it.
     let mut reach = Reach::new(tables, image.data..image.stack);
     let (system, own) = runtime::load(&mut memory_services, &mut reach).map_err(full)?;

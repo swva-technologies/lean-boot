@@ -7,6 +7,8 @@
 //! exactly the RAM, and an old map key changes nothing. This crate decides nothing: it
 //! holds the words of the map and gives the answers types.
 //!
+//! [`Memory`] puts small blocks of the pool together in pages, with Cada's proved heap.
+//!
 //! The proof is about words that only these calls have written, first those that set up the
 //! map and then those that programs make. [`Start`] and [`Map`] hold the caller to that.
 //! Another allocator can take this one's place behind the same two types.
@@ -15,6 +17,10 @@
 #![allow(unsafe_code)]
 
 use core::fmt;
+
+mod small;
+
+pub use small::{HEAP_WORDS, HeapWords, Memory, REGION, REGIONS, SMALL};
 
 /// The linked calls, declared by `build.rs`.
 mod linked {
@@ -287,6 +293,12 @@ impl<const W: usize> Map<'_, W> {
         // SAFETY: the words are the core's alone, as said above.
         unsafe { linked::lean_boot_memory_exit(w, key, p) };
         self.0.reply().map(drop)
+    }
+
+    /// Whether boot services have ended.
+    #[must_use]
+    pub const fn ended(&self) -> bool {
+        self.0.read::<4>() != 0
     }
 
     /// How many entries the map has.

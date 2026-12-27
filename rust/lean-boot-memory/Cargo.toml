@@ -10,5 +10,10 @@ publish.workspace = true
 # Makes Cargo run this build script before those of the crates that use it.
 links = "lean_boot_MemoryMap"
 
+# Cada's region heap, from the checkout that Lake makes of the pinned commit (D70).
+[dependencies]
+cada-heap = { path = "../../.lake/packages/Cada/crates/cada-heap" }
+cada-tree = { path = "../../.lake/packages/Cada/crates/cada-tree" }
+
 [lints]
 workspace = true

@@ -1,5 +1,16 @@
-{"version": "1.1.0",
+{"version": "1.3.0",
  "packagesDir": ".lake/packages",
- "packages": [],
+ "packages":
+ [{"url": "https://github.com/swva-technologies/cada",
+   "type": "git",
+   "subDir": null,
+   "scope": "",
+   "rev": "e56ed31637769287cda3d63afda36a22d6c05664",
+   "name": "Cada",
+   "manifestFile": "lake-manifest.json",
+   "inputRev": "e56ed31637769287cda3d63afda36a22d6c05664",
+   "inherited": false,
+   "configFile": "lakefile.toml"}],
  "name": "LeanBoot",
- "lakeDir": ".lake"}
+ "lakeDir": ".lake",
+ "fixedToolchain": false}
