@@ -5,7 +5,7 @@ import LeanBoot.HashList.Refinement
 /-!
 # The checks before a program is loaded keep their promise
 
-`allowed` is what the firmware does with the linked call that looks in a list. With `Authenticode.prepare`, it
+`look` is what the firmware does with the linked call that looks in a list. With `Authenticode.prepare`, it
 keeps the promise about Secure Boot.
 -/
 
