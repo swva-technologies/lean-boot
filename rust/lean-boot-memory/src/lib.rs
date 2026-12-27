@@ -289,6 +289,12 @@ impl<const W: usize> Map<'_, W> {
         self.0.reply().map(drop)
     }
 
+    /// Whether boot services have ended.
+    #[must_use]
+    pub const fn ended(&self) -> bool {
+        self.0.read::<4>() != 0
+    }
+
     /// How many entries the map has.
     #[must_use]
     pub const fn count(&self) -> u64 {

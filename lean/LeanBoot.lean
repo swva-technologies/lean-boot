@@ -24,6 +24,10 @@ import LeanBoot.MemoryMap.Spec
 import LeanBoot.MemoryMap.Impl
 import LeanBoot.MemoryMap.Refinement
 import LeanBoot.MemoryMap.Theorems
+import LeanBoot.SmallBlocks.Spec
+import LeanBoot.SmallBlocks.Impl
+import LeanBoot.SmallBlocks.Refinement
+import LeanBoot.SmallBlocks.Theorems
 import LeanBoot.Mapping.Spec
 import LeanBoot.Mapping.Impl
 import LeanBoot.Mapping.Refinement

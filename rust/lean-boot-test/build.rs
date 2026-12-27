@@ -19,6 +19,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     for (module, generator, vectors) in [
         ("DeviceTree.Spec", "TreeVectors.lean", "tree.vectors"),
         ("MemoryMap.Spec", "MemoryVectors.lean", "memory.vectors"),
+        ("SmallBlocks.Spec", "BlockVectors.lean", "blocks.vectors"),
         ("Handles.Spec", "HandleVectors.lean", "handles.vectors"),
         ("Mapping.Spec", "MappingVectors.lean", "mapping.vectors"),
         ("Loader.Spec", "ProgramVectors.lean", "programs.vectors"),

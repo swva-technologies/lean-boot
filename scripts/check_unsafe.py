@@ -14,11 +14,13 @@ import os
 import re
 import sys
 
-from rust_tools import PROGRAM_TARGET, RUST, TARGET, run
+from rust_tools import CADA, PROGRAM_TARGET, RUST, TARGET, run
 
 # Each file, and how many uses of `unsafe` the compiler sees in it.
 ALLOWED = {
     # The faces of the cores, with the declarations their build scripts write.
+    "lean-boot-blocks/src/lib.rs": 2,
+    "lean-boot-blocks: calls.rs": 1,
     "lean-boot-clock/src/lib.rs": 2,
     "lean-boot-clock: calls.rs": 1,
     "lean-boot-crc32/src/lib.rs": 1,
@@ -51,6 +53,11 @@ ALLOWED = {
     "lean-boot-tree: calls.rs": 1,
     "lean-boot-variables/src/lib.rs": 6,
     "lean-boot-variables: calls.rs": 1,
+    # Those of Cada's cores that are linked.
+    "Cada: crates/cada-heap/src/lib.rs": 4,
+    "cada-heap: calls.rs": 1,
+    "Cada: crates/cada-tree/src/lib.rs": 13,
+    "cada-tree: calls.rs": 1,
     # The firmware: startup, page tables, device registers, and memory that devices share.
     "lean-boot/src/start.rs": 15,
     "lean-boot/src/pages.rs": 6,
@@ -92,6 +99,8 @@ def reported(*arguments):
             built = re.search(r"/build/([a-z0-9-]+)-[0-9a-f]+/out/(.+)$", str(path))
             if built:
                 yield f"{built[1]}: {built[2]}", place
+            elif path.is_relative_to(CADA):
+                yield f"Cada: {path.relative_to(CADA)}", place
             else:
                 inside = path.is_relative_to(RUST)
                 yield str(path.relative_to(RUST)) if inside else str(path), place

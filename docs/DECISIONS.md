@@ -9,7 +9,7 @@ them by saying so. Numbers are never reused.
 |----|----------|----|
 | D1 | The firmware runs in the guest at EL1, never in Odo's monitor | Maintainer |
 | D2 | Cores are written in Lean, compiled to C and linked into Rust, without Lean's runtime | Maintainer |
-| D3 | No third-party code. Cada and Lean-gz may be used, each pinned to one commit and named in the dependency gate. None is used yet | Maintainer |
+| D3 | No third-party code. Cada and Lean-gz may be used, each pinned to one commit and named in the dependency gate. Cada is used since version 0.11.0 (D70) | Maintainer |
 | D4 | MIT license. The repository was created with the text of GPL-3.0, which this replaces | Maintainer |
 | D5 | UEFI 2.11 reduced to EBBR 2.4.0, with two known gaps: optical images, and the network protocol. So EBBR's conformance profile is not claimed | Maintainer; the last point is a default |
 | D6 | One script, `scripts/check.sh`, is everything CI runs. CI runs its parts in jobs of their own, at the same time (D56) | Default |
@@ -25,7 +25,7 @@ them by saying so. Numbers are never reused.
 | D16 | Page tables use the largest entries that fit, with a 4 KiB granule | Default |
 | D17 | A fault of the firmware is reported on the debug console and powers the guest off | Default |
 | D18 | The memory map is one sorted table of 1,024 runs of pages, which is also what `GetMemoryMap` shows | Default |
-| D19 | Each block of the pool has whole pages of its own | Default |
+| D19 | Each block of the pool has whole pages of its own, but for the small ones of D70 | Default |
 | D20 | Memory is given out from the highest address down. The kinds that the 64 KiB rule names come in whole frames of 64 KiB, and are freed only as they were asked for | Default |
 | D21 | A device tree whose ranges of RAM overlap is refused | Default |
 | D22 | A handle is a number that is given out once. One table of 512 protocols holds all handles | Default |
@@ -76,6 +76,7 @@ them by saying so. Numbers are never reused.
 | D67 | The three distributions also start on a QEMU 8.2.2 that is built here with a few lines more, whose virtio devices refuse addresses outside of one range. Its source is pinned by URL and SHA-256. Meson, Ninja, pkg-config and the headers of GLib and libfdt are allowed tools for it | Default |
 | D68 | The disk for variables needs a pool of its own. The runtime part never uses a window | Maintainer |
 | D69 | The Lean files are laid out as in every Lean project of the family: a directory for each unit, with `Spec`, `Impl`, `Refinement` and `Theorems` | Maintainer |
+| D70 | A block of at most 4 KiB of loader data, boot services data or reserved memory comes from a region of 256 KiB, which is one block of the map. Cada's proved region heap finds room in it. There are at most eight regions, and they stay until boot services end | Default |
 
 ## D2 — How a core is linked
 
@@ -142,11 +143,8 @@ are, and what was asked for. Runs that touch and are alike are joined, so free m
 in more pieces than it must be. There is no second record that could disagree with the map, and
 nothing about memory is kept in the memory itself, where a program could overwrite it.
 
-A block of the pool therefore takes at least one page and one entry of the map, as in U-Boot's
-pool. That costs memory for small blocks, and a program that holds about a thousand of them
-fills the map. It buys the simplest proof and no header to corrupt. With the three distributions
-of step 8 the map never has more than 131 entries. The two types in `rust/lean-boot-memory` are all that the
-firmware sees, so Cada's allocator can replace the core behind them.
+A block of the pool that is no small one (D70) therefore takes at least one page and one entry of the map, as in
+U-Boot's pool. There is no header to corrupt.
 
 A 64 KiB frame that holds memory of a kind the rule names holds nothing else. To free part of
 such a frame would break that, so a program frees all it asked for, or nothing.
@@ -428,6 +426,29 @@ span units, so they are a unit of their own, and stay in one file.
 The tests run the specifications, so those stay runnable. What must not happen is that a specification is linked. The audit of
 the compiled form follows each exported call, by what it runs and by what it is made of, and refuses all that is not in an
 `Impl` file. The second part is needed because the compiler writes small definitions out where they are used.
+
+## D70 — Small blocks
+
+Up to version 0.10.5 every block of the pool was an entry of the map. With Secure Boot on, shim keeps hundreds of small ones,
+and Fedora's filled the map. Now they share regions, and all three distributions stay below a twentieth of the map.
+
+- **Cada's region heap, and not its slot pool,** which the plan had named as the first candidate. A slot pool has blocks of one size, and
+  so would need one pool for each size. The heap has 512 sizes and is proved as a whole.
+- **It keeps its books in the firmware's own words,** not beside the blocks. So a program that writes past a block can harm other
+  blocks of the same kind, but not what the firmware remembers. Before, there was a gap up to the end of the page.
+- **Which kinds.** Code keeps pages of its own, because they can be executed (D8). Reserved memory shares, although the 64 KiB
+  rule names it, because Fedora's shim asks for all of its blocks as that kind, and each took 64 KiB. A region is a whole number of such frames, so the
+  rule still holds. The other kinds are rare, and an operating system keeps their memory, so they take no more than they need.
+- **A region is never given back.** It costs at most 2 MiB in all, until boot services end. If the map cannot give one,
+  or all eight are full, the map serves the small block as before.
+- **What is proved.** The memory services keep every promise that they kept before, with nothing changed in the statements. The theorem is about
+  the linked calls of the map together with Cada's specification of its heap, and three more say that Cada's linked calls do
+  what that specification says. Which allocator a call is for is a small core of its own. The order in which Rust calls the
+  three is stated in `SmallBlocks/Spec.lean`, and 3,960 calls are compared with it.
+- **How Cada comes in.** Lake checks out the one commit that `lakefile.toml` names, and Cargo takes the two crates from that checkout. The
+  dependency gate holds the commit, the crates, and that the checkout is unchanged. `rust/cada` is a link to the
+  checkout, because Cargo writes the whole path of a crate outside of its workspace into the image, which would then depend on where it is built. Cada's C is not compiled
+  without the register x18, as ours is (D52). It runs only while boot services do, where nothing else uses that register.
 
 ## Open points that need no answer now
 

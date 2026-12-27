@@ -119,7 +119,7 @@ pub(crate) extern "efiapi" fn allocate_pool(kind: u32, size: u64, place: Address
         s.reach.can_store::<Address>(place)?;
         let kind = Kind(kind);
         let block = s.memory.allocate_pool(kind, size)?;
-        // A block has whole pages of its own, so it can have an access of its own.
+        // A block of code has whole pages of its own, so it can have an access of its own.
         let pages = size.max(1).div_ceil(PAGE);
         if images::is_for_code(kind)
             && let Err(status) = open(s, block, pages)

@@ -146,7 +146,7 @@ partitions and the FAT volumes, and again after a program has written to them (D
 
 ## 6. Smallest RAM
 
-**The firmware needs 8 MiB.** That is `image_size` (1,476 KiB), 192 KiB for the part that stays for the
+**The firmware needs 8 MiB.** That is `image_size` (1,704 KiB), 256 KiB for each region of small blocks, 192 KiB for the part that stays for the
 operating system, 516 KiB while it looks for partitions, 276 KiB for each disk, the console
 and the entropy device together, and a device tree of at most 2 MiB twice, with its copy. With QEMU's
 tree of 1 MiB and a small program on one disk, it starts with 5 MiB.

@@ -1,8 +1,16 @@
 # SPDX-License-Identifier: MIT
 name = "LeanBoot"
-version = "0.10.5"
+version = "0.11.0"
 defaultTargets = ["LeanBoot", "LeanBootAudit"]
 srcDir = "lean"
+
+# The proved region heap for small blocks of memory (D70), at the one commit that
+# `scripts/check_dependencies.py` allows. Only its library `Cada` is used, which rests on Lean's
+# `Init` and `Std`. The Rust crates of it that are linked come from the same checkout.
+[[require]]
+name = "Cada"
+git = "https://github.com/swva-technologies/cada"
+rev = "e56ed31637769287cda3d63afda36a22d6c05664"
 
 # The promises, and each core's specification, code and proof.
 [[lean_lib]]

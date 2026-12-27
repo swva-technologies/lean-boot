@@ -9,6 +9,7 @@
 
 #[cfg(target_os = "none")]
 mod bare_metal;
+mod blocks;
 mod boot;
 mod devices;
 mod handles;
@@ -192,6 +193,9 @@ fn main() -> Result<(), String> {
         let calls = live(&mut space).map_err(|e| format!("memory map, {name}: {e}"))?;
         println!("memory map, {name}: {calls} answers agree with the specification");
     }
+    let mut space = blocks::Space::new();
+    let calls = blocks::replay(&mut space).map_err(|e| format!("small blocks: {e}"))?;
+    println!("small blocks, compiled from Lean: {calls} answers agree with the specification");
     let mut space = handles::Space::new();
     for (name, keep) in TABLES {
         let calls = keep(&mut space).map_err(|e| format!("handles, {name}: {e}"))?;

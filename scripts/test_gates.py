@@ -32,6 +32,7 @@ PROMISES = "lean/LeanBoot/Promises/Spec.lean"
 KEPT = "lean/LeanBoot/Promises/Theorems.lean"
 CORE = "lean/LeanBoot/DeviceTree/Impl.lean"
 MAP = "lean/LeanBoot/MemoryMap/Impl.lean"
+CADA = ".lake/packages/Cada"
 QUEUE = "lean/LeanBoot/Virtqueue/Impl.lean"
 DEVICES = "lean/LeanBoot/Devices/Impl.lean"
 PAGES = "lean/LeanBoot/Mapping/Impl.lean"
@@ -152,6 +153,7 @@ CASES = [
     ("a session link", append("README.md", "claude.ai/code/" + "session_0123\n"), HYGIENE, "private session"),
     ("no license header", replace("SECURITY.md", "SPDX", "XXXX"), HYGIENE, "SECURITY.md: no `SPDX"),
     ("a trailing space", append("README.md", "x \n"), HYGIENE, "trailing space"),
+    ("a link that is not known", lambda tree: (tree / "planted").symlink_to("README.md"), HYGIENE, "planted: a link"),
     ("another version", replace("lakefile.toml", 'version = "', 'version = "9'), HYGIENE, "states version"),
     ("an axiom", append(KEPT, DOC + "axiom planted : False\n"), LEAN, "is an axiom declaration"),
     ("a sorry", append(KEPT, DOC + "theorem planted : 1 = 2 := sorry\n"), LEAN, "sorry"),
@@ -225,6 +227,12 @@ CASES = [
     ("another answer about memory",
      replace("rust/lean-boot-test/MemoryVectors.lean", ".refused .notFound => [3", ".refused .notFound => [2"),
      REPLAY, "memory map, compiled from Lean: after"),
+    ("a region that is asked before its turn",
+     replace("rust/lean-boot-blocks/src/lib.rs", "for slot in &mut self.slots {\n            match slot",
+             "let taken = self.regions();\n        self.slots[..taken].reverse();\n        for slot in &mut self.slots {\n            match slot"),
+     REPLAY, "small blocks: after"),
+    ("a small block that is taken for a large one",
+     replace("lean/LeanBoot/SmallBlocks/Impl.lean", "bytes ≤ 4096", "bytes < 4096"), LEAN, "SmallBlocks/Refinement"),
     ("another answer about handles",
      replace("rust/lean-boot-test/HandleVectors.lean", ".taken => [3", ".taken => [2"),
      REPLAY, "handles, compiled from Lean: after"),
@@ -287,8 +295,18 @@ CASES = [
      DEPENDENCIES, "crate planted comes from outside"),
     ("the test program's reader in the firmware", plant_crate("lean-boot", "lean-boot-test", "lean-boot-test"),
      DEPENDENCIES, "crate lean-boot may not use lean-boot-test"),
-    ("a Lean package", replace("lake-manifest.json", '"packages": []', '"packages": [{"name": "planted"}]'),
+    ("a Lean package", replace("lake-manifest.json", ' [{"url"', ' [{"name": "planted"}, {"url"'),
      DEPENDENCIES, "Lean package planted"),
+    ("Cada at another commit in the manifest", replace("lake-manifest.json", '"rev": "e', '"rev": "f'),
+     DEPENDENCIES, "Lean package Cada is not Cada at the commit"),
+    ("Cada at another commit in the package", replace("lakefile.toml", 'rev = "e', 'rev = "f'),
+     DEPENDENCIES, "lakefile.toml requires Cada otherwise"),
+    ("Cada with a change of ours", append(f"{CADA}/crates/cada-heap/src/lib.rs", "// Planted.\n"),
+     DEPENDENCIES, "Cada is changed: M crates/cada-heap/src/lib.rs"),
+    ("another crate of Cada", plant_crate("lean-boot-blocks", "cada/crates/cada-pool", "cada-pool"),
+     DEPENDENCIES, "crate cada-pool is not in this gate's list"),
+    ("code that rests on Cada's theorems", plant_module("Impl", "import Cada.Heap.Theorems\n"),
+     LEAN, "LeanBoot.Planted.Impl may not import Cada.Heap.Theorems"),
     ("unsafe where it may not be",
      append("rust/lean-boot/src/plan.rs", "/// Planted.\n/// # Safety\n/// None.\npub unsafe fn planted() {}\n"),
      UNSAFE, "lean-boot/src/plan.rs: `unsafe` is not allowed here"),
@@ -452,10 +470,11 @@ BUILT = {".git", ".lake", "target", "__pycache__"}
 def contents(tree):
     """Every file that is not built."""
     found = {}
-    for directory, names, files in os.walk(tree):
-        names[:] = [name for name in names if name not in BUILT]
-        paths = [pathlib.Path(directory) / name for name in files]
-        found |= {path: path.read_bytes() for path in paths}
+    for root in (tree, tree / CADA):
+        for directory, names, files in os.walk(root):
+            names[:] = [name for name in names if name not in BUILT]
+            paths = [pathlib.Path(directory) / name for name in files]
+            found |= {path: path.read_bytes() for path in paths}
     return found
 
 
@@ -464,7 +483,9 @@ class Copy:
 
     def __init__(self, directory):
         self.tree = pathlib.Path(directory) / "tree"
-        shutil.copytree(ROOT, self.tree, ignore=shutil.ignore_patterns(".git", "target"))
+        # Lake wants to find Cada's repository, but not ours.
+        shutil.copytree(ROOT, self.tree, symlinks=True, ignore=lambda directory, names: {
+            name for name in names if name == "target" or name == ".git" and directory == str(ROOT)})
         subprocess.run(["git", "init", "-q"], cwd=self.tree, check=True)
         self.good = contents(self.tree)
 
@@ -482,7 +503,7 @@ class Copy:
         if any(path.is_relative_to(self.tree / "lean") for path in changed):
             shutil.rmtree(self.tree / ".lake", ignore_errors=True)
             if (ROOT / ".lake").exists():
-                shutil.copytree(ROOT / ".lake", self.tree / ".lake")
+                shutil.copytree(ROOT / ".lake", self.tree / ".lake", symlinks=True)
 
 
 def run(case, copies):

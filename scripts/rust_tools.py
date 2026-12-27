@@ -7,13 +7,24 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RUST = ROOT / "rust"
+# Where Lake puts the allocators that this project uses. Cargo takes their crates from there too.
+CADA = ROOT / ".lake/packages/Cada"
 TARGET = "aarch64-unknown-none-softfloat"
 # The target of the UEFI program that tests the firmware.
 PROGRAM_TARGET = "aarch64-unknown-uefi"
 
 
+def fetch():
+    """Has Lake get what `lake-manifest.json` names, which it does before any other work."""
+    if not CADA.exists():
+        done = subprocess.run(["lake", "env", "true"], cwd=ROOT, capture_output=True, text=True)
+        if done.returncode != 0:
+            sys.exit(f"lake failed:\n{done.stdout}{done.stderr}")
+
+
 def run(command, **options):
     """What a command printed. Ends the program if the command fails."""
+    fetch()
     done = subprocess.run(command, cwd=RUST, capture_output=True, text=True, **options)
     if done.returncode != 0:
         sys.exit(f"{command[0]} failed:\n{done.stdout}{done.stderr}")

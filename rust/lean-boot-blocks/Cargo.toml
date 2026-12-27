@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "lean-boot-blocks"
+description = "The memory of a guest, with small blocks that share pages"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# Makes Cargo run this build script before those of the crates that use it.
+links = "lean_boot_SmallBlocks"
+
+[dependencies]
+# Cada's region heap, from the checkout that Lake makes of the pinned commit (D70). `rust/cada` is a link to
+# it, since Cargo writes the whole path of a crate outside of the workspace into the image.
+cada-heap = { path = "../cada/crates/cada-heap" }
+cada-tree = { path = "../cada/crates/cada-tree" }
+lean-boot-memory = { path = "../lean-boot-memory" }
+
+[lints]
+workspace = true

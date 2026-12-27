@@ -14,6 +14,8 @@ four files, and each has one role:
 
 A long file is a directory of the same name, and the file beside it only imports what is in
 there. The two audits read the roles from here.
+
+Cada's library is laid out in the same way, and a unit here may rest on it by the same roles.
 -/
 
 namespace LeanBootAudit
@@ -32,13 +34,16 @@ inductive Role where
   | theorems
   deriving BEq
 
-/-- The role of a `LeanBoot` module, or `none` outside the layout. The root imports every
+/-- The libraries that are laid out so: this one, and those it may rest on. -/
+def libraries : List Name := [`LeanBoot, `Cada]
+
+/-- The role of a module of one of them, or `none` outside the layout. The root imports every
 module, as only `Theorems` may. -/
 def role? (module : Name) : Option Role :=
   match module.components with
   | [`LeanBoot] => some .theorems
-  | `LeanBoot :: _unit :: file :: rest =>
-    if rest.length > 1 then none
+  | library :: _unit :: file :: rest =>
+    if !libraries.contains library || rest.length > 1 then none
     else match file with
       | `Spec => some .spec
       | `Impl => some .impl

@@ -9,6 +9,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+lean-boot-blocks = { path = "../lean-boot-blocks" }
 lean-boot-clock = { path = "../lean-boot-clock" }
 lean-boot-crc32 = { path = "../lean-boot-crc32" }
 lean-boot-device = { path = "../lean-boot-device" }

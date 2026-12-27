@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 //! The memory services: the map a guest starts with, and UEFI's calls on it.
 //!
-//! What each call does to the map is decided by the proved core behind [`Map`]. Here are
+//! What each call does is decided by the proved cores behind [`Memory`]. Here are
 //! UEFI's status numbers and the layout of what `GetMemoryMap` writes.
 
 use core::fmt::{self, Write};
 use core::ops::Range;
 
+use lean_boot_blocks::{HeapWords, Memory};
 use lean_boot_mapping::{Firmware, PAGE};
 use lean_boot_memory::{ENTRIES, Entry, Kind, Map, Place, Refusal, Start};
 use lean_boot_tree::{Findings, Kind as Found};
@@ -95,20 +96,21 @@ pub struct MapInfo {
     pub version: u32,
 }
 
-/// UEFI's memory services on a map.
+/// UEFI's memory services.
 #[derive(Debug)]
 pub struct Services<'w, const W: usize> {
-    map: Map<'w, W>,
+    memory: Memory<'w, W>,
     /// The most entries the map has had.
     most: u64,
 }
 
 impl<'w, const W: usize> Services<'w, W> {
-    /// The services on this map.
+    /// The services on this map. What the words for the heaps hold does not matter.
     #[must_use]
-    pub const fn new(map: Map<'w, W>) -> Self {
+    pub fn new(map: Map<'w, W>, heaps: &'w mut HeapWords) -> Self {
         let most = map.count();
-        Self { map, most }
+        let memory = Memory::new(map, heaps);
+        Self { memory, most }
     }
 
     /// The most entries the map has had, which says how close it came to being full.
@@ -117,9 +119,15 @@ impl<'w, const W: usize> Services<'w, W> {
         self.most
     }
 
+    /// How many regions the small blocks of the pool have taken.
+    #[must_use]
+    pub fn regions(&self) -> usize {
+        self.memory.regions()
+    }
+
     /// Notes how many entries a call has left, and gives its answer in UEFI's words.
     fn done<T>(&mut self, answer: Result<T, Refusal>) -> Result<T, Status> {
-        self.most = self.most.max(self.map.count());
+        self.most = self.most.max(self.memory.count());
         answer.map_err(status)
     }
 
@@ -129,7 +137,7 @@ impl<'w, const W: usize> Services<'w, W> {
     ///
     /// UEFI's status.
     pub fn allocate_pages(&mut self, place: Place, kind: Kind, count: u64) -> Result<u64, Status> {
-        let answer = self.map.allocate_pages(kind, place, count);
+        let answer = self.memory.allocate_pages(kind, place, count);
         self.done(answer)
     }
 
@@ -170,7 +178,7 @@ impl<'w, const W: usize> Services<'w, W> {
     ///
     /// UEFI's status.
     pub fn free_pages(&mut self, address: u64, count: u64) -> Result<(), Status> {
-        let answer = self.map.free_pages(address, count);
+        let answer = self.memory.free_pages(address, count);
         self.done(answer)
     }
 
@@ -180,7 +188,7 @@ impl<'w, const W: usize> Services<'w, W> {
     ///
     /// UEFI's status.
     pub fn allocate_pool(&mut self, kind: Kind, bytes: u64) -> Result<u64, Status> {
-        let answer = self.map.allocate_pool(kind, bytes);
+        let answer = self.memory.allocate_pool(kind, bytes);
         self.done(answer)
     }
 
@@ -190,16 +198,16 @@ impl<'w, const W: usize> Services<'w, W> {
     ///
     /// UEFI's status.
     pub fn free_pool(&mut self, address: u64) -> Result<(), Status> {
-        let answer = self.map.free_pool(address);
+        let answer = self.memory.free_pool(address);
         self.done(answer)
     }
 
     /// `GetMemoryMap`. Writes the map if the buffer holds it all, and otherwise nothing.
     pub fn get_memory_map(&mut self, buffer: &mut [u8]) -> (Status, MapInfo) {
-        let count = usize::try_from(self.map.count()).unwrap_or(usize::MAX);
+        let count = usize::try_from(self.memory.count()).unwrap_or(usize::MAX);
         let info = MapInfo {
             size: count.saturating_mul(DESCRIPTOR),
-            key: self.map.key(),
+            key: self.memory.key(),
             descriptor: DESCRIPTOR,
             version: 1,
         };
@@ -207,7 +215,7 @@ impl<'w, const W: usize> Services<'w, W> {
             return (Status::BUFFER_TOO_SMALL, info);
         };
         let (descriptors, _) = buffer.as_chunks_mut::<DESCRIPTOR>();
-        for (to, entry) in descriptors.iter_mut().zip(self.map.entries()) {
+        for (to, entry) in descriptors.iter_mut().zip(self.memory.entries()) {
             // The virtual address is 0 until an operating system gives one.
             let words = [
                 u64::from(entry.kind.0),
@@ -227,23 +235,23 @@ impl<'w, const W: usize> Services<'w, W> {
     /// The map key.
     #[must_use]
     pub const fn key(&self) -> u64 {
-        self.map.key()
+        self.memory.key()
     }
 
     /// How many entries there are.
     #[must_use]
     pub const fn count(&self) -> u64 {
-        self.map.count()
+        self.memory.count()
     }
 
     /// One of them.
     pub fn entry(&mut self, i: u64) -> Option<Entry> {
-        self.map.entry(i)
+        self.memory.entry(i)
     }
 
     /// The entry that holds an address.
     pub fn at(&mut self, address: u64) -> Option<Entry> {
-        self.map.entries().find(|entry| {
+        self.memory.entries().find(|entry| {
             let size = entry.pages.saturating_mul(PAGE);
             address.checked_sub(entry.start).is_some_and(|at| at < size)
         })
@@ -255,7 +263,7 @@ impl<'w, const W: usize> Services<'w, W> {
     ///
     /// UEFI's status. The key is an old one, and nothing has changed.
     pub fn exit_boot_services(&mut self, key: u64) -> Result<(), Status> {
-        self.map.exit(key).map_err(status)
+        self.memory.exit(key).map_err(status)
     }
 }
 
@@ -271,11 +279,19 @@ mod tests {
     use super::*;
     use std::vec::Vec;
 
+    /// What the services remember with.
+    type Room = ([u64; WORDS], std::boxed::Box<HeapWords>);
+
+    /// Room for them, which may hold anything.
+    fn room() -> Room {
+        ([7; WORDS], std::boxed::Box::new([[7; _]; _]))
+    }
+
     /// A guest with 1 MiB of RAM, of which the firmware has the first 64 KiB.
-    fn services(words: &mut [u64; WORDS]) -> Services<'_, WORDS> {
+    fn services((words, heaps): &mut Room) -> Services<'_, WORDS> {
         let start = Start::new(words).add(0x4000_0000, 1 << 20).unwrap();
         let start = start.take(0x4000_0000, 1 << 16, Kind::BOOT_CODE).unwrap();
-        Services::new(start.done())
+        Services::new(start.done(), heaps)
     }
 
     /// The map as its bytes say, by kind, address, pages and attributes.
@@ -301,8 +317,8 @@ mod tests {
 
     #[test]
     fn the_map_is_written_in_uefis_layout() {
-        let mut words = [0; WORDS];
-        let mut services = services(&mut words);
+        let mut room = room();
+        let mut services = services(&mut room);
         let at = services.allocate_pages(Place::ANY, Kind::RUNTIME_DATA, 3);
         assert_eq!(at, Ok(0x400f_0000));
         let (entries, info) = read(&mut services);
@@ -319,8 +335,8 @@ mod tests {
 
     #[test]
     fn what_is_aligned_takes_no_more_than_it_needs() {
-        let mut words = [0; WORDS];
-        let mut services = services(&mut words);
+        let mut room = room();
+        let mut services = services(&mut room);
         let data = Kind::LOADER_DATA;
         services.allocate_pages(Place::ANY, data, 1).unwrap();
         let free = |s: &mut Services<'_, WORDS>| -> u64 {
@@ -343,8 +359,8 @@ mod tests {
 
     #[test]
     fn a_small_buffer_is_left_alone() {
-        let mut words = [0; WORDS];
-        let mut services = services(&mut words);
+        let mut room = room();
+        let mut services = services(&mut room);
         let mut buffer = [0xff; 79];
         let (status, info) = services.get_memory_map(&mut buffer);
         assert_eq!((status, info.size), (Status::BUFFER_TOO_SMALL, 80));
@@ -353,8 +369,8 @@ mod tests {
 
     #[test]
     fn a_stale_key_changes_nothing() {
-        let mut words = [0; WORDS];
-        let mut services = services(&mut words);
+        let mut room = room();
+        let mut services = services(&mut room);
         let (_, old) = read(&mut services);
         let block = services.allocate_pool(Kind::LOADER_DATA, 100).unwrap();
         let before = read(&mut services);
@@ -373,14 +389,14 @@ mod tests {
 
     #[test]
     fn a_full_map_refuses_a_free_that_splits_an_entry() {
-        let mut words = [0; WORDS];
-        let start = Start::new(&mut words).add(0x4000_0000, 1 << 30).unwrap();
-        let mut s = Services::new(start.done());
+        let mut room = room();
+        let start = Start::new(&mut room.0).add(0x4000_0000, 1 << 30).unwrap();
+        let mut s = Services::new(start.done(), &mut room.1);
         let data = Kind::LOADER_DATA;
         let first = s.allocate_pages(Place::ANY, data, 1).unwrap();
         s.allocate_pages(Place::ANY, data, 1).unwrap();
         let mut last = 0;
-        while let Ok(block) = s.allocate_pool(data, 1) {
+        while let Ok(block) = s.allocate_pool(data, 4097) {
             last = block;
         }
         let before = read(&mut s);
@@ -392,8 +408,8 @@ mod tests {
 
     #[test]
     fn each_refusal_has_its_status() {
-        let mut words = [0; WORDS];
-        let mut s = services(&mut words);
+        let mut room = room();
+        let mut s = services(&mut room);
         let data = Kind::LOADER_DATA;
         let unknown = Place {
             mode: 3,

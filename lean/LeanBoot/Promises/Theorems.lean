@@ -12,6 +12,7 @@ import LeanBoot.Mapping.Theorems
 import LeanBoot.MemoryMap.Theorems
 import LeanBoot.Names.Refinement
 import LeanBoot.Partition.Theorems
+import LeanBoot.SmallBlocks.Theorems
 import LeanBoot.Variables.Theorems
 import LeanBoot.Virtqueue.Theorems
 
@@ -47,8 +48,14 @@ theorem memory_calls_core : caller.Promise := caller_kept
 /-- The linked call that shows an entry of the map, after any calls. -/
 theorem memory_entry_core : shower.Promise := shower_kept
 
-/-- The memory services, as the linked calls make them in the words the firmware has. -/
-theorem memory_services_safe : MemoryMap.Promise (services Sizes.firmware) := services_kept _
+/-- The two linked calls that say whether a call is for the map or for a region of small blocks. -/
+theorem small_blocks_core : Core.SmallBlocks.router.Promise := Core.SmallBlocks.router_kept
+
+/-- The memory services: the linked calls of the map, in the words the firmware has, and with them
+the regions of small blocks. A region does what Cada's specification of its heap says, and
+`Core.SmallBlocks.started`, `gives` and `takes_back` say that of Cada's linked calls. -/
+theorem memory_services_safe : MemoryMap.Promise (Core.SmallBlocks.services Sizes.firmware) :=
+  Core.SmallBlocks.services_kept _
 
 /-- The linked call that starts the table of handles, whatever its words held. -/
 theorem handles_start_core : Core.Handles.starter.Promise := Core.Handles.starter_kept

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Design: Secure Boot and persistent variables
 
-**Status: decided on 26 December 2026, not built.** The maintainer made the choices in section 9. It is step 9 of the [plan](PLAN.md). The numbers marked "tried" come from a
+**Status: decided on 26 December 2026. Row 10.1 is built, in version 0.11.0, and the rest is not.** The maintainer made the choices in section 9. It is step 9 of the [plan](PLAN.md). The numbers marked "tried" come from a
 prototype that was thrown away, on QEMU.
 
 ## 1. In short
@@ -40,7 +40,9 @@ pinned images:
 - **The memory map has to change first.** shim's signature check keeps hundreds of small blocks of memory. Each takes an
   entry of the map (D19). With Fedora the map was full, two blocks were refused, and shim
   called a good kernel unauthorized. With room for 4,096 entries Fedora came to its login prompt too.
-  This is the risk that the plan names, and Ubuntu is 44 entries away from it.
+  This is the risk that the plan named, and Ubuntu was 44 entries away from it.
+  Since version 0.11.0 small blocks share pages (D70). Tried again with it, and with Secure Boot on, Debian and Ubuntu reach 32 entries and
+  Fedora 45.
 
 ## 3. What Secure Boot protects
 
@@ -280,7 +282,7 @@ The reserved mark is a request and not a lock: root in the guest can write the v
 The rows are steps 10 and 11 of the [plan](PLAN.md). They do not depend on each other. Step 10 comes first because it is about
 security. Signatures as on a PC, if ever, would be step 12.
 
-**Row 10.1 is worth doing in any case.** Without it a boot loader that keeps a thousand small blocks fails.
+**Row 10.1 was worth doing in any case.** Without it a boot loader that keeps a thousand small blocks failed. It is done (D70).
 
 ## 9. What the maintainer decided
 

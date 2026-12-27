@@ -12,7 +12,8 @@ environment and never from source text:
 * **Axioms.** Every declaration in a `LeanBoot` module rests on `propext`,
   `Classical.choice` and `Quot.sound` at most. That rules out `sorry`, a stray
   `axiom` and `native_decide`.
-* **Imports.** Everything a `LeanBoot` module reaches is `Init`, `Std` or `LeanBoot`.
+* **Imports.** Everything a `LeanBoot` module reaches is `Init`, `Std`, `LeanBoot` or `Cada`,
+  the allocators that `docs/DECISIONS.md` allows.
 * **Layout.** Every module has a role by `LeanBootAudit.Layout`, and imports only what its
   role may. So a specification rests on no code and no proof, and nothing but `Theorems` rests
   on `Theorems`. A file beside a directory of its name only imports what is in there.
@@ -115,7 +116,7 @@ run_cmd do
     unless mine || reached.contains name do continue
     for imp in data.imports do
       reached := reached.insert imp.module
-    unless [`Init, `Std, `LeanBoot].contains name.getRoot do
+    unless (`Init :: `Std :: libraries).contains name.getRoot do
       violations := violations.push s!"{name} is reachable from LeanBoot"
     unless mine do continue
     decls := decls ++ data.constNames
@@ -126,9 +127,9 @@ run_cmd do
       violations := violations.push s!"{name} is outside the layout"
       continue
     for imp in data.imports do
-      if imp.module.getRoot == `LeanBoot && !mayImport name imp.module then
+      if libraries.contains imp.module.getRoot && !mayImport name imp.module then
         violations := violations.push s!"{name} may not import {imp.module}"
-      if imp.module.getRoot == `LeanBoot && name == `LeanBoot.Promises.Spec then
+      if libraries.contains imp.module.getRoot && name == `LeanBoot.Promises.Spec then
         violations := violations.push s!"the promises rest on {imp.module}"
     if name != `LeanBoot && names.any (·.getPrefix == name) then
       unless data.constNames.isEmpty && data.imports.all (fun i => i.module == `Init || i.module.getPrefix == name) do

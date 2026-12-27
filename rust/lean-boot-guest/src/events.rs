@@ -305,7 +305,8 @@ fn map_changes() {
     same!(made, Status::SUCCESS);
     let calls = || seen.calls.load(Relaxed);
     same!(calls(), 0);
-    let (status, block) = pool(2, 100);
+    // Too large for a region, which would not have to change the map.
+    let (status, block) = pool(2, 4097);
     same!((status, calls()), (Status::SUCCESS, 1));
     let key = map(|_| ()).1;
     same!(calls(), 1);

@@ -25,7 +25,7 @@ unsafe extern "efiapi" fn notified(_: Event, counter: Address) {
     let counter = unsafe { &*counter };
     counter.fetch_add(1, Relaxed);
     if core::ptr::eq(counter, &raw const BEFORE) {
-        let _ = pool(2, 1);
+        let _ = pool(2, 4097);
     }
 }
 
@@ -103,8 +103,9 @@ pub(crate) fn test() -> Status {
     let (_, key) = kind_of(0);
     let bad = Status::INVALID_PARAMETER;
     // An old key, or no program: nothing happens, and nobody is told.
+    // A block that is too large for a region takes an entry of the map.
     same!(call!(exit_boot_services(77, key)), bad);
-    let (_, block) = pool(2, 1);
+    let (_, block) = pool(2, 4097);
     same!(call!(exit_boot_services(handle(), key)), bad);
     same!((BEFORE.load(Relaxed), AFTER.load(Relaxed)), (0, 0));
     same!(call!(free_pool(block)), Status::SUCCESS);

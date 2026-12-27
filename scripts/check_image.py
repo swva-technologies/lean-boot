@@ -14,6 +14,8 @@ from rust_tools import build, firmware, llvm, run
 # A name in Rust's allocation interface, in the `alloc` crate, or in C's or Lean's.
 ALLOCATES = ("__rust_alloc", "__rust_dealloc", "__rust_realloc", "__rg_", "__rdl_",
              "5alloc", "malloc", "lean_alloc")
+# The call of Cada's region heap, which works in words that it is given.
+HEAP = re.compile("^_ZN9cada_heap4Heap5alloc17h[0-9a-f]{16}E$")
 
 # The bytes of all page tables.
 PAGE_TABLES = 128 * 4096
@@ -29,11 +31,11 @@ def problems(elf, image):
                  "lean_boot_disk_refusal", "lean_boot_crc32", "lean_boot_gpt_entries",
                  "lean_boot_fat_follow", "lean_boot_names_next", "lean_boot_variables_set",
                  "lean_boot_boot_attempt", "lean_boot_option_read", "lean_boot_clock_date",
-                 "lean_boot_hii_string"]:
+                 "lean_boot_hii_string", "lean_boot_blocks_offset", "cada_heap_alloc"]:
         if not any(core in name for name in names):
             yield f"the firmware has no {core}: its symbols are missing, or a core is"
     for name in names:
-        if any(part in name for part in ALLOCATES):
+        if any(part in name for part in ALLOCATES) and not HEAP.match(name):
             yield f"the firmware allocates: {name}"
     data = image.read_bytes()
     (text_offset, size, flags, r2, r3, r4, magic, r5) = struct.unpack_from("<QQQQQQ4sI", data, 8)
