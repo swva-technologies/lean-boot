@@ -78,6 +78,7 @@ them by saying so. Numbers are never reused.
 | D69 | The Lean files are laid out as in every Lean project of the family: a directory for each unit, with `Spec`, `Impl`, `Refinement` and `Theorems` | Maintainer |
 | D70 | A block of at most 4 KiB of loader data, boot services data or reserved memory comes from a region of 256 KiB, which is one block of the map. Cada's proved region heap finds room in it. There are at most eight regions, and they stay until boot services end | Default |
 | D71 | SHA-256 is Odo's specification, round functions and proofs, in a unit of this project. The loops are in Lean here, and a message may come in pieces | Default |
+| D72 | A program's hash covers every byte of its file but the checksum, the entry for the signatures, and the signatures, which end the file. The loader gets zeros in the first two places and nothing of the third. The list of allowed hashes has the form of the variable `db` | Default |
 
 ## D2 — How a core is linked
 
@@ -465,6 +466,22 @@ The core is three calls that work in 32 words of the caller, so several messages
 for 2^61 bytes or more, and the specification here gives one with the length modulo 2^64 bits. Nothing that is hashed can be so long.
 
 It takes 79 instructions a byte. Rounds written out eight at a time would probably take fewer, for more code and longer proofs. That is left until the whole check is measured.
+
+## D72 — What is hashed of a program, and the list of hashes
+
+- **The rule is Microsoft's, for files whose sections follow each other.** Microsoft's document hashes the headers, then each section in the order of its place, then
+  what follows them. In a file without gaps that is the whole file but the three places that signing changes. In a file with a gap between
+  sections it leaves the gap out, and here the gap is hashed too. Then the hash is not the one that other tools compute, and
+  such a program is refused unless the list has the hash that the script for the list computes. No byte is left out silently. A scan of
+  the 22 boot programs on the three pinned images found no gap, and the rule gave the hash that is in each one's signature.
+- **Signatures end the file.** If the entry names a range that does not end the file, or one inside the headers, the program is refused.
+- **What is not hashed never reaches the loader.** It gets the file up to the signatures, with zeros for the checksum and for the entry. So the theorem
+  needs nothing about the loader: with one message there is one file, and any loader does the same with it (`Core.Authenticode.loads_same`).
+- **The list is a signature list of UEFI** (section 32.4.1) with SHA-256 hashes: 28 bytes of header, and 48 for each hash. The variable `db` has to show it
+  in that form anyway, so there is one form and no conversion. Bytes in another form allow nothing.
+- **The list is searched from its start,** 60 instructions for each hash. Beside the 77 million for the hash of a boot loader that is nothing, so it need not be sorted.
+
+The assumption that stays is that nobody finds two messages with one SHA-256 hash. It is not in a theorem: the promise speaks of the message.
 
 ## Open points that need no answer now
 

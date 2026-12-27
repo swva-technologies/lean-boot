@@ -35,6 +35,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         ),
         ("BootOrder.Spec", "BootVectors.lean", "boot.vectors"),
         ("Sha256.Spec", "HashVectors.lean", "hashes.vectors"),
+        (
+            "Authenticode.Spec",
+            "AuthenticodeVectors.lean",
+            "files.vectors",
+        ),
+        ("HashList.Spec", "ListVectors.lean", "lists.vectors"),
         ("Hii.Spec", "PackageVectors.lean", "packages.vectors"),
     ] {
         let generator = here.join(generator);

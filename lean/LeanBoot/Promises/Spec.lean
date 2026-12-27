@@ -1578,4 +1578,54 @@ structure Promise (r : Reader) : Prop where
 
 end Hii
 
+/-! ## 13. Secure Boot
+
+What is hashed of a program, and which hashes are allowed. What cannot be promised is that nobody finds
+two messages with one SHA-256 hash. So the promises are about the message that is hashed. -/
+
+namespace SecureBoot
+
+/-- What is made of a program's file before it is loaded. -/
+structure Checked where
+  /-- The message whose SHA-256 is the program's hash. -/
+  message : List UInt8
+  /-- What the loader gets in place of the file. -/
+  kept : Bytes
+
+/-- The three places in a file that Authenticode does not hash, because signing changes them: the checksum,
+the entry that says where the signatures are, and the signatures. This is whether a byte is in one of the
+first two. The header of the program starts where the number at 0x3c says, and only a header with more than 4
+entries has the entry. -/
+def Unhashed (file : Bytes) (i : Nat) : Prop :=
+  let header := file.little 0x3c 4
+  Span.Holds ⟨header + 88, 4⟩ i ∨ (4 < file.little (header + 132) 4 ∧ Span.Holds ⟨header + 168, 8⟩ i)
+
+/-- What the checks before loading promise. `check` prepares a file or refuses it, and `allows` says whether
+a list has a hash. -/
+structure Promise (check : Bytes → Option Checked) (allows : (list : Bytes) → (hash : List UInt8) → Bool) :
+    Prop where
+  /-- Two files with the same message are the same file to the loader. So whatever the loader does with one, it
+  does with the other, and no byte that is left out of the hash can matter. -/
+  same_program : ∀ file file' a b, check file = some a → check file' = some b →
+    a.message = b.message → a.kept = b.kept
+  /-- The loader gets the file up to the signatures. Bytes that are not hashed are zeros there. -/
+  kept_right : ∀ file a, check file = some a → a.kept.size ≤ file.size ∧ ∀ i < a.kept.size,
+    (Unhashed file i → a.kept.byte i = 0) ∧ (¬ Unhashed file i → a.kept.byte i = file.byte i)
+  /-- What is cut off is what the entry names as the signatures, up to the end of the file. -/
+  cut_right : ∀ file a, check file = some a → a.kept.size < file.size →
+    let entry := file.little 0x3c 4 + 168
+    file.little entry 4 = a.kept.size ∧ a.kept.size + file.little (entry + 4) 4 = file.size
+  /-- The message is every byte that the loader gets, in order, but those two places. -/
+  message_right : ∀ file a, check file = some a → ∃ places : List Nat,
+    a.message = places.map file.byte ∧ places.Pairwise (· < ·) ∧
+      ∀ i, i ∈ places ↔ i < a.kept.size ∧ ¬ Unhashed file i
+  /-- A hash is allowed exactly if the list has it. The list is in UEFI's format for SHA-256 hashes: 28 bytes of
+  header, and 48 for each hash, the last 32 of them its own. -/
+  allows_right : ∀ list hash, allows list hash = true ↔
+    list.little 0 8 = 0x4092504cc1c41626 ∧ list.little 8 8 = 0x28439336f941a9ac ∧
+      list.little 16 4 = list.size ∧ list.little 20 4 = 0 ∧ list.little 24 4 = 48 ∧
+      ∃ count, list.size = 28 + 48 * count ∧ ∃ i < count, hash = list.slice (28 + 48 * i + 16) 32
+
+end SecureBoot
+
 end LeanBoot

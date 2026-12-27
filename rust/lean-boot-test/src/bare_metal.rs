@@ -24,6 +24,7 @@ use lean_boot_variables::Vendor;
 
 use crate::blocks;
 use crate::boot::{self, Answers};
+use crate::checks;
 use crate::handles::{self, Calls as _, Handles};
 use crate::hashes;
 use crate::mapping::{self, Calls as _};
@@ -38,10 +39,10 @@ use crate::variables::{self, Calls as _, Stores, Value};
 use crate::volumes::{self, Asked};
 use crate::written_memory::Written;
 use crate::{
-    BOOT, DEVICES, HASHES, LOADERS, MAPPERS, MAPS, NAMES, PACKAGES, PARTITIONS, QUEUES, READERS,
-    ROOM, STORES, TABLES, VOLUMES, devices, written, written_boot, written_devices,
-    written_handles, written_mapping, written_names, written_packages, written_partitions,
-    written_programs, written_queue, written_variables, written_volumes,
+    BOOT, DEVICES, DIVIDERS, HASHES, LISTS, LOADERS, MAPPERS, MAPS, NAMES, PACKAGES, PARTITIONS,
+    QUEUES, READERS, ROOM, STORES, TABLES, VOLUMES, devices, written, written_boot,
+    written_devices, written_handles, written_mapping, written_names, written_packages,
+    written_partitions, written_programs, written_queue, written_variables, written_volumes,
 };
 
 global_asm!(
@@ -103,6 +104,13 @@ extern "C" fn run() -> ! {
         good &= says("SHA-256", name, hashes::replay(hash));
     }
     good &= measure_hashes().is_some();
+    for (name, divide) in DIVIDERS {
+        good &= says("hashed bytes", name, checks::replay_files(divide));
+    }
+    for (name, allows) in LISTS {
+        good &= says("hash lists", name, checks::replay_lists(allows));
+    }
+    good &= measure_checks().is_some();
     stop(u64::from(!good))
 }
 
@@ -429,6 +437,32 @@ fn hash_calls(hash: hashes::Hash) -> Option<[u64; 2]> {
     whole
         .starts_with(&[0x30, 0xe1, 0x49, 0x55])
         .then_some(counts)
+}
+
+/// Counts the instructions of the checks before a program is loaded.
+#[inline(never)]
+fn measure_checks() -> Option<()> {
+    let mut list = [0; checks::LONG];
+    checks::fill(&mut list);
+    let hash: &[u8; 32] = list.last_chunk()?;
+    let file = checks::signed();
+    let mut counts = [[0; 3]; 2];
+    let calls = DIVIDERS.iter().zip(LISTS);
+    for ([places, last, none], ((_, divide), (_, allows))) in counts.iter_mut().zip(calls) {
+        let found = count(places, || divide(black_box(&file)))?;
+        let good = found.stop < file.len()
+            && count(last, || allows(black_box(&list), hash))
+            && !count(none, || allows(black_box(&list), &[0; 32]));
+        good.then_some(())?;
+    }
+    let [linked, direct] = counts;
+    writeln!(Console, "checks before loading, instructions:").ok()?;
+    let names = [
+        "to find what is hashed of a signed program",
+        "to find the last of 100 hashes",
+        "to look for a hash that is not among 100",
+    ];
+    compare(&names, &linked, &direct)
 }
 
 /// Counts the instructions of reading a volume, and of finding a file in its table.

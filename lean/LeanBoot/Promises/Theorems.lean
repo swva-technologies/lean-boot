@@ -1,10 +1,12 @@
 -- SPDX-License-Identifier: MIT
+import LeanBoot.Authenticode.Theorems
 import LeanBoot.BootOrder.Theorems
 import LeanBoot.Clock.Refinement
 import LeanBoot.DeviceTree.Theorems
 import LeanBoot.Devices.Theorems
 import LeanBoot.Fat.Theorems
 import LeanBoot.Handles.Theorems
+import LeanBoot.HashList.Theorems
 import LeanBoot.Hii.Theorems
 import LeanBoot.LoadOption.Theorems
 import LeanBoot.Loader.Theorems
@@ -119,6 +121,19 @@ theorem sha256_update_core : Core.Sha256.adder.Promise := Core.Sha256.adder_kept
 
 /-- The linked call that ends a hash. -/
 theorem sha256_finish_core : Core.Sha256.ender.Promise := Core.Sha256.ender_kept
+
+/-- The linked call that says which bytes of a program are hashed. -/
+theorem authenticode_core : Core.Authenticode.divider.Promise := Core.Authenticode.divider_kept
+
+/-- The linked call that says whether a list has a hash. -/
+theorem hash_list_core : Core.HashList.asker.Promise := Core.HashList.asker_kept
+
+/-- The checks before a program is loaded, by those two calls. `Core.Authenticode.hash_right` says that the
+pieces which the firmware hashes make up the message, and `Core.Authenticode.loads_same` that two files with one
+message are loaded alike. `Core.HashList.checks_kept` says it whatever the words held. -/
+theorem secure_boot_safe : SecureBoot.Promise (Core.Authenticode.prepare 32 (by decide) fun _ => 0)
+    (Core.HashList.look 32 (by decide) fun _ => 0) :=
+  Core.HashList.checks_kept _ _ _
 
 /-- The linked call that gives the size of a GPT header. -/
 theorem gpt_size_core : Core.Partition.sizer.Promise := Core.Partition.sizer_kept

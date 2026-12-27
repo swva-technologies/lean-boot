@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Design: Secure Boot and persistent variables
 
-**Status: decided on 26 December 2026. Rows 10.1 and 10.2 are built, in versions 0.11.0 and 0.11.1, and the rest is not.** The maintainer made the choices in section 9. It is step 9 of the [plan](PLAN.md). The numbers marked "tried" come from a
+**Status: decided on 26 December 2026. Rows 10.1 to 10.3 are built, in versions 0.11.0 to 0.11.2, and the rest is not.** The maintainer made the choices in section 9. It is step 9 of the [plan](PLAN.md). The numbers marked "tried" come from a
 prototype that was thrown away, on QEMU.
 
 ## 1. In short
@@ -135,11 +135,11 @@ there, so `SERVICES.md` would list the difference.
 | Core | Promise, in plain words |
 |---|---|
 | SHA-256 | It equals FIPS 180-4 on every input. Built in version 0.11.1 from Odo's proof, which had 245 lines of specification, 138 of core and 520 of proof |
-| What is hashed | The ranges that are hashed are those that Authenticode names, inside the file, in order, and none twice. A file whose ranges make no sense is refused |
+| What is hashed | The ranges that are hashed are those that Authenticode names, inside the file, in order, and none twice. A file whose ranges make no sense is refused. Built in version 0.11.2 (D72) |
 | The signature | It accepts exactly what the verification of FIPS 205 accepts, on every input, in a fixed largest number of hashes |
 | Reading the signed list | Inside the file, always stops. Every byte that is used is covered by the signature |
 | The decision | A program is allowed exactly if its hash is in the image's list, or in a list that has a good signature and a number that is not too low. Nothing else on the disk, no variable and no time can change the answer |
-| The loader, one new promise | Two files that agree on every hashed byte load as the same program. So the bytes left out of the hash cannot matter |
+| The loader, one new promise | Two files that agree on every hashed byte load as the same program. So the bytes left out of the hash cannot matter. Built in version 0.11.2: the loader gets the same bytes for both |
 
 Two things cannot be proved. That nobody finds two programs with one hash, or signs without the key, are assumptions
 about SHA-256 and SLH-DSA. That Rust asks for the

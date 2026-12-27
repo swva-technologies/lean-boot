@@ -11,6 +11,7 @@
 mod bare_metal;
 mod blocks;
 mod boot;
+mod checks;
 mod devices;
 mod handles;
 mod hashes;
@@ -26,6 +27,7 @@ mod variables;
 mod volumes;
 mod written;
 mod written_boot;
+mod written_checks;
 mod written_devices;
 mod written_handles;
 mod written_hashes;
@@ -178,6 +180,18 @@ const HASHES: [(&str, hashes::Hash); 2] = [
     ("written in Rust", written_hashes::of_all),
 ];
 
+/// What divides a program for its hash: the linked call and one written in Rust.
+const DIVIDERS: [(&str, checks::Divide); 2] = [
+    ("compiled from Lean", lean_boot_authenticode::places),
+    ("written in Rust", written_checks::places),
+];
+
+/// What looks for a hash in a list.
+const LISTS: [(&str, checks::Allows); 2] = [
+    ("compiled from Lean", lean_boot_hash_list::allows),
+    ("written in Rust", written_checks::allows),
+];
+
 /// A store of variables to replay, with where it may live.
 type Store = fn(&mut variables::Space) -> Result<usize, replay::Failure>;
 
@@ -241,6 +255,15 @@ fn main() -> Result<(), String> {
     for (name, hash) in HASHES {
         let calls = hashes::replay(hash).map_err(|e| format!("SHA-256, {name}: {e}"))?;
         println!("SHA-256, {name}: {calls} answers agree with the specification");
+    }
+    for (name, divide) in DIVIDERS {
+        let calls =
+            checks::replay_files(divide).map_err(|e| format!("hashed bytes, {name}: {e}"))?;
+        println!("hashed bytes, {name}: {calls} answers agree with the specification");
+    }
+    for (name, allows) in LISTS {
+        let calls = checks::replay_lists(allows).map_err(|e| format!("hash lists, {name}: {e}"))?;
+        println!("hash lists, {name}: {calls} answers agree with the specification");
     }
     let mut space = [0x5a5a_5a5a_5a5a_5a5a; _];
     for (name, keep) in STORES {
