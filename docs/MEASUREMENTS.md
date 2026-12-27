@@ -447,3 +447,27 @@ as a whole, and it needs a budget of its own.
 
 Both versions give the specification's answers to 17,287 questions. They are messages of each length up to 256 bytes, and those of
 up to 130 bytes are cut at each place. NIST's example of a million letters comes out right too, in pieces of 1,000, 125, 8 and 1 byte.
+
+## What is hashed, and the list of hashes (version 0.11.2)
+
+The firmware does not use them yet, so its image differs from the one of 0.11.1 in the version number only.
+
+| Instructions | From Lean | in Rust |
+|---|---|---|
+| Find what is hashed of a signed program | 278 | 153 |
+| Find the last of 100 hashes | 6,045 | 2,468 |
+| Look for a hash that is not among 100 | 5,880 | 2,281 |
+
+Beside the 77 to 82 million for hashing a boot loader, these do not count.
+
+| | What is hashed | The list |
+|---|---|---|
+| Machine code of the core, linked alone | 336 bytes | 1,708 bytes |
+| Rounds of all loops in one call, on any input, proved | none | one for each 48 bytes of the list |
+| Specification, lines | 65 | 32 |
+| Running core, lines | 43 | 43 |
+| Proofs, lines | 413 in 21 theorems | 388 in 25 theorems |
+
+Both versions give the specification's answers to 7,185 questions about files and 1,939 about lists. The files have every kind of header, are cut
+at the places that matter, and state signatures that fit and that do not. The lists are whole, damaged in each field of the header, or
+of another size than they say.

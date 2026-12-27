@@ -642,6 +642,10 @@ def cases(image, planted):
                                          "variables, written in Rust: 9500 answers agree",
                                          "SHA-256, compiled from Lean: 17287 answers agree",
                                          "SHA-256, written in Rust: 17287 answers agree",
+                                         "hashed bytes, compiled from Lean: 7185 answers agree",
+                                         "hashed bytes, written in Rust: 7185 answers agree",
+                                         "hash lists, compiled from Lean: 1939 answers agree",
+                                         "hash lists, written in Rust: 1939 answers agree",
                                          "instructions compiled from Lean", "exit 0"])
 
 

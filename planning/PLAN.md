@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Plan
 
-**Status (27 December 2026, version 0.11.1):** steps 1 to 8 are merged, with the page mapping
+**Status (27 December 2026, version 0.11.2):** steps 1 to 8 are merged, with the page mapping
 core, row 4.6, the move to Lean 4.37.1 (D38) and the core for HII packages, row 7.6. Odo pins
 `7222794c0ebe07feedf3882f55293d73aea39c95`, version 0.10.0. Step 9, the design for Secure
 Boot and persistent variables, is decided (D62 to D64), and steps 10 and 11 come from it. Of step 10, row 10.1 is merged as commit
-`374505d`, version 0.11.0, and row 10.2 comes with version 0.11.1.
+`374505d`, version 0.11.0, row 10.2 as `548df7a`, version 0.11.1, and row 10.3 comes with version 0.11.2.
 Version 0.10.0 adds what Odo asked for on 26 December 2026, row 8.5 (D65 to D68). Since then the Lean files
 moved to one layout (D69), in versions 0.10.1 to 0.10.5. The last of them is commit
 `0e0d47fdff60bbe57c62f50477b342cadd87d6fa`, whose image is that of 0.10.0 but for its version number.
@@ -131,10 +131,11 @@ Each core comes with its proof.
 |---|---|---|
 | 10.1 | Small blocks of memory no longer take an entry of the map each. Cada's region heap finds room for them (D70). Done in version 0.11.0 | the three images hold no more than half of the map with Secure Boot on |
 | 10.2 | SHA-256, from Odo (D63, D71), for a message in pieces. The firmware does not use it before row 10.4. Done in version 0.11.1 | its promise is kept, and its cost is measured |
-| 10.3 | What is hashed, the decision for the image's list, and the loader's new promise | the promises are kept |
+| 10.3 | What is hashed, the decision for the image's list, and the loader's new promise (D72). The firmware does not use them before row 10.4. Done in version 0.11.2 | the promises are kept |
 | 10.4 | The page in the image, the script that fills it in, the check in `LoadImage`, the variables | the three images start with Secure Boot on; changed programs are refused; a planted fault that skips the check is caught |
 | 10.5 | SLH-DSA's verification, and the script that makes keys and signs | the promise is kept; NIST's published test vectors agree |
 | 10.6 | The signed list | a new shim starts after a list for it is signed, with the same image; a list that is changed, too old or signed by another key is refused |
+| 10.7 | SHA-256 moves to a repository of its own, which this project and Odo both pin. It needs that repository and a change in Odo, so it starts when the maintainer agrees. Today each has its own copy of the specification and the proof (D63, D71) | neither project holds a copy, and the promises here are kept with nothing changed in their statements |
 
 ## Step 11. Persistent variables
 

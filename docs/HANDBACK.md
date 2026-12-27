@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Hand-back to Odo
 
-What Odo needs to use version 0.11.1, and everything that it takes on trust.
+What Odo needs to use version 0.11.2, and everything that it takes on trust.
 
 ## The commit to pin, and the image
 
-Pin the merge commit of the pull request that brought version 0.11.1. A file cannot name the commit
+Pin the merge commit of the pull request that brought version 0.11.2. A file cannot name the commit
 that holds it, so [`PLAN.md`](../planning/PLAN.md) names it from the next change on.
 
 One command builds the one file that Odo loads, and compares it with a build in a directory of
@@ -66,6 +66,7 @@ What the firmware may rely on, one theorem for each subject:
 | Memory map, small blocks included | `memory_services_safe` |
 | Handles and protocols | `handles_safe` |
 | Loading a program | `loader_safe` |
+| What is hashed of a program, and which hashes a list allows. The firmware does not use them yet | `secure_boot_safe` |
 | Page tables | `mapping_safe` |
 | The virtio queue | `queue_safe` |
 | What a device states | `devices_safe` |
@@ -81,7 +82,7 @@ That each linked call answers what its specification says, in a limited number o
 `tree_reader_core`, `tree_size_core`, `memory_setup_core`, `memory_calls_core`, `memory_entry_core`, `small_blocks_core`,
 `handles_start_core`, `handles_calls_core`, `loader_open_core`, `loader_next_core`,
 `mapping_start_core`, `mapping_calls_core`, `queue_start_core`, `queue_calls_core`, `devices_core`,
-`crc32_core`, `sha256_start_core`, `sha256_update_core`, `sha256_finish_core`, `gpt_size_core`, `gpt_header_core`, `gpt_entries_core`, `mbr_core`, `fat_open_core`,
+`crc32_core`, `sha256_start_core`, `sha256_update_core`, `sha256_finish_core`, `authenticode_core`, `hash_list_core`, `gpt_size_core`, `gpt_header_core`, `gpt_entries_core`, `mbr_core`, `fat_open_core`,
 `fat_follow_core`, `names_next_core`, `names_same_core`, `variables_start_core`,
 `variables_calls_core`, `boot_attempt_core`, `load_option_core`, `clock_date_core`,
 `clock_count_core`, `packages_core`, `packages_string_core`.
@@ -131,8 +132,8 @@ of uses, reads the compiler's own output, and fails if either changes.
 | `lean-boot/src/state.rs` | the one shared state |
 | `lean-boot-runtime/src/part.rs` | the runtime services, whose callers are trusted with their pointers |
 
-The eighteen faces of the cores declare the linked functions and call them. They pass pointers to words that
-Rust owns, or to bytes that it borrowed: `lean-boot-blocks`, `-clock`, `-crc32`, `-device`, `-fat`, `-handles`, `-loader`,
+The twenty faces of the cores declare the linked functions and call them. They pass pointers to words that
+Rust owns, or to bytes that it borrowed: `lean-boot-authenticode`, `-blocks`, `-clock`, `-crc32`, `-device`, `-fat`, `-handles`, `-hash-list`, `-loader`,
 `-mapping`, `-memory`, `-names`, `-option`, `-order`, `-packages`, `-partition`, `-queue`, `-sha256`, `-tree` and
-`-variables`. The firmware does not use `-sha256` yet. In each it is `src/lib.rs` and the declarations that the build writes; in `-device` it is
+`-variables`. The firmware does not use `-authenticode`, `-hash-list` and `-sha256` yet. In each it is `src/lib.rs` and the declarations that the build writes; in `-device` it is
 `src/calls.rs`. The faces of the two cores of Cada that are linked, `cada-heap` and `cada-tree`, do the same.

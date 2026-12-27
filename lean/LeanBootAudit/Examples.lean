@@ -33,6 +33,16 @@ def sha256 (text : String) : List UInt32 := (Spec.Sha256.digest text.toUTF8.toLi
     "hijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu") =
   [0xcf5b16a7, 0x78af8380, 0x036ce59e, 0x7b049237, 0x0b249b11, 0xe8f07a51, 0xafac4503, 0x7afee9d1]
 
+/-- A list of two hashes, with the bytes that its type and its sizes have in UEFI's tables. -/
+def twoHashes : Bytes := bytesOf ([0x26, 0x16, 0xc4, 0xc1, 0x4c, 0x50, 0x92, 0x40, 0xac, 0xa9, 0x41, 0xf9,
+  0x36, 0x93, 0x43, 0x28, 124, 0, 0, 0, 0, 0, 0, 0, 48, 0, 0, 0] ++ List.replicate 16 9 ++
+  List.replicate 32 1 ++ List.replicate 16 9 ++ List.replicate 32 2)
+
+#guard Spec.HashList.hashes twoHashes = [List.replicate 32 1, List.replicate 32 2]
+#guard Spec.HashList.allows twoHashes (List.replicate 32 2)
+#guard ¬ Spec.HashList.allows twoHashes (List.replicate 32 9)
+#guard ¬ Spec.HashList.allows ⟨123, twoHashes.byte⟩ (List.replicate 32 1)
+
 -- Both byte orders.
 #guard (bytesOf [0x12, 0x34, 0x56, 0x78]).little 0 4 = 0x78563412
 #guard (bytesOf [0x12, 0x34, 0x56, 0x78]).big 0 4 = 0x12345678
@@ -144,6 +154,15 @@ example {Name : Type} (m : Variables.Machine Name) (s : m.State) (h : Variables.
 /-- A load option with nothing in it that is started all the same. -/
 example : ¬ LoadOption.Promise fun _ => some (⟨0, 0⟩, ⟨0, 0⟩) := fun h =>
   absurd (h.path_ends (bytesOf []) _ _ rfl).1 (by decide)
+
+/-- A hash that covers nothing of a program. -/
+example : ¬ SecureBoot.Promise (fun file => some ⟨[], file⟩) (fun _ _ => false) := fun h => by
+  have := h.same_program (bytesOf []) (bytesOf [1]) _ _ rfl rfl rfl
+  exact absurd (congrArg Bytes.size this) (by decide)
+
+/-- A list that allows every hash. -/
+example (check : Bytes → Option SecureBoot.Checked) : ¬ SecureBoot.Promise check (fun _ _ => true) := fun h =>
+  absurd ((h.allows_right (bytesOf []) []).mp rfl).1 (by decide)
 
 /-- A reader of packages that takes any list, and finds no package in it. -/
 example : ¬ Hii.Promise

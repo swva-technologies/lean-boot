@@ -19,6 +19,8 @@ from rust_tools import CADA, PROGRAM_TARGET, RUST, TARGET, run
 # Each file, and how many uses of `unsafe` the compiler sees in it.
 ALLOWED = {
     # The faces of the cores, with the declarations their build scripts write.
+    "lean-boot-authenticode/src/lib.rs": 1,
+    "lean-boot-authenticode: calls.rs": 1,
     "lean-boot-blocks/src/lib.rs": 2,
     "lean-boot-blocks: calls.rs": 1,
     "lean-boot-clock/src/lib.rs": 2,
@@ -31,6 +33,8 @@ ALLOWED = {
     "lean-boot-fat: calls.rs": 1,
     "lean-boot-handles/src/lib.rs": 6,
     "lean-boot-handles: calls.rs": 1,
+    "lean-boot-hash-list/src/lib.rs": 1,
+    "lean-boot-hash-list: calls.rs": 1,
     "lean-boot-loader/src/lib.rs": 2,
     "lean-boot-loader: calls.rs": 1,
     "lean-boot-mapping/src/lib.rs": 9,
