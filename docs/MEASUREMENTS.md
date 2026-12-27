@@ -423,3 +423,27 @@ proved again.
 **Fedora on a slow emulator.** On the machine that these were taken on, Fedora's `systemd` gave up waiting for its disk after 90
 seconds, with version 0.10.5 as with 0.11.0, side by side. With `-icount shift=0`, where instructions make the guest's time pass, it came to its login prompt with
 Secure Boot on and off.
+
+## SHA-256 (version 0.11.1)
+
+The firmware does not use it yet, so its image differs from the one of 0.11.0 in the version number only.
+
+| Instructions | From Lean | in Rust |
+|---|---|---|
+| Hash 32 bytes | 5,410 | 5,588 |
+| Hash 1 MiB, in pieces of 4 KiB | 82,490,363 | 61,964,921 |
+
+That is 79 for each byte, and 59 in Rust. The boot loaders of the three distributions have 0.98 to 1.04 million bytes to hash, so each takes about
+77 to 82 million. A start until the first program takes 8.2 to 8.4 million today. Row 10.4 of the plan measures the check
+as a whole, and it needs a budget of its own.
+
+| | |
+|---|---|
+| Machine code of the core, linked alone | 1,784 bytes, and 252 of constants |
+| Rounds of all loops in one call, on any input, proved | none to start, one for each byte and 32 for each block to go on, 64 to finish |
+| Specification, lines | 162 |
+| Running core, lines | 234 |
+| Proofs, lines | 1,260 in 66 theorems |
+
+Both versions give the specification's answers to 17,287 questions. They are messages of each length up to 256 bytes, and those of
+up to 130 bytes are cut at each place. NIST's example of a million letters comes out right too, in pieces of 1,000, 125, 8 and 1 byte.

@@ -155,7 +155,10 @@ no new pair. The working variables stay where they are, so every other step find
 
 /-- Has the working variables start as the hash value. -/
 @[inline] def ready (m : Mem w) : Mem w :=
-  put (put (put (put m 13 (word m 0)) 14 (word m 1)) 15 (word m 2)) 16 (word m 3)
+  let m := put m 13 (word m 0)
+  let m := put m 14 (word m 1)
+  let m := put m 15 (word m 2)
+  put m 16 (word m 3)
 
 /-- The 64 rounds, two at a time. -/
 @[inline] def turns (m : Mem w) : Mem w := loop 32 0 m fun k m => .again (k + 1) (step k m)

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Design: Secure Boot and persistent variables
 
-**Status: decided on 26 December 2026. Row 10.1 is built, in version 0.11.0, and the rest is not.** The maintainer made the choices in section 9. It is step 9 of the [plan](PLAN.md). The numbers marked "tried" come from a
+**Status: decided on 26 December 2026. Rows 10.1 and 10.2 are built, in versions 0.11.0 and 0.11.1, and the rest is not.** The maintainer made the choices in section 9. It is step 9 of the [plan](PLAN.md). The numbers marked "tried" come from a
 prototype that was thrown away, on QEMU.
 
 ## 1. In short
@@ -134,7 +134,7 @@ there, so `SERVICES.md` would list the difference.
 
 | Core | Promise, in plain words |
 |---|---|
-| SHA-256 | It equals FIPS 180-4 on every input. Odo has this proof already: 245 lines of specification, 138 of core, 520 of proof |
+| SHA-256 | It equals FIPS 180-4 on every input. Built in version 0.11.1 from Odo's proof, which had 245 lines of specification, 138 of core and 520 of proof |
 | What is hashed | The ranges that are hashed are those that Authenticode names, inside the file, in order, and none twice. A file whose ranges make no sense is refused |
 | The signature | It accepts exactly what the verification of FIPS 205 accepts, on every input, in a fixed largest number of hashes |
 | Reading the signed list | Inside the file, always stops. Every byte that is used is covered by the signature |
@@ -150,7 +150,8 @@ decision before it starts a program is Rust, held by review, a test and a plante
 Odo's SHA-256 takes 75 instructions a byte, by its own measurement. The three shims have 0.98 to 1.04 million hashed bytes, so
 **73 to 78 million instructions, where a start until shim now has a budget of 10.3 million** (D61). It is 1 to 2.3 % of all
 instructions until boot services end. The signature adds about 2,100 short hashes on average and at most about 3,900, so some 10 to 19 million instructions. That is an estimate from the
-parameters and Odo's number, not a measurement. The checks would get a budget of their own, after they are measured.
+parameters and Odo's number, not a measurement. The core that was built since takes 79 instructions a byte, so 77 to 82 million for the shims, and 5,410 for a hash of one block,
+so 11 to 21 million for the signature. The checks would get a budget of their own, after they are measured.
 The processor's SHA-256 instructions would be faster, but they would be trusted assembly. That is not proposed.
 
 ## 5. What signatures as on a PC would need

@@ -77,6 +77,7 @@ them by saying so. Numbers are never reused.
 | D68 | The disk for variables needs a pool of its own. The runtime part never uses a window | Maintainer |
 | D69 | The Lean files are laid out as in every Lean project of the family: a directory for each unit, with `Spec`, `Impl`, `Refinement` and `Theorems` | Maintainer |
 | D70 | A block of at most 4 KiB of loader data, boot services data or reserved memory comes from a region of 256 KiB, which is one block of the map. Cada's proved region heap finds room in it. There are at most eight regions, and they stay until boot services end | Default |
+| D71 | SHA-256 is Odo's specification, round functions and proofs, in a unit of this project. The loops are in Lean here, and a message may come in pieces | Default |
 
 ## D2 — How a core is linked
 
@@ -449,6 +450,21 @@ and Fedora's filled the map. Now they share regions, and all three distributions
   dependency gate holds the commit, the crates, and that the checkout is unchanged. `rust/cada` is a link to the
   checkout, because Cargo writes the whole path of a crate outside of its workspace into the image, which would then depend on where it is built. Cada's C is not compiled
   without the register x18, as ours is (D52). It runs only while boot services do, where nothing else uses that register.
+
+## D71 — SHA-256
+
+The specification of FIPS 180-4, the functions for a round and for the schedule, the tables, and what is proved of them are Odo's (D63).
+Odo hashes one message that lies in one piece, and there Rust has the loops. Two things differ here:
+
+- **The loops are in Lean,** because the rule here is that a core's loops go through the shared loop function. So the theorem is about the whole
+  hash, padding included, and not only about the steps.
+- **A message comes in pieces,** of any length and cut anywhere. What Secure Boot hashes of a program has gaps, and a signature needs hashes of
+  several short parts. `Core.Sha256.hash_eq` says that the hash of the pieces is the hash of all of them together.
+
+The core is three calls that work in 32 words of the caller, so several messages can be open at a time. The standard has no hash
+for 2^61 bytes or more, and the specification here gives one with the length modulo 2^64 bits. Nothing that is hashed can be so long.
+
+It takes 79 instructions a byte. Rounds written out eight at a time would probably take fewer, for more code and longer proofs. That is left until the whole check is measured.
 
 ## Open points that need no answer now
 

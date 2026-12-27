@@ -640,6 +640,8 @@ def cases(image, planted):
                                          "packages, written in Rust: 18620 answers agree",
                                          "variables, compiled from Lean: 9500 answers agree",
                                          "variables, written in Rust: 9500 answers agree",
+                                         "SHA-256, compiled from Lean: 17287 answers agree",
+                                         "SHA-256, written in Rust: 17287 answers agree",
                                          "instructions compiled from Lean", "exit 0"])
 
 

@@ -13,6 +13,7 @@ mod blocks;
 mod boot;
 mod devices;
 mod handles;
+mod hashes;
 mod mapping;
 mod memory;
 mod names;
@@ -27,6 +28,7 @@ mod written;
 mod written_boot;
 mod written_devices;
 mod written_handles;
+mod written_hashes;
 mod written_mapping;
 mod written_memory;
 mod written_names;
@@ -170,6 +172,12 @@ const PACKAGES: [(&str, Find); 2] = [
     ),
 ];
 
+/// The hashes: the linked one and the one written in Rust.
+const HASHES: [(&str, hashes::Hash); 2] = [
+    ("compiled from Lean", lean_boot_sha256::of_all),
+    ("written in Rust", written_hashes::of_all),
+];
+
 /// A store of variables to replay, with where it may live.
 type Store = fn(&mut variables::Space) -> Result<usize, replay::Failure>;
 
@@ -229,6 +237,10 @@ fn main() -> Result<(), String> {
             let calls = read().map_err(|e| format!("{what}, {name}: {e}"))?;
             println!("{what}, {name}: {calls} answers agree with the specification");
         }
+    }
+    for (name, hash) in HASHES {
+        let calls = hashes::replay(hash).map_err(|e| format!("SHA-256, {name}: {e}"))?;
+        println!("SHA-256, {name}: {calls} answers agree with the specification");
     }
     let mut space = [0x5a5a_5a5a_5a5a_5a5a; _];
     for (name, keep) in STORES {

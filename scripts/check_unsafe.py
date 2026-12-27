@@ -49,6 +49,8 @@ ALLOWED = {
     "lean-boot-partition: calls.rs": 1,
     "lean-boot-queue/src/lib.rs": 3,
     "lean-boot-queue: calls.rs": 1,
+    "lean-boot-sha256/src/lib.rs": 3,
+    "lean-boot-sha256: calls.rs": 1,
     "lean-boot-tree/src/lib.rs": 2,
     "lean-boot-tree: calls.rs": 1,
     "lean-boot-variables/src/lib.rs": 6,

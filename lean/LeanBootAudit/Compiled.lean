@@ -66,7 +66,9 @@ own, after a test for zero. -/
 def wordOperations : List Name :=
   [``UInt64.add, ``UInt64.sub, ``UInt64.mul, ``UInt64.div, ``UInt64.mod,
    ``UInt64.land, ``UInt64.lor, ``UInt64.xor, ``UInt64.shiftLeft, ``UInt64.shiftRight,
-   ``UInt64.decEq, ``UInt64.decLt, ``UInt64.decLe]
+   ``UInt64.decEq, ``UInt64.decLt, ``UInt64.decLe,
+   ``UInt64.toUInt32, ``UInt32.toUInt64, ``UInt32.add, ``UInt32.land, ``UInt32.lor, ``UInt32.xor,
+   ``UInt32.shiftLeft, ``UInt32.shiftRight]
 
 /-- The trusted loads and stores. -/
 def primitives : List Name :=
