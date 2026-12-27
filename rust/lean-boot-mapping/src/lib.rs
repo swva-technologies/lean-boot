@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! The page tables, which map each address to itself.
 //!
-//! What is mapped, and how it may be used, is decided by Lean code, `LeanBoot.Core.Mapping`,
+//! What is mapped, and how it may be used, is decided by Lean code, `LeanBoot.Mapping.Impl`,
 //! that `build.rs` compiles and links. It also writes the tables. It is proved to do what
-//! `LeanBoot.Spec.Mapping` says, and so to keep every promise of `LeanBoot.Mapping.Promise`:
+//! `LeanBoot.Mapping.Spec` says, and so to keep every promise of `LeanBoot.Mapping.Promise`:
 //! only memory that a program asked for to put code in can be both written and executed, and no
 //! device is mapped where there is RAM.
 //!

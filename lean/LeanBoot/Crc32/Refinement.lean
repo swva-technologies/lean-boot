@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Crc32.Impl
 import LeanBoot.Crc32.Spec
-import LeanBoot.Refinement.DeviceTree
+import LeanBoot.DeviceTree.Refinement.Linked
 
 /-!
 # CRC-32: the core keeps its promises

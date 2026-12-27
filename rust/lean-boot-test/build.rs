@@ -17,10 +17,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("cargo::rerun-if-changed={}", input.display());
     }
     for (module, generator, vectors) in [
-        ("Spec.DeviceTree", "TreeVectors.lean", "tree.vectors"),
-        ("Spec.MemoryMap", "MemoryVectors.lean", "memory.vectors"),
+        ("DeviceTree.Spec", "TreeVectors.lean", "tree.vectors"),
+        ("MemoryMap.Spec", "MemoryVectors.lean", "memory.vectors"),
         ("Spec.Handles", "HandleVectors.lean", "handles.vectors"),
-        ("Spec.Mapping", "MappingVectors.lean", "mapping.vectors"),
+        ("Mapping.Spec", "MappingVectors.lean", "mapping.vectors"),
         ("Spec.Loader", "ProgramVectors.lean", "programs.vectors"),
         ("Spec.Virtqueue", "QueueVectors.lean", "queue.vectors"),
         ("Spec.Devices", "DeviceVectors.lean", "devices.vectors"),

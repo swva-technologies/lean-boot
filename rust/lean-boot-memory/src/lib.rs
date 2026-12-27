@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! The guest's memory: whose each page is, and what for.
 //!
-//! The map is kept by Lean code, `LeanBoot.Core.MemoryMap`, that `build.rs` compiles and
-//! links. It is proved to do what `LeanBoot.Spec.MemoryMap` says, and so to keep every
+//! The map is kept by Lean code, `LeanBoot.MemoryMap.Impl`, that `build.rs` compiles and
+//! links. It is proved to do what `LeanBoot.MemoryMap.Spec` says, and so to keep every
 //! promise of `LeanBoot.MemoryMap.Promise`: no memory is given out twice, the entries cover
 //! exactly the RAM, and an old map key changes nothing. This crate decides nothing: it
 //! holds the words of the map and gives the answers types.

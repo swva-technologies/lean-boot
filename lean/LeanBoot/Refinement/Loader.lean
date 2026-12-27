@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Refinement.DeviceTree
 import LeanBoot.Refinement.Loader.Opened
+import LeanBoot.DeviceTree.Refinement.Linked
 
 /-!
 # Program loader: the core keeps its promises
