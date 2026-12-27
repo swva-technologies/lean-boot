@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Refinement.Fat.Chains
 import LeanBoot.Refinement.Fat.Followed
-import LeanBoot.Refinement.DeviceTree
+import LeanBoot.DeviceTree.Refinement.Linked
 
 /-!
 # FAT volumes: the linked calls

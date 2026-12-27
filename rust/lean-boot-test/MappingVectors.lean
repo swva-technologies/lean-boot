@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Spec.Mapping
+import LeanBoot.Mapping.Spec
 
 /-!
 Prints the lives of page tables, made from a fixed seed, with what the specification answers to

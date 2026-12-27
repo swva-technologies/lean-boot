@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Spec.DeviceTree
+import LeanBoot.DeviceTree.Spec
 
 /-!
 Prints device trees, corrupted ones made from a fixed seed, and what the specification

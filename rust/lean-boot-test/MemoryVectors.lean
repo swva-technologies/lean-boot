@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Spec.MemoryMap
+import LeanBoot.MemoryMap.Spec
 
 /-!
 Prints the lives of memory maps, made from a fixed seed, with what the specification answers

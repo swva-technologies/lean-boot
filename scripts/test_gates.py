@@ -30,11 +30,11 @@ DRIVERS = [*CARGO, "test", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boo
 TABLES = [*CARGO, "test", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-mapping"]
 PROMISES = "lean/LeanBoot/Promises/Spec.lean"
 KEPT = "lean/LeanBoot/Promises/Theorems.lean"
-CORE = "lean/LeanBoot/Core/DeviceTree.lean"
-MAP = "lean/LeanBoot/Core/MemoryMap.lean"
+CORE = "lean/LeanBoot/DeviceTree/Impl.lean"
+MAP = "lean/LeanBoot/MemoryMap/Impl.lean"
 QUEUE = "lean/LeanBoot/Core/Virtqueue.lean"
 DEVICES = "lean/LeanBoot/Core/Devices.lean"
-PAGES = "lean/LeanBoot/Core/Mapping.lean"
+PAGES = "lean/LeanBoot/Mapping/Impl.lean"
 FACE_CALLS = "rust/lean-boot-tree/build.rs"
 START = "rust/lean-boot/src/start.rs"
 IMAGES = "rust/lean-boot/src/images.rs"
@@ -193,7 +193,7 @@ CASES = [
      COMPILED, "recurses, but not by the shared loop"),
     ("a core that does not do what its specification says",
      replace(MAP, "owner tag == 3 && first * 4096 == address", "owner tag == 2 && first * 4096 == address"),
-     LEAN, "Refinement/MemoryMap/Calls.lean"),
+     LEAN, "MemoryMap/Refinement/Calls.lean"),
     ("a table that loses a protocol's handle",
      replace("lean/LeanBoot/Core/Handles.lean", "if word m 0 = 0 then put m 3 (next + 1) else m", "m"),
      LEAN, "Refinement/Handles"),
@@ -202,10 +202,10 @@ CASES = [
      LEAN, "Refinement/Loader"),
     ("page tables whose code can be written",
      replace(PAGES, "2 * 9007199254740992 + 0x781", "2 * 9007199254740992 + 0x701"),
-     LEAN, "Refinement/Mapping"),
+     LEAN, "Mapping/Refinement"),
     ("a device that is mapped where the firmware is",
      replace(PAGES, "if first < word m 11 && word m 6 < last then put m 0 5", "if last < first then put m 0 5"),
-     LEAN, "Refinement/Mapping"),
+     LEAN, "Mapping/Refinement"),
     ("a queue that believes a length no buffer has",
      replace(QUEUE, "ticket ≠ 0 ∧ length ≤ part m (slot * 2) 1 h.2.2", "ticket ≠ 0"),
      LEAN, "Refinement/Virtqueue"),

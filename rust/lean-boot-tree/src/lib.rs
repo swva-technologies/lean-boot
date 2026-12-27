@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Reads a flattened device tree.
 //!
-//! The reader is Lean code, `LeanBoot.Core.DeviceTree`, that `build.rs` compiles and
-//! links. It is proved to answer what `LeanBoot.Spec.DeviceTree` says, on every input,
+//! The reader is Lean code, `LeanBoot.DeviceTree.Impl`, that `build.rs` compiles and
+//! links. It is proved to answer what `LeanBoot.DeviceTree.Spec` says, on every input,
 //! inside the memory it is given and in a bounded amount of work. This crate decides
 //! nothing: it hands memory to the reader and gives its answer types.
 

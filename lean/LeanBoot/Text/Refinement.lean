@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Spec.DeviceTree
+import LeanBoot.DeviceTree.Spec
 import LeanBoot.Text.Impl
 
 /-!
