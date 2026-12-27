@@ -7,8 +7,9 @@
 use core::fmt::{self, Write};
 use core::ops::Range;
 
+use lean_boot_blocks::{HeapWords, Memory};
 use lean_boot_mapping::{Firmware, PAGE};
-use lean_boot_memory::{ENTRIES, Entry, HeapWords, Kind, Map, Memory, Place, Refusal, Start};
+use lean_boot_memory::{ENTRIES, Entry, Kind, Map, Place, Refusal, Start};
 use lean_boot_tree::{Findings, Kind as Found};
 use lean_boot_uefi::Status;
 
@@ -278,11 +279,19 @@ mod tests {
     use super::*;
     use std::vec::Vec;
 
+    /// What the services remember with.
+    type Room = ([u64; WORDS], std::boxed::Box<HeapWords>);
+
+    /// Room for them, which may hold anything.
+    fn room() -> Room {
+        ([7; WORDS], std::boxed::Box::new([[7; _]; _]))
+    }
+
     /// A guest with 1 MiB of RAM, of which the firmware has the first 64 KiB.
-    fn services(words: &mut [u64; WORDS]) -> Services<'_, WORDS> {
+    fn services((words, heaps): &mut Room) -> Services<'_, WORDS> {
         let start = Start::new(words).add(0x4000_0000, 1 << 20).unwrap();
         let start = start.take(0x4000_0000, 1 << 16, Kind::BOOT_CODE).unwrap();
-        Services::new(start.done())
+        Services::new(start.done(), heaps)
     }
 
     /// The map as its bytes say, by kind, address, pages and attributes.
@@ -308,8 +317,8 @@ mod tests {
 
     #[test]
     fn the_map_is_written_in_uefis_layout() {
-        let mut words = [0; WORDS];
-        let mut services = services(&mut words);
+        let mut room = room();
+        let mut services = services(&mut room);
         let at = services.allocate_pages(Place::ANY, Kind::RUNTIME_DATA, 3);
         assert_eq!(at, Ok(0x400f_0000));
         let (entries, info) = read(&mut services);
@@ -326,8 +335,8 @@ mod tests {
 
     #[test]
     fn what_is_aligned_takes_no_more_than_it_needs() {
-        let mut words = [0; WORDS];
-        let mut services = services(&mut words);
+        let mut room = room();
+        let mut services = services(&mut room);
         let data = Kind::LOADER_DATA;
         services.allocate_pages(Place::ANY, data, 1).unwrap();
         let free = |s: &mut Services<'_, WORDS>| -> u64 {
@@ -350,8 +359,8 @@ mod tests {
 
     #[test]
     fn a_small_buffer_is_left_alone() {
-        let mut words = [0; WORDS];
-        let mut services = services(&mut words);
+        let mut room = room();
+        let mut services = services(&mut room);
         let mut buffer = [0xff; 79];
         let (status, info) = services.get_memory_map(&mut buffer);
         assert_eq!((status, info.size), (Status::BUFFER_TOO_SMALL, 80));
@@ -360,8 +369,8 @@ mod tests {
 
     #[test]
     fn a_stale_key_changes_nothing() {
-        let mut words = [0; WORDS];
-        let mut services = services(&mut words);
+        let mut room = room();
+        let mut services = services(&mut room);
         let (_, old) = read(&mut services);
         let block = services.allocate_pool(Kind::LOADER_DATA, 100).unwrap();
         let before = read(&mut services);
@@ -380,14 +389,14 @@ mod tests {
 
     #[test]
     fn a_full_map_refuses_a_free_that_splits_an_entry() {
-        let mut words = [0; WORDS];
-        let start = Start::new(&mut words).add(0x4000_0000, 1 << 30).unwrap();
-        let mut s = Services::new(start.done());
+        let mut room = room();
+        let start = Start::new(&mut room.0).add(0x4000_0000, 1 << 30).unwrap();
+        let mut s = Services::new(start.done(), &mut room.1);
         let data = Kind::LOADER_DATA;
         let first = s.allocate_pages(Place::ANY, data, 1).unwrap();
         s.allocate_pages(Place::ANY, data, 1).unwrap();
         let mut last = 0;
-        while let Ok(block) = s.allocate_pool(data, 1) {
+        while let Ok(block) = s.allocate_pool(data, 4097) {
             last = block;
         }
         let before = read(&mut s);
@@ -399,8 +408,8 @@ mod tests {
 
     #[test]
     fn each_refusal_has_its_status() {
-        let mut words = [0; WORDS];
-        let mut s = services(&mut words);
+        let mut room = room();
+        let mut s = services(&mut room);
         let data = Kind::LOADER_DATA;
         let unknown = Place {
             mode: 3,

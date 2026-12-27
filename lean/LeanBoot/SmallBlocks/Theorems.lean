@@ -1,8 +1,7 @@
 -- SPDX-License-Identifier: MIT
-import Cada.Heap.Refinement
 import Cada.Heap.Theorems
 import LeanBoot.MemoryMap.Theorems
-import LeanBoot.SmallBlocks.Spec
+import LeanBoot.SmallBlocks.Refinement
 
 /-!
 # Small blocks of the pool: one region
@@ -172,17 +171,7 @@ theorem begun_gives {h : Cada.Heap.State} (b : Begun h) (kind : Kind) (base : Na
           unfold Cada.Heap.start at e'
           split at e'
           next =>
-            have none : c.reserve = [] := by
-              refine List.flatMap_eq_nil_iff.mpr fun i hi => ?_
-              have hi := List.mem_range.mp hi
-              have : c.reserved i = 0 := by
-                show (c.budget i + c.slots i - 1) / c.slots i = 0
-                rw [o.budgets i hi]
-                generalize c.slots i = n
-                rcases Nat.eq_zero_or_pos n with rfl | pos
-                · rfl
-                · exact Nat.div_eq_of_lt (by omega)
-              rw [this]; rfl
+            have none := Core.SmallBlocks.ours_reserve o
             split at e'
             · cases e'
             · next placed tree pl =>

@@ -143,7 +143,7 @@ const fn status(refusal: Refusal) -> u64 {
 }
 
 /// Reads the expected answer to a call, and says whether this one is it.
-fn agrees(vectors: &mut Numbers, answer: Result<u64, Refusal>) -> Result<bool, Failure> {
+pub(crate) fn agrees(vectors: &mut Numbers, answer: Result<u64, Refusal>) -> Result<bool, Failure> {
     let expected: [u64; 2] = [vectors.next()?, vectors.next()?];
     let answer = answer.map_or_else(|refusal| [status(refusal), 0], |address| [0, address]);
     Ok(answer == expected)
@@ -152,18 +152,27 @@ fn agrees(vectors: &mut Numbers, answer: Result<u64, Refusal>) -> Result<bool, F
 /// Reads what the map should show, and says whether it does.
 fn shows(vectors: &mut Numbers, map: &mut impl Calls) -> Result<bool, Failure> {
     let expected: [u64; 3] = [vectors.next()?, vectors.next()?, vectors.next()?];
+    let mut all = true;
+    let entries = (0..map.count()).map_while(|i| {
+        let entry = map.entry(i);
+        all &= entry.is_some();
+        entry
+    });
+    let sum = sum(entries);
+    let past = map.entry(map.count()).is_none();
+    Ok(all && past && [map.key(), map.count(), sum] == expected)
+}
+
+/// The checksum of what the entries of a map show.
+pub(crate) fn sum(entries: impl Iterator<Item = Entry>) -> u64 {
     let mut sum: u64 = 0;
-    for i in 0..map.count() {
-        let Some(entry) = map.entry(i) else {
-            return Ok(false);
-        };
+    for entry in entries {
         let kind = u64::from(entry.kind.0);
         for number in [kind, entry.start, entry.pages, entry.attributes] {
             sum = (sum.rotate_left(5) ^ number).wrapping_mul(0x517c_c1b7_2722_0a95);
         }
     }
-    let past = map.entry(map.count()).is_none();
-    Ok(past && [map.key(), map.count(), sum] == expected)
+    sum
 }
 
 /// Compares a map's answers with the specification's. Returns how many agreed.

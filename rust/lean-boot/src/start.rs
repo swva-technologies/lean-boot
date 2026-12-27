@@ -14,9 +14,9 @@ use lean_boot::fault::Frame;
 use lean_boot::memory::{self, Services};
 use lean_boot::opens::{Changes, Uses, Watches};
 use lean_boot::plan::{self, Problem};
+use lean_boot_blocks::HeapWords;
 use lean_boot_handles::Table;
 use lean_boot_mapping::{Firmware, Tables, Words};
-use lean_boot_memory::HeapWords;
 use lean_boot_tree::{Findings, Kind};
 use lean_boot_uefi::{Status, tpl};
 

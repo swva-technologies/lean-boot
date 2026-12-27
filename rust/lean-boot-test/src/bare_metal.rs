@@ -22,6 +22,7 @@ use lean_boot_partition::words as partition_words;
 use lean_boot_queue::{Buffer, REQUESTS, Received, words as queue_words};
 use lean_boot_variables::Vendor;
 
+use crate::blocks;
 use crate::boot::{self, Answers};
 use crate::handles::{self, Calls as _, Handles};
 use crate::mapping::{self, Calls as _};
@@ -66,6 +67,7 @@ extern "C" fn run() -> ! {
         }
         good &= measure().is_some() && measure_map(&mut space).is_some();
     }
+    good &= small_blocks();
     let mut space = handles::Space::new();
     for (name, keep) in TABLES {
         good &= says("handles", name, keep(&mut space));
@@ -97,6 +99,17 @@ extern "C" fn run() -> ! {
     good &= measure_directory().is_some() && measure_boot().is_some();
     good &= measure_packages().is_some() && keep_variables();
     stop(u64::from(!good))
+}
+
+/// Replays and measures the small blocks. Their room is given back at the end.
+#[inline(never)]
+fn small_blocks() -> bool {
+    let mut space = blocks::Space::new();
+    says(
+        "small blocks",
+        "compiled from Lean",
+        blocks::replay(&mut space),
+    ) && measure_blocks(&mut space).is_some()
 }
 
 /// Replays and measures the stores of variables. Their room is given back at the end.
@@ -662,6 +675,31 @@ fn calls<M: Maps>(space: &mut Space, pages: u32) -> Option<(u64, [u64; 6])> {
     });
     black_box(sum?);
     (refused.is_err() && map.count() == entries).then_some((entries, counts))
+}
+
+/// Counts the instructions of a small block: the first of a region, and one after 1,000 others. The
+/// allocators have no version in Rust to compare with.
+fn measure_blocks(space: &mut blocks::Space) -> Option<()> {
+    let mut memory = space.guest(1 << 30)?;
+    let (kind, bytes) = black_box((Kind::LOADER_DATA, 100));
+    let mut counts = [0; 3];
+    let [first, later, free] = &mut counts;
+    count(first, || memory.allocate_pool(kind, bytes)).ok()?;
+    for _ in 0..1000 {
+        memory.allocate_pool(kind, bytes).ok()?;
+    }
+    let at = count(later, || memory.allocate_pool(kind, bytes)).ok()?;
+    count(free, || memory.free_pool(black_box(at))).ok()?;
+    if memory.regions() != 1 || counts.contains(&0) {
+        return None;
+    }
+    let [first, later, free] = counts;
+    writeln!(
+        Console,
+        "small blocks: {first} instructions for the first, which takes a region, {later} after \
+         1,000 others and {free} to free it"
+    )
+    .ok()
 }
 
 /// Does something and counts its instructions.

@@ -17,6 +17,7 @@ version = "0.19.1"
 name = "lean-boot"
 version = "0.10.5"
 dependencies = [
+ "lean-boot-blocks",
  "lean-boot-clock",
  "lean-boot-crc32",
  "lean-boot-device",
@@ -34,6 +35,15 @@ dependencies = [
  "lean-boot-runtime",
  "lean-boot-tree",
  "lean-boot-uefi",
+]
+
+[[package]]
+name = "lean-boot-blocks"
+version = "0.10.5"
+dependencies = [
+ "cada-heap",
+ "cada-tree",
+ "lean-boot-memory",
 ]
 
 [[package]]
@@ -78,10 +88,6 @@ version = "0.10.5"
 [[package]]
 name = "lean-boot-memory"
 version = "0.10.5"
-dependencies = [
- "cada-heap",
- "cada-tree",
-]
 
 [[package]]
 name = "lean-boot-names"
@@ -120,6 +126,7 @@ dependencies = [
 name = "lean-boot-test"
 version = "0.10.5"
 dependencies = [
+ "lean-boot-blocks",
  "lean-boot-clock",
  "lean-boot-crc32",
  "lean-boot-device",
