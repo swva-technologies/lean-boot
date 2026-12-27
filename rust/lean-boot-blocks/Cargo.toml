@@ -11,9 +11,10 @@ publish.workspace = true
 links = "lean_boot_SmallBlocks"
 
 [dependencies]
-# Cada's region heap, from the checkout that Lake makes of the pinned commit (D70).
-cada-heap = { path = "../../.lake/packages/Cada/crates/cada-heap" }
-cada-tree = { path = "../../.lake/packages/Cada/crates/cada-tree" }
+# Cada's region heap, from the checkout that Lake makes of the pinned commit (D70). `rust/cada` is a link to
+# it, since Cargo writes the whole path of a crate outside of the workspace into the image.
+cada-heap = { path = "../cada/crates/cada-heap" }
+cada-tree = { path = "../cada/crates/cada-tree" }
 lean-boot-memory = { path = "../lean-boot-memory" }
 
 [lints]

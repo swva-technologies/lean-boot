@@ -153,6 +153,7 @@ CASES = [
     ("a session link", append("README.md", "claude.ai/code/" + "session_0123\n"), HYGIENE, "private session"),
     ("no license header", replace("SECURITY.md", "SPDX", "XXXX"), HYGIENE, "SECURITY.md: no `SPDX"),
     ("a trailing space", append("README.md", "x \n"), HYGIENE, "trailing space"),
+    ("a link that is not known", lambda tree: (tree / "planted").symlink_to("README.md"), HYGIENE, "planted: a link"),
     ("another version", replace("lakefile.toml", 'version = "', 'version = "9'), HYGIENE, "states version"),
     ("an axiom", append(KEPT, DOC + "axiom planted : False\n"), LEAN, "is an axiom declaration"),
     ("a sorry", append(KEPT, DOC + "theorem planted : 1 = 2 := sorry\n"), LEAN, "sorry"),
@@ -301,7 +302,7 @@ CASES = [
      DEPENDENCIES, "lakefile.toml requires Cada otherwise"),
     ("Cada with a change of ours", append(f"{CADA}/crates/cada-heap/src/lib.rs", "// Planted.\n"),
      DEPENDENCIES, "Cada is changed: M crates/cada-heap/src/lib.rs"),
-    ("another crate of Cada", plant_crate("lean-boot-blocks", f"../{CADA}/crates/cada-pool", "cada-pool"),
+    ("another crate of Cada", plant_crate("lean-boot-blocks", "cada/crates/cada-pool", "cada-pool"),
      DEPENDENCIES, "crate cada-pool is not in this gate's list"),
     ("code that rests on Cada's theorems", plant_module("Impl", "import Cada.Heap.Theorems\n"),
      LEAN, "LeanBoot.Planted.Impl may not import Cada.Heap.Theorems"),
@@ -482,7 +483,7 @@ class Copy:
     def __init__(self, directory):
         self.tree = pathlib.Path(directory) / "tree"
         # Lake wants to find Cada's repository, but not ours.
-        shutil.copytree(ROOT, self.tree, ignore=lambda directory, names: {
+        shutil.copytree(ROOT, self.tree, symlinks=True, ignore=lambda directory, names: {
             name for name in names if name == "target" or name == ".git" and directory == str(ROOT)})
         subprocess.run(["git", "init", "-q"], cwd=self.tree, check=True)
         self.good = contents(self.tree)
@@ -501,7 +502,7 @@ class Copy:
         if any(path.is_relative_to(self.tree / "lean") for path in changed):
             shutil.rmtree(self.tree / ".lake", ignore_errors=True)
             if (ROOT / ".lake").exists():
-                shutil.copytree(ROOT / ".lake", self.tree / ".lake")
+                shutil.copytree(ROOT / ".lake", self.tree / ".lake", symlinks=True)
 
 
 def run(case, copies):

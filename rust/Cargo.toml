@@ -29,6 +29,8 @@ members = [
     "lean-boot-uefi",
     "lean-boot-variables",
 ]
+# Cada is a project of its own.
+exclude = ["cada"]
 
 [workspace.package]
 version = "0.11.0"

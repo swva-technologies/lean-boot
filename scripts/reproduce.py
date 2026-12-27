@@ -5,6 +5,7 @@ one that is built here and with the SHA-256 in `image.sha256`. With `--write`, t
 
 import hashlib
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -26,9 +27,9 @@ def elsewhere():
         listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                                 cwd=ROOT, check=True, capture_output=True, text=True).stdout
         for name in listed.split("\0"):
-            if name and (ROOT / name).is_file():
+            if name and ((ROOT / name).is_file() or (ROOT / name).is_symlink()):
                 (tree / name).parent.mkdir(parents=True, exist_ok=True)
-                (tree / name).write_bytes((ROOT / name).read_bytes())
+                shutil.copyfile(ROOT / name, tree / name, follow_symlinks=False)
         code = "import rust_tools; print(rust_tools.firmware()[1])"
         done = subprocess.run([sys.executable, "-c", code], cwd=tree / "scripts", capture_output=True, text=True)
         if done.returncode != 0:

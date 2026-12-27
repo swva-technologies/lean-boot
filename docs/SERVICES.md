@@ -47,7 +47,8 @@ program returns or calls `Exit` then, the firmware says so and powers the guest 
 **When memory runs out.** The map has room for 1,024 entries. A call that would need one more
 returns `EFI_OUT_OF_RESOURCES` and changes nothing. That can be `FreePages`. Pages of one type
 that touch are one entry, even if several calls gave them out, so freeing what one of those calls
-gave out can split the entry. Small blocks share up to eight entries (D70). `FreePool` never needs room. If `UnloadImage` finds no room, the
+gave out can split the entry. Small blocks share up to eight entries (D70). One
+that fits a region that is there leaves the map and its key as they are. `FreePool` never needs room. If `UnloadImage` finds no room, the
 program is over but still loaded, and can be unloaded later.
 
 **The group `MEMORY_MAP_CHANGE`** is signaled at the end of every service that changed the map.

@@ -11,6 +11,8 @@ import tomllib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # Files that cannot hold a comment, or whose whole text is a license.
 NO_HEADER = {"LICENSE", "lean-toolchain", "lake-manifest.json", "rust/Cargo.lock", "image.sha256"}
+# The only link: Cargo finds the crates of Cada there, inside of its workspace.
+LINKS = {"rust/cada": "../.lake/packages/Cada"}
 SESSION_LINK = re.compile(r"claude\.ai/code/session_[A-Za-z0-9]")
 # Where the version is written, beside `lakefile.toml`, which is the source.
 VERSION_SITES = {
@@ -25,10 +27,14 @@ def problems(root):
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         cwd=root, check=True, capture_output=True, text=True,
     ).stdout
-    names = [n for n in listed.split("\0") if n and (root / n).exists()]
+    names = [n for n in listed.split("\0") if n and ((root / n).exists() or (root / n).is_symlink())]
     if not names:
         yield "git lists no files: nothing was checked"
     for name in names:
+        if (root / name).is_symlink():
+            if LINKS.get(name) != str((root / name).readlink()):
+                yield f"{name}: a link that this gate does not know"
+            continue
         try:
             text = (root / name).read_text(encoding="utf-8")
         except UnicodeDecodeError:

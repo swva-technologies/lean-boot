@@ -390,3 +390,36 @@ The same measurement for the whole move, taken later, when the machine was slowe
 
 The work is the same, and it takes about 19 s longer on four processors. A unit has fewer and longer files than before,
 so less of it is checked at the same time.
+
+## Small blocks (version 0.11.0)
+
+Blocks of at most 4 KiB share regions (D70). The numbers of version 0.10.5 are those of 0.9.0 and 0.10.0 above.
+
+| Entries in the memory map, at most, of 1,024 | Debian 13 | Ubuntu 24.04 | Fedora 45 |
+|---|---|---|---|
+| Version 0.10.5 | 88 | 102 | 131 |
+| Version 0.11.0 | 31 | 32 | 43 |
+| Version 0.10.5, a prototype with Secure Boot on | 655 | 980 | 1,042 |
+| Version 0.11.0, a prototype with Secure Boot on | 32 | 32 | 45 |
+
+With Secure Boot on, Debian and Ubuntu take two regions and Fedora three. With it off, each takes two.
+
+| | Version 0.10.5 | Version 0.11.0 |
+|---|---|---|
+| Instructions until the first program, Debian 13 | 8,228,783 | 8,411,523 |
+| Ubuntu 24.04 | 8,036,160 | 8,215,360 |
+| Fedora 45 | 8,164,771 | 8,347,511 |
+| Accesses of device registers until then, without the debug console | 281, 289 and 277 | the same |
+| Image file | 514,320 bytes | 518,736 bytes |
+| Memory, `image_size` | 1,476 KiB | 1,704 KiB |
+
+All are within the budgets. The first small block of a kind takes 136,737 instructions, nearly all of them to set up its region. After 1,000 others, a block
+takes 229 instructions, and 238 to free it. The map alone takes 48,266 and 33,152 when it has 1,002 entries.
+The books of the eight regions take 224 KiB of the memory.
+
+**Proof effort.** The specification has 161 lines, the core 28, and the proofs 1,087. What Cada proves of its heap is not
+proved again.
+
+**Fedora on a slow emulator.** On the machine that these were taken on, Fedora's `systemd` gave up waiting for its disk after 90
+seconds, with version 0.10.5 as with 0.11.0, side by side. With `-icount shift=0`, where instructions make the guest's time pass, it came to its login prompt with
+Secure Boot on and off.

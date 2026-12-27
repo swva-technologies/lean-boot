@@ -95,9 +95,17 @@ fn allocations() {
 fn the_map() {
     let (_, before) = kind_of(0);
     same!(kind_of(0).1, before);
-    let (_, block) = pool(DATA, 1);
+    let (_, block) = pool(DATA, 4097);
     same!(kind_of(0).1 == before, false);
     same!(call!(free_pool(block)), Status::SUCCESS);
+    // Small blocks share a region, so after the first the map stays as it is, and so does its key.
+    let (_, first) = pool(DATA, 1);
+    let (_, before) = kind_of(0);
+    let (_, second) = pool(DATA, 4096);
+    same!((kind_of(second).0, kind_of(0).1), (Some(DATA), before));
+    same!(call!(free_pool(second)), Status::SUCCESS);
+    same!(call!(free_pool(first)), Status::SUCCESS);
+    same!(kind_of(0).1, before);
 
     let mut buffer = [0_u64; 8];
     let (mut size, mut key, mut step, mut version) = (64_u64, 0_u64, 0_u64, 0_u32);

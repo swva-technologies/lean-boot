@@ -57,8 +57,8 @@ def problems():
     data = json.loads(run(["cargo", "metadata", "--locked", "--format-version", "1"]))
     for package in data["packages"]:
         name = package["name"]
-        path = pathlib.Path(package["manifest_path"])
-        listed = FROM_CADA if path == CADA / "crates" / name / "Cargo.toml" else MAY_USE
+        path = pathlib.Path(package["manifest_path"]).resolve()
+        listed = FROM_CADA if path == CADA.resolve() / "crates" / name / "Cargo.toml" else MAY_USE
         if package["source"] is not None or listed is MAY_USE and not path.is_relative_to(RUST):
             yield f"crate {name} comes from outside this repository"
         elif name not in listed:

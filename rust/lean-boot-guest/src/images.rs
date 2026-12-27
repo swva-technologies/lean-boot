@@ -321,6 +321,15 @@ fn files(options: &Options) {
     copy.free();
 }
 
+/// How many pages are free, when the regions of small blocks that a test needs are there. They stay.
+pub(crate) fn free_with_regions() -> u64 {
+    for kind in [0, 2, 4] {
+        let (_, block) = pool(kind, 1);
+        same!(call!(free_pool(block)), DONE);
+    }
+    free()
+}
+
 /// How many pages are free.
 pub(crate) fn free() -> u64 {
     map(|all| all.iter().filter(|d| d[0] == 7).map(|d| d[3]).sum()).0

@@ -446,7 +446,8 @@ and Fedora's filled the map. Now they share regions, and all three distributions
   what that specification says. Which allocator a call is for is a small core of its own. The order in which Rust calls the
   three is stated in `SmallBlocks/Spec.lean`, and 3,960 calls are compared with it.
 - **How Cada comes in.** Lake checks out the one commit that `lakefile.toml` names, and Cargo takes the two crates from that checkout. The
-  dependency gate holds the commit, the crates, and that the checkout is unchanged. Cada's C is not compiled
+  dependency gate holds the commit, the crates, and that the checkout is unchanged. `rust/cada` is a link to the
+  checkout, because Cargo writes the whole path of a crate outside of its workspace into the image, which would then depend on where it is built. Cada's C is not compiled
   without the register x18, as ours is (D52). It runs only while boot services do, where nothing else uses that register.
 
 ## Open points that need no answer now
