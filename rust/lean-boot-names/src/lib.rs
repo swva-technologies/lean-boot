@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Reads the entries of FAT directories, with their long and short names.
 //!
-//! The answers come from Lean code, `LeanBoot.Core.Names`, that `build.rs` compiles and links.
-//! It is proved to do what `LeanBoot.Spec.Names` says. This crate decides nothing: it gives the
+//! The answers come from Lean code, `LeanBoot.Names.Impl`, that `build.rs` compiles and links.
+//! It is proved to do what `LeanBoot.Names.Spec` says. This crate decides nothing: it gives the
 //! answers types.
 
 #![no_std]

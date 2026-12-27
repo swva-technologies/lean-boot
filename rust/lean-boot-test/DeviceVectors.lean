@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Spec.Devices
+import LeanBoot.Devices.Spec
 
 /-!
 Prints questions about what devices and terminals say, made from a fixed seed, with the

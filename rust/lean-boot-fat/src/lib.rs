@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Reads FAT12, FAT16 and FAT32 volumes: which sectors hold a file or a directory.
 //!
-//! The answers come from Lean code, `LeanBoot.Core.Fat`, that `build.rs` compiles and links.
-//! It is proved to do what `LeanBoot.Spec.Fat` says. A caller that reads what it answers keeps
+//! The answers come from Lean code, `LeanBoot.Fat.Impl`, that `build.rs` compiles and links.
+//! It is proved to do what `LeanBoot.Fat.Spec` says. A caller that reads what it answers keeps
 //! every promise of `LeanBoot.Fat.FilePromise` and `LeanBoot.Fat.DirectoryPromise`, whatever
 //! the volume holds: every chain stops, every sector is inside the partition, and the bytes are
 //! those that the chain names. This crate decides nothing: it gives the answers types.

@@ -1,19 +1,19 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Clock.Refinement
 import LeanBoot.DeviceTree.Theorems
+import LeanBoot.Devices.Theorems
+import LeanBoot.Fat.Theorems
 import LeanBoot.Handles.Theorems
 import LeanBoot.Hii.Theorems
 import LeanBoot.Loader.Theorems
 import LeanBoot.Mapping.Theorems
 import LeanBoot.MemoryMap.Theorems
+import LeanBoot.Names.Refinement
+import LeanBoot.Partition.Theorems
 import LeanBoot.Refinement.BootOrder
-import LeanBoot.Refinement.Devices
-import LeanBoot.Refinement.Fat
 import LeanBoot.Refinement.LoadOption
-import LeanBoot.Refinement.Names
-import LeanBoot.Refinement.Partition
 import LeanBoot.Refinement.Variables
-import LeanBoot.Refinement.Virtqueue
+import LeanBoot.Virtqueue.Theorems
 
 /-!
 # The promises that are kept

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! The linked calls, on plain numbers. `LeanBoot.Spec.Devices` says what each answers.
+//! The linked calls, on plain numbers. `LeanBoot.Devices.Spec` says what each answers.
 
 /// The linked calls, declared by `build.rs`.
 mod linked {

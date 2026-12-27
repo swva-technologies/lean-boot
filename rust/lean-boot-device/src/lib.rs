@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! What virtio devices say of themselves, and what the bytes of a terminal mean.
 //!
-//! Every decision on such a number is made by Lean code, `LeanBoot.Core.Devices`, that
-//! `build.rs` compiles and links. It is proved to do what `LeanBoot.Spec.Devices` says, and so
+//! Every decision on such a number is made by Lean code, `LeanBoot.Devices.Impl`, that
+//! `build.rs` compiles and links. It is proved to do what `LeanBoot.Devices.Spec` says, and so
 //! to keep the promises of `LeanBoot.Devices.Promise`. This crate gives the numbers types.
 
 #![no_std]

@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Spec.Virtqueue
+import LeanBoot.Virtqueue.Spec
 
 /-!
 Prints the lives of virtio queues, made from a fixed seed, with what the specification answers to

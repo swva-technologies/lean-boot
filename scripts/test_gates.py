@@ -32,8 +32,8 @@ PROMISES = "lean/LeanBoot/Promises/Spec.lean"
 KEPT = "lean/LeanBoot/Promises/Theorems.lean"
 CORE = "lean/LeanBoot/DeviceTree/Impl.lean"
 MAP = "lean/LeanBoot/MemoryMap/Impl.lean"
-QUEUE = "lean/LeanBoot/Core/Virtqueue.lean"
-DEVICES = "lean/LeanBoot/Core/Devices.lean"
+QUEUE = "lean/LeanBoot/Virtqueue/Impl.lean"
+DEVICES = "lean/LeanBoot/Devices/Impl.lean"
 PAGES = "lean/LeanBoot/Mapping/Impl.lean"
 FACE_CALLS = "rust/lean-boot-tree/build.rs"
 START = "rust/lean-boot/src/start.rs"
@@ -208,9 +208,9 @@ CASES = [
      LEAN, "Mapping/Refinement"),
     ("a queue that believes a length no buffer has",
      replace(QUEUE, "ticket ≠ 0 ∧ length ≤ part m (slot * 2) 1 h.2.2", "ticket ≠ 0"),
-     LEAN, "Refinement/Virtqueue"),
+     LEAN, "Virtqueue/Refinement"),
     ("a read that is taken for whole when it is not",
-     replace(DEVICES, "length = writable ∧ status = 0", "length ≤ writable ∧ status = 0"), LEAN, "Refinement/Devices"),
+     replace(DEVICES, "length = writable ∧ status = 0", "length ≤ writable ∧ status = 0"), LEAN, "Devices/Refinement"),
     ("a core that allocates",
      plant_core(EXPORT + "def planted (x : UInt64) : List UInt64 := [x]\n", "lean_object *(uint64_t)"),
      FACE, "does not stand alone"),
@@ -311,12 +311,12 @@ CASES = [
              "Some(_) => *entry = value,"),
      TABLES, "live_changes_are_made_with_care --- FAILED"),
     ("a partition table with one partition over another",
-     replace("lean/LeanBoot/Core/Partition.lean", "stop ≤ first ∨ first + length ≤ start", "stop ≤ first ∨ first ≤ start"),
-     LEAN, "Refinement/Partition"),
+     replace("lean/LeanBoot/Partition/Impl.lean", "stop ≤ first ∨ first + length ≤ start", "stop ≤ first ∨ first ≤ start"),
+     LEAN, "Partition/Refinement"),
     ("a cluster that is not in the volume",
-     replace("lean/LeanBoot/Core/Fat.lean", "word m 9 + 2 ≤ cluster", "word m 9 + 3 ≤ cluster"), LEAN, "Refinement/Fat"),
+     replace("lean/LeanBoot/Fat/Impl.lean", "word m 9 + 2 ≤ cluster", "word m 9 + 3 ≤ cluster"), LEAN, "Fat/Refinement"),
     ("a long name that belongs to another entry",
-     replace("lean/LeanBoot/Core/Names.lean", "t.at (s + 13) = sum", "t.at (s + 13) ≤ sum"), LEAN, "Refinement/Names"),
+     replace("lean/LeanBoot/Names/Impl.lean", "t.at (s + 13) = sum", "t.at (s + 13) ≤ sum"), LEAN, "Names/Refinement"),
     ("another answer about partitions",
      replace("rust/lean-boot-test/PartitionVectors.lean", ".error .refused => [2]", ".error .refused => [1]"),
      REPLAY, "partition tables, compiled from Lean: after"),
@@ -356,7 +356,7 @@ CASES = [
      replace(FILES, "    if let Sort::Directory { copy, .. } = open.sort {\n        let _ = s.memory.free_pool(copy.at);\n    }\n", ""),
      firmware("damaged disks, seed 0"), "files.rs:"),
     ("a damaged table that is used",
-     replace("lean/LeanBoot/Core/Partition.lean", "checksum ≠ word m 5", "checksum = word m 5 + 1"), LEAN, "Refinement/Partition"),
+     replace("lean/LeanBoot/Partition/Impl.lean", "checksum ≠ word m 5", "checksum = word m 5 + 1"), LEAN, "Partition/Refinement"),
     ("another answer about page tables",
      replace("rust/lean-boot-test/MappingVectors.lean", ".inRam => 5", ".inRam => 4"),
      REPLAY, "page tables, compiled from Lean: after"),
