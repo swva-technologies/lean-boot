@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! UEFI's variables.
 //!
-//! The store is kept by Lean code, `LeanBoot.Core.Variables`, that `build.rs` compiles and
-//! links. It is proved to do what `LeanBoot.Spec.Variables` says, and so to keep every promise
+//! The store is kept by Lean code, `LeanBoot.Variables.Impl`, that `build.rs` compiles and
+//! links. It is proved to do what `LeanBoot.Variables.Spec` says, and so to keep every promise
 //! of `LeanBoot.Variables.Promise`: a read finds what was written last, the store never holds
 //! more than its size, and once boot services end nothing can be written. This crate decides
 //! nothing: it holds the words of the store and gives the answers types.

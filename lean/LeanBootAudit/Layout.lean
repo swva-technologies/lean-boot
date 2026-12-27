@@ -32,29 +32,14 @@ inductive Role where
   | theorems
   deriving BEq
 
-/-- The units whose files are still in the directories `Spec`, `Core` and `Refinement`. One
-goes when its files move, and none is ever added. -/
-def notMoved : List Name :=
-  [`BootOrder, `LoadOption, `Variables]
-
-/-- The unit of a module that has not moved, if it is one. -/
-def oldUnit? (module : Name) : Option Name :=
-  match module.components with
-  | `LeanBoot :: layer :: unit :: _ =>
-    if [`Spec, `Core, `Refinement].contains layer && notMoved.contains unit then some unit else none
-  | _ => none
-
 /-- The role of a `LeanBoot` module, or `none` outside the layout. The root imports every
 module, as only `Theorems` may. -/
 def role? (module : Name) : Option Role :=
   match module.components with
   | [`LeanBoot] => some .theorems
-  | `LeanBoot :: first :: second :: rest =>
-    if [`Spec, `Core, `Refinement].contains first then
-      if !notMoved.contains second then none
-      else some (if first == `Spec then .spec else if first == `Core then .impl else .refinement)
-    else if rest.length > 1 then none
-    else match second with
+  | `LeanBoot :: _unit :: file :: rest =>
+    if rest.length > 1 then none
+    else match file with
       | `Spec => some .spec
       | `Impl => some .impl
       | `Refinement => some .refinement
@@ -62,14 +47,12 @@ def role? (module : Name) : Option Role :=
       | _ => none
   | _ => none
 
-/-- Whether one module may import another by their roles. An old proof file may still hold what
-belongs in `Theorems`, so it imports as one. -/
+/-- Whether one module may import another, by their roles. -/
 def mayImport (module imported : Name) : Bool :=
   match role? module, role? imported with
   | some .spec, some r => r == .spec
   | some .theorems, some _ => true
-  | some r, some .theorems => r == .refinement && (oldUnit? module).isSome
-  | some _, some _ => true
+  | some _, some r => r != .theorems
   | _, _ => false
 
 end LeanBootAudit

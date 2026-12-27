@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Spec.BootOrder
+import LeanBoot.BootOrder.Spec
 import LeanBoot.Clock.Spec
-import LeanBoot.Spec.LoadOption
+import LeanBoot.LoadOption.Spec
 
 /-!
 Prints questions for the small cores that the boot manager and the clock use, made from a fixed seed,

@@ -1,20 +1,12 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Plan
 
-**Status (26 December 2026, version 0.10.4):** steps 1 to 8 are merged, with the page mapping
+**Status (26 December 2026, version 0.10.5):** steps 1 to 8 are merged, with the page mapping
 core, row 4.6, the move to Lean 4.37.1 (D38) and the core for HII packages, row 7.6. Odo pins
 `7222794c0ebe07feedf3882f55293d73aea39c95`, version 0.10.0. Step 9, the design for Secure
 Boot and persistent variables, is decided (D62 to D64), and steps 10 and 11 come from it. Neither has started.
-Version 0.10.0 adds what Odo asked for on 26 December 2026, row 8.5 (D65 to D68). Since then the Lean files move to
-one layout (D69), and the image is the same but for its version number.
-
-| The move to one layout | Units | Status |
-|---|---|---|
-| 1 | Promises, Memory, Rows, Text, Clock, Crc32, and the gates | done |
-| 2 | DeviceTree, MemoryMap, Mapping | done |
-| 3 | Handles, Loader, Hii | done |
-| 4 | Virtqueue, Devices, Partition, Fat, Names | in review |
-| 5 | Variables, BootOrder, LoadOption; the list of units that have not moved goes | open |
+Version 0.10.0 adds what Odo asked for on 26 December 2026, row 8.5 (D65 to D68). Since then the Lean files
+moved to one layout (D69), in versions 0.10.1 to 0.10.5. The image is the same but for its version number.
 
 Steps run in this order. Each is one or more pull requests and starts when the one above
 is merged. A row uses only rows above it. A core goes into the firmware together with its

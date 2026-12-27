@@ -130,12 +130,9 @@ run_cmd do
         violations := violations.push s!"{name} may not import {imp.module}"
       if imp.module.getRoot == `LeanBoot && name == `LeanBoot.Promises.Spec then
         violations := violations.push s!"the promises rest on {imp.module}"
-    if (oldUnit? name).isNone && name != `LeanBoot && names.any (·.getPrefix == name) then
+    if name != `LeanBoot && names.any (·.getPrefix == name) then
       unless data.constNames.isEmpty && data.imports.all (fun i => i.module == `Init || i.module.getPrefix == name) do
         violations := violations.push s!"{name} has a directory, and does more than import what is in there"
-  for unit in notMoved do
-    unless names.any (oldUnit? · == some unit) do
-      violations := violations.push s!"{unit} has moved, and is still on the list of those that have not"
   -- One traversal shared by all declarations; only if it meets a forbidden axiom
   -- is each declaration asked on its own, to name the culprits.
   let (_, _, found) := (decls.forM (gatherAxioms env)).run ({}, {})

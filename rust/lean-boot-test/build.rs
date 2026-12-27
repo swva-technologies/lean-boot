@@ -28,11 +28,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("Fat.Spec", "FatVectors.lean", "volumes.vectors"),
         ("Names.Spec", "NameVectors.lean", "names.vectors"),
         (
-            "Spec.Variables",
+            "Variables.Spec",
             "VariableVectors.lean",
             "variables.vectors",
         ),
-        ("Spec.BootOrder", "BootVectors.lean", "boot.vectors"),
+        ("BootOrder.Spec", "BootVectors.lean", "boot.vectors"),
         ("Hii.Spec", "PackageVectors.lean", "packages.vectors"),
     ] {
         let generator = here.join(generator);

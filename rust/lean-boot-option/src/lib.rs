@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Reads load options, the variables `Boot####`.
 //!
-//! The answers come from Lean code, `LeanBoot.Core.LoadOption`, that `build.rs` compiles and
-//! links. It is proved to do what `LeanBoot.Spec.LoadOption` says, and so to keep every promise
+//! The answers come from Lean code, `LeanBoot.LoadOption.Impl`, that `build.rs` compiles and
+//! links. It is proved to do what `LeanBoot.LoadOption.Spec` says, and so to keep every promise
 //! of `LeanBoot.LoadOption.Promise`.
 
 #![no_std]

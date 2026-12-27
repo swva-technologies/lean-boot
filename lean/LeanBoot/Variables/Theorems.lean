@@ -1,11 +1,32 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Spec.Variables
-import LeanBoot.Promises.Spec
+import LeanBoot.Variables.Refinement
+
+/-!
+# Variables: words that a store leaves alone
+-/
+
+namespace LeanBoot.Core.Variables
+
+open LeanBoot.Spec.Variables
+
+variable {w : UInt64} {m m' : Mem w}
+
+/-! ## Loads and stores -/
+
+theorem store_low {i v : UInt64} {j : Nat} (h : j < 32) : (store m i v).read j = m.read j := by
+  unfold store
+  split
+  next c =>
+    rw [UInt64.lt_iff_toNat_lt, last_eq m] at c
+    rw [Mem.read_set, place_eq c]; exact ite_eq_right (by omega)
+  next => rfl
+
+end LeanBoot.Core.Variables
 
 /-!
 # Variables: the specification keeps the promises
 
-Nothing here is about the running code.
+Nothing in this part is about the running code.
 -/
 
 namespace LeanBoot.Spec.Variables
@@ -13,22 +34,6 @@ namespace LeanBoot.Spec.Variables
 open LeanBoot.Variables
 
 variable {room : Nat} {s : State}
-
-/-- A name of a variable: whose it is, and its bytes. -/
-abbrev Name := Id × List UInt8
-
-/-- The name of a variable. -/
-def Entry.key (e : Entry) : Name := (e.vendor, e.name)
-
-/-- What every state that calls lead to has. -/
-structure Good (room : Nat) (s : State) : Prop where
-  /-- The variables fit. -/
-  fits : total s.entries ≤ capacity room
-  /-- No two have the same name. -/
-  once : (s.entries.map Entry.key).Nodup
-
-theorem is_iff {e : Entry} {v : Id} {n : List UInt8} : e.is v n = true ↔ e.key = (v, n) := by
-  simp [Entry.is, Entry.key]
 
 theorem same_key {l : List Entry} (h : (l.map Entry.key).Nodup) {e e' : Entry} (he : e ∈ l)
     (he' : e' ∈ l) (k : e.key = e'.key) : e = e' := by
@@ -64,81 +69,6 @@ theorem find_iff {l : List Entry} (h : (l.map Entry.key).Nodup) {q : Entry → B
 theorem find_none {l : List Entry} {q : Entry → Bool} {v : Id} {n : List UInt8} :
     l.find? (fun e => e.is v n && q e) = none ↔ ∀ e ∈ l, e.key = (v, n) → q e = false := by
   simp only [List.find?_eq_none, Bool.and_eq_true, is_iff, not_and, Bool.not_eq_true]
-
-/-- The variables without the one of this name. -/
-def others (s : State) (v : Id) (n : List UInt8) : List Entry := s.entries.filter fun e => !e.is v n
-
-theorem mem_others {v : Id} {n : List UInt8} {e : Entry} :
-    e ∈ others s v n ↔ e ∈ s.entries ∧ e.key ≠ (v, n) := by
-  simp only [others, List.mem_filter, Bool.not_eq_true', ← Bool.not_eq_true, is_iff, ne_eq]
-
-theorem others_once (g : Good room s) (v : Id) (n : List UInt8) :
-    ((others s v n).map Entry.key).Nodup :=
-  g.once.sublist (List.filter_sublist.map _)
-
-theorem total_filter (l : List Entry) (p : Entry → Bool) : total (l.filter p) ≤ total l := by
-  induction l with
-  | nil => exact Nat.le_refl _
-  | cons e l ih =>
-    simp only [total, List.filter_cons] at *
-    split <;> simp only [List.map_cons, List.sum_cons] <;> omega
-
-/-- What an accepted write leaves: nothing of this name, or the new variable at the end. -/
-theorem write_changes (room : Nat) (s : State) (more : Bool) (new : Entry) :
-    (write room s more new).1 = s ∧ ((write room s more new).2 = .done → more = true ∧ new.data = []) ∨
-    s.ended = false ∧ (write room s more new).2 = .done ∧
-      (more = false ∧ (new.data = [] ∨ new.attributes.toNat / 2 % 4 = 0) ∧
-          (write room s more new).1 = ⟨others s new.vendor new.name, s.ended⟩ ∨
-        ¬(more = false ∧ (new.data = [] ∨ new.attributes.toNat / 2 % 4 = 0)) ∧
-        (∀ e, s.entries.find? (·.is new.vendor new.name) = some e → e.attributes = new.attributes) ∧
-        ∃ whole : Entry, whole = { new with data :=
-              (if more then ((s.entries.find? (·.is new.vendor new.name)).map (·.data)).getD [] else []) ++
-                new.data } ∧
-          total (others s new.vendor new.name) + whole.size ≤ capacity room ∧
-          (write room s more new).1 = ⟨others s new.vendor new.name ++ [whole], s.ended⟩) := by
-  unfold write
-  dsimp only
-  split
-  next => exact .inl ⟨rfl, nofun⟩
-  next h =>
-    have h : s.ended = false := by simpa using h
-    split
-    next c =>
-      split
-      next => exact .inr ⟨h, rfl, .inl ⟨by simpa using c.1, c.2, rfl⟩⟩
-      next => exact .inl ⟨rfl, nofun⟩
-    next c =>
-      split
-      next c' =>
-        exact .inl ⟨rfl, fun _ => ⟨by cases more <;> simp_all, c'⟩⟩
-      next =>
-        split
-        next => exact .inl ⟨rfl, nofun⟩
-        next a =>
-          generalize (if more = true then
-            (Option.map (fun x => x.data) (List.find? (fun x => x.is new.vendor new.name) s.entries)).getD []
-            else []) = before
-          split
-          next => exact .inl ⟨rfl, nofun⟩
-          next f =>
-            rw [not_or] at f
-            refine .inr ⟨h, rfl, .inr ⟨by simpa using c, fun e he => ?_, _, rfl,
-              Nat.le_of_not_lt f.2, rfl⟩⟩
-            rw [he] at a; simpa using a
-
-theorem write_good (g : Good room s) (more : Bool) (new : Entry) : Good room (write room s more new).1 := by
-  rcases write_changes room s more new with ⟨e, -⟩ | ⟨-, -, ⟨-, -, e⟩ | ⟨-, -, whole, w, f, e⟩⟩
-  · rw [e]; exact g
-  · rw [e]
-    exact ⟨Nat.le_trans (total_filter _ _) g.fits, others_once g _ _⟩
-  · rw [e]
-    refine ⟨by simpa [total] using f, ?_⟩
-    dsimp only
-    rw [List.map_append, List.nodup_append]
-    refine ⟨others_once g _ _, by simp, fun a ha b hb e => ?_⟩
-    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ha
-    simp only [List.map_cons, List.map_nil, List.mem_singleton] at hb
-    exact (mem_others.mp hx).2 (e.trans (hb.trans (by rw [w]; rfl)))
 
 theorem write_ended (more : Bool) (new : Entry) : (write room s more new).1.ended = s.ended := by
   rcases write_changes room s more new with ⟨e, -⟩ | ⟨-, -, ⟨-, -, e⟩ | ⟨-, -, whole, w, f, e⟩⟩ <;> rw [e]
@@ -180,8 +110,6 @@ def model (room : Nat) : Machine Name where
   read := State.read
   ended := State.ended
   capacity := 8 * capacity room
-
-theorem fresh_good (room : Nat) : Good room fresh := ⟨by simp [fresh, total], by simp [fresh]⟩
 
 theorem step_good (g : Good room s) (call : Call Name) : Good room (step room s call).1 := by
   cases call with
@@ -454,3 +382,195 @@ theorem model_kept (room : Nat) : Promise (model room) where
       cases call <;> simp [step, write, h]
 
 end LeanBoot.Spec.Variables
+
+/-!
+# Variables: the core that runs keeps the promises
+
+The store as a machine, for the promises of `LeanBoot.Variables.Promise`.
+-/
+
+namespace LeanBoot.Core.Variables
+
+open LeanBoot.Spec.Variables
+open Mem (word put)
+
+variable {n d w : UInt64} {m m' : Mem w} {p : UInt64} {e : Entry}
+
+/-! ## The core as a machine -/
+
+/-- Words that hold a state. -/
+def Sizes.hold (c : Sizes) (s : State) : Mem c.words :=
+  c.mem fun j =>
+    if j = 2 then .ofNat (total s.entries)
+    else if j = 3 then if s.ended then 1 else 0
+    else (encodeAll s.entries).getD (j - 32) 0
+
+theorem hold_at (c : Sizes) {s : State} (g : Good (room c.words) s) : At (c.hold s) s := by
+  have fits : total s.entries ≤ room c.words := Nat.le_trans g.fits (Nat.sub_le _ _)
+  have enough := c.enough
+  have lt := c.words.toNat_lt
+  have f := fits
+  unfold room at f
+  have at_ : ∀ j, j < c.words.toNat → (c.hold s).read j =
+      if j = 2 then .ofNat (total s.entries) else if j = 3 then if s.ended then 1 else 0
+      else (encodeAll s.entries).getD (j - 32) 0 := by
+    intro j hj
+    simp only [Sizes.hold, Sizes.mem, Mem.read, Array.getD_eq_getD_getElem?, Array.getElem?_ofFn,
+      dite_eq_left hj, Option.getD_some]
+  refine ⟨⟨?_, fun j hj => ?_, fits⟩, ?_⟩
+  · rw [at_ 2 (by omega), ite_eq_left rfl, ofNat_nat (by omega)]
+  · have hj' := hj
+    rw [encodeAll_length] at hj'
+    rw [at_ _ (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
+      show 32 + 0 + j - 32 = j by omega, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj]
+    rfl
+  · rw [at_ 3 (by omega), ite_eq_right (by decide), ite_eq_left rfl]
+
+/-- Bytes as an input. -/
+def inputOf (l : List UInt8) (h : l.length < 2 ^ 64) : Input (.ofNat l.length) :=
+  ⟨l.toArray, by rw [ofNat_nat h]; simp⟩
+
+@[simp] theorem bytesOf_input (l : List UInt8) (h : l.length < 2 ^ 64) : bytesOf (inputOf l h) = l := by
+  simp [bytesOf, inputOf]
+
+/-- A write as the linked call. -/
+def asking (more : Bool) (name : Name) (value : LeanBoot.Variables.Value) (hn : name.2.length < 2 ^ 64)
+    (hd : value.data.length < 2 ^ 64) : Ask :=
+  .set (inputOf name.2 hn) (inputOf value.data hd) name.1.1 name.1.2 (attributesOf value) more
+
+/-- The store that runs. It starts with the linked call, and each step is a linked call on words that
+hold the state, and so is a read. No program can pass 2^64 bytes, so there is nothing to run for a
+call that does. The firmware ends boot services once, and so asks for it once. -/
+noncomputable def table (c : Sizes) : LeanBoot.Variables.Machine Name where
+  State := State
+  start s := ∃ earlier, s = state (start c.words (c.mem earlier))
+  step s
+    | .write name value =>
+      if h : name.2.length < 2 ^ 64 ∧ value.data.length < 2 ^ 64 then
+        let m := (asking false name value h.1 h.2).run (c.hold s)
+        (state m, answer m = .done)
+      else (s, false)
+    | .append name value =>
+      if h : name.2.length < 2 ^ 64 ∧ value.data.length < 2 ^ 64 then
+        let m := (asking true name value h.1 h.2).run (c.hold s)
+        (state m, answer m = .done)
+      else (s, false)
+    | .exit => if s.ended then (s, false) else (state (Ask.close.run (c.hold s)), true)
+  read s name :=
+    if h : name.2.length < 2 ^ 64 then
+      (found ((Ask.find (inputOf name.2 h) name.1.1 name.1.2).run (c.hold s))).map Entry.value
+    else none
+  ended := State.ended
+  capacity := 8 * capacity (room c.words)
+
+theorem asking_did (c : Sizes) {s : State} (g : Good (room c.words) s) (more : Bool) (name : Name)
+    (value : LeanBoot.Variables.Value) (hn : name.2.length < 2 ^ 64) (hd : value.data.length < 2 ^ 64) :
+    state ((asking more name value hn hd).run (c.hold s)) =
+        (write (room c.words) s more (entryOf name value)).1 ∧
+      answer ((asking more name value hn hd).run (c.hold s)) =
+        (write (room c.words) s more (entryOf name value)).2 := by
+  have q := set_did c.real (hold_at c g) g (inputOf name.2 hn) (inputOf value.data hd) name.1.1 name.1.2
+    (attributesOf value) more
+  rw [bytesOf_input, bytesOf_input] at q
+  exact ⟨q.state.state_eq c.real, q.answer⟩
+
+theorem table_step (c : Sizes) {s : State} (g : Good (room c.words) s)
+    (call : LeanBoot.Variables.Call Name) :
+    (table c).step s call = (model (room c.words)).step s call := by
+  cases call with
+  | write name value =>
+    by_cases f : name.2.length < 2 ^ 64 ∧ value.data.length < 2 ^ 64
+    · refine (dite_eq_left f).trans (Eq.trans ?_ (ite_eq_left (show Fits (.write name value) from f)).symm)
+      have q := asking_did c g false name value f.1 f.2
+      dsimp only
+      rw [q.1, q.2]; rfl
+    · exact (dite_eq_right f).trans (ite_eq_right (show ¬ Fits (.write name value) from f)).symm
+  | append name value =>
+    by_cases f : name.2.length < 2 ^ 64 ∧ value.data.length < 2 ^ 64
+    · refine (dite_eq_left f).trans (Eq.trans ?_ (ite_eq_left (show Fits (.append name value) from f)).symm)
+      have q := asking_did c g true name value f.1 f.2
+      dsimp only
+      rw [q.1, q.2]; rfl
+    · exact (dite_eq_right f).trans (ite_eq_right (show ¬ Fits (.append name value) from f)).symm
+  | exit =>
+    refine Eq.trans ?_ (ite_eq_left (e := (s, false)) (show Fits .exit from trivial)).symm
+    show (if s.ended = true then (s, false) else (state (Ask.close.run (c.hold s)), true)) =
+      ((if s.ended = true then (s, Answer.ended) else (s.close, Answer.done)).1,
+        decide ((if s.ended = true then (s, Answer.ended) else (s.close, Answer.done)).2 = .done))
+    by_cases e : s.ended = true
+    · simp only [ite_eq_left e]; rfl
+    · simp only [ite_eq_right e]
+      rw [(close_did (hold_at c g)).1.state_eq c.real |> (show state (Ask.close.run (c.hold s)) = _ from ·)]
+      rfl
+
+theorem table_read (c : Sizes) {s : State} (g : Good (room c.words) s) (name : Name) :
+    (table c).read s name = s.read name := by
+  by_cases f : name.2.length < 2 ^ 64
+  · refine (dite_eq_left f).trans ?_
+    have q := (find_did c.real (hold_at c g) (inputOf name.2 f) name.1.1 name.1.2).2.1
+    rw [bytesOf_input] at q
+    exact congrArg (Option.map Entry.value) q
+  · refine (dite_eq_right f).trans ?_
+    have : s.find name.1 name.2 = none := by
+      unfold State.find
+      rw [find_none]
+      intro e he k
+      have v : e.size ≤ total s.entries := by
+        obtain ⟨pre, post, l⟩ := List.append_of_mem he
+        rw [l, total_append, total_cons]; omega
+      have := Nat.le_trans g.fits (Nat.sub_le _ _)
+      have r := c.real
+      unfold Real at r
+      have nm : e.name = name.2 := congrArg Prod.snd k
+      unfold Entry.size wordsFor room at *
+      rw [nm] at v; omega
+    unfold State.read; rw [this]; rfl
+
+theorem table_reach (c : Sizes) {s : State} (h : LeanBoot.Reachable (table c).start (table c).step s) :
+    LeanBoot.Reachable (model (room c.words)).start (model (room c.words)).step s := by
+  induction h with
+  | start e =>
+    obtain ⟨earlier, rfl⟩ := e
+    exact .start ((start_did _).1.state_eq c.real)
+  | step call _ ih =>
+    rw [table_step c (reach_good ih)]
+    exact .step call ih
+
+theorem table_kept (c : Sizes) : LeanBoot.Variables.Promise (table c) := by
+  have k := model_kept (room c.words)
+  have good : ∀ {s}, LeanBoot.Reachable (table c).start (table c).step s → Good (room c.words) s :=
+    fun h => reach_good (table_reach c h)
+  have eq : ∀ {s}, LeanBoot.Reachable (table c).start (table c).step s → ∀ call,
+      (table c).step s call = (model (room c.words)).step s call := fun h => table_step c (good h)
+  have rd : ∀ {s}, LeanBoot.Reachable (table c).start (table c).step s → ∀ name,
+      (table c).read s name = (model (room c.words)).read s name := fun h => table_read c (good h)
+  have rd' : ∀ {s}, LeanBoot.Reachable (table c).start (table c).step s → ∀ call name,
+      (table c).read ((table c).step s call).1 name =
+        (model (room c.words)).read ((model (room c.words)).step s call).1 name := fun h call name => by
+    rw [rd (.step call h), eq h]
+  exact {
+    reads_last_write := fun s name value r done => by
+      rw [rd' r]; exact k.reads_last_write s name value (table_reach c r) (eq r _ ▸ done)
+    reads_append := fun s name value r ne done => by
+      rw [rd' r, rd r]; exact k.reads_append s name value (table_reach c r) ne (eq r _ ▸ done)
+    others_unchanged := fun s name other value r ne => by
+      rw [rd' r, rd' r, rd r]; exact k.others_unchanged s name other value (table_reach c r) ne
+    refused_unchanged := fun s call r no => by
+      rw [eq r] at no ⊢; exact k.refused_unchanged s call (table_reach c r) no
+    within_size := fun s names r hn => by
+      have := k.within_size s names (table_reach c r) hn
+      simp only [rd r]; exact this
+    ends_at_exit := fun s => by
+      refine ⟨fun ⟨earlier, h⟩ => ?_, fun name value r => ?_⟩
+      · exact (k.ends_at_exit s).1 (h.trans ((start_did _).1.state_eq c.real))
+      · rw [eq r, eq r]; exact (k.ends_at_exit s).2 name value (table_reach c r)
+    exit_keeps_runtime := fun s name r h => by
+      rw [rd' r, rd r, eq r]; exact k.exit_keeps_runtime s name (table_reach c r) h
+    read_only_after := fun s call r h => by
+      rw [eq r]; exact k.read_only_after s call (table_reach c r) h }
+
+/-- The size that the firmware uses: 12,288 words for variables. All of them take at most 64 KiB, and
+one takes at most 32 KiB. -/
+def Sizes.firmware : Sizes := ⟨12320, by decide, by unfold Real; decide⟩
+
+end LeanBoot.Core.Variables
