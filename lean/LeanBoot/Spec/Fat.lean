@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Promises
+import LeanBoot.Promises.Spec
 
 /-!
 # FAT: what the core must answer

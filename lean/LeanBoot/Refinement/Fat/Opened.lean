@@ -1,7 +1,8 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Core.Fat
-import LeanBoot.Refinement.Text
 import LeanBoot.Spec.Fat
+import LeanBoot.Memory.Refinement
+import LeanBoot.Text.Refinement
 
 /-!
 # FAT volumes: reading the first sector

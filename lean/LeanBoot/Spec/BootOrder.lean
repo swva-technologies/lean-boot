@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Promises
+import LeanBoot.Promises.Spec
 
 /-!
 # What to boot: what the core must answer

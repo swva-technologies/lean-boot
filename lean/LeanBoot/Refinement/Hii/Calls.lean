@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Refinement.Calls
 import LeanBoot.Refinement.Hii.Lists
 import LeanBoot.Refinement.Hii.Numbers
+import LeanBoot.Refinement.DeviceTree
 
 /-!
 # Lists of packages: the calls

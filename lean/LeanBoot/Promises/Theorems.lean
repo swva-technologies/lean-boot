@@ -1,10 +1,23 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot
+import LeanBoot.Clock.Refinement
+import LeanBoot.Refinement.BootOrder
+import LeanBoot.Refinement.Devices
+import LeanBoot.Refinement.Fat
+import LeanBoot.Refinement.Handles
+import LeanBoot.Refinement.Hii
+import LeanBoot.Refinement.LoadOption
+import LeanBoot.Refinement.Loader
+import LeanBoot.Refinement.Mapping
+import LeanBoot.Refinement.MemoryMap
+import LeanBoot.Refinement.Names
+import LeanBoot.Refinement.Partition
+import LeanBoot.Refinement.Variables
+import LeanBoot.Refinement.Virtqueue
 
 /-!
 # The promises that are kept
 
-One theorem for each list of promises in `LeanBoot.Promises` that has been proved
+One theorem for each list of promises in `LeanBoot.Promises.Spec` that has been proved
 of the core that runs. A list appears here whole or not at all. The audit in
 `LeanBootAudit.Audit` counts them, and names those still open.
 -/

@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Promises
+import LeanBoot.Promises.Spec
 
 /-!
 # CRC-32: what the core must answer
@@ -18,11 +18,5 @@ def step (c : UInt32) (b : UInt8) : UInt32 :=
 
 /-- The checksum of some bytes and then of these, from that of the first ones. -/
 def goOn (before : UInt32) (bytes : List UInt8) : UInt32 := ~~~ bytes.foldl step (~~~ before)
-
-theorem goOn_start (bytes : List UInt8) : goOn 0 bytes = crc32 bytes := rfl
-
-theorem goOn_append (before : UInt32) (a b : List UInt8) :
-    goOn before (a ++ b) = goOn (goOn before a) b := by
-  simp [goOn]
 
 end LeanBoot.Spec.Crc32

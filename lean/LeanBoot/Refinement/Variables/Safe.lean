@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Spec.Variables
+import LeanBoot.Promises.Spec
 
 /-!
 # Variables: the specification keeps the promises

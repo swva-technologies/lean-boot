@@ -1,5 +1,4 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Refinement.Calls
 import LeanBoot.Refinement.Variables.Add
 import LeanBoot.Refinement.Variables.Safe
 import LeanBoot.Refinement.Variables.Shut

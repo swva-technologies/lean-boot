@@ -18,7 +18,7 @@ use std::process::Command;
 
 /// A core to link: one Lean module and what it exports.
 pub(crate) struct Core {
-    /// The module, after `LeanBoot.Core.`.
+    /// The unit: its directory in `lean/LeanBoot`.
     pub(crate) module: &'static str,
     /// Its calls: the symbol, its type in Rust and its type in C. In C, the
     /// caller's memory is a `lean_object *`.
@@ -45,12 +45,13 @@ impl Core {
         fs::create_dir_all(root.join(".lake"))?;
         let turn = fs::File::create(root.join(".lake/rust-build.lock"))?;
         turn.lock()?;
-        let module = self.module;
+        let (code, proofs) = self.modules(&root);
         run(Command::new("lake")
             .current_dir(&root)
             // The proof is built too: a core never links without it.
-            .args(["build", &format!("LeanBoot.Refinement.{module}")])
-            .arg(format!("LeanBoot.Core.{module}:c")))?;
+            .arg("build")
+            .args(proofs)
+            .arg(format!("{code}:c")))?;
         let prefix =
             run(Command::new("lake")
                 .current_dir(&root)
@@ -58,8 +59,9 @@ impl Core {
         turn.unlock()?;
 
         let tools = Path::new(prefix.trim());
-        let object = self.compile(&root, tools, &out)?;
+        let object = self.compile(&root, &code, tools, &out)?;
         self.link_alone(&root, tools, &out, &object)?;
+        let module = self.module;
         let archive = out.join(format!("liblean_boot_{module}.a"));
         if archive.exists() {
             fs::remove_file(&archive)?;
@@ -74,11 +76,35 @@ impl Core {
         Ok(())
     }
 
+    /// The Lean module of the code, and those of its proofs.
+    fn modules(&self, root: &Path) -> (String, Vec<String>) {
+        let unit = self.module;
+        let files = root.join("lean/LeanBoot").join(unit);
+        if !files.is_dir() {
+            // A unit whose files are still in one directory for each layer.
+            return (
+                format!("LeanBoot.Core.{unit}"),
+                vec![format!("LeanBoot.Refinement.{unit}")],
+            );
+        }
+        let mut proofs = vec![format!("LeanBoot.{unit}.Refinement")];
+        if files.join("Theorems.lean").exists() {
+            proofs.push(format!("LeanBoot.{unit}.Theorems"));
+        }
+        (format!("LeanBoot.{unit}.Impl"), proofs)
+    }
+
     /// Compiles the module's C, with an assertion on the type of each call.
-    fn compile(&self, root: &Path, tools: &Path, out: &Path) -> Result<PathBuf, Box<dyn Error>> {
+    fn compile(
+        &self,
+        root: &Path,
+        code: &str,
+        tools: &Path,
+        out: &Path,
+    ) -> Result<PathBuf, Box<dyn Error>> {
         let generated = root
-            .join(".lake/build/ir/LeanBoot/Core")
-            .join(self.module)
+            .join(".lake/build/ir")
+            .join(code.replace('.', "/"))
             .with_extension("c");
         let mut source = format!("#include \"{}\"\n", generated.display());
         for (name, _, c) in self.calls {

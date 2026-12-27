@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Dates, and the seconds that a clock counts.
 //!
-//! The answers come from Lean code, `LeanBoot.Core.Clock`, that `build.rs` compiles and links.
-//! It is proved to do what `LeanBoot.Spec.Clock` says: every number of seconds has one date that
+//! The answers come from Lean code, `LeanBoot.Clock.Impl`, that `build.rs` compiles and links.
+//! It is proved to do what `LeanBoot.Clock.Spec` says: every number of seconds has one date that
 //! exists, and that date gives the same number.
 
 #![no_std]

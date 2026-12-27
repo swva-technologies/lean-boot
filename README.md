@@ -13,7 +13,7 @@ Raspberry Pi 5, seLe4n or Odo.
 
 | Attribute | Value |
 |-----------|-------|
-| Version | `0.10.0` |
+| Version | `0.10.1` |
 | Status | steps 1 to 9 of 11 are done. Steps 10 and 11, Secure Boot and persistent variables, are [designed](planning/SECURE_BOOT_AND_VARIABLES.md) and not built. Unmodified cloud images of Debian 13, Ubuntu 24.04 and Fedora 45 start through shim and GRUB to a login prompt, on QEMU, also with devices that are confined to a pool or a window. Not run on Odo or on hardware yet. A Linux kernel also starts by its EFI stub. The promises of every core are proved. [`HANDBACK.md`](docs/HANDBACK.md) has what Odo needs, and what is trusted |
 | Target | AArch64 at EL1, GICv2, virtio-mmio, described by a device tree |
 | Specifications | UEFI 2.11, reduced to EBBR 2.4.0; the differences are listed |
@@ -21,9 +21,9 @@ Raspberry Pi 5, seLe4n or Odo.
 
 ## Where to start
 
-- [`lean/LeanBoot/Promises.lean`](lean/LeanBoot/Promises.lean): every theorem the
+- [`lean/LeanBoot/Promises/Spec.lean`](lean/LeanBoot/Promises/Spec.lean): every theorem the
   project exists to prove, as a statement that can be read without a proof.
-  [`Kept.lean`](lean/LeanBootAudit/Kept.lean) lists those that are proved.
+  [`Promises/Theorems.lean`](lean/LeanBoot/Promises/Theorems.lean) lists those that are proved.
 - [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md): who the attackers are, what is
   proved against them, what is trusted, and where the proofs stop.
 - [`docs/PLATFORM_CONTRACT.md`](docs/PLATFORM_CONTRACT.md): the exact machine the

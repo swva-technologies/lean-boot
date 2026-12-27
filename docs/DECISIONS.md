@@ -39,7 +39,7 @@ them by saying so. Numbers are never reused.
 | D30 | What is mapped, and with which rights, is decided by a proved core, before step 5 | Maintainer |
 | D31 | That core writes the page tables itself. Only the entry that names a new table is stored by its caller | Default |
 | D32 | A device whose pages hold any byte of RAM, or of the firmware, is refused. At most 256 ranges of RAM are taken | Default |
-| D33 | What a virtio device states of itself is judged by a proved core of its own, and `Promises.lean` gained a list for it. The same core reads the keys of a terminal | Default |
+| D33 | What a virtio device states of itself is judged by a proved core of its own, and the promises gained a list for it. The same core reads the keys of a terminal | Default |
 | D34 | Up to four disks, one console and one source of entropy are used. Each has an area of whole pages of its own | Default |
 | D35 | While the firmware waits for a device it sleeps, with interrupts masked, and handles them itself | Default |
 | D36 | A device that does nothing for 10 seconds while it has work is reset, and the call fails. For the console it is 1 second, and the text is lost | Default |
@@ -56,7 +56,7 @@ them by saying so. Numbers are never reused.
 | D47 | A disk that a program has written to is looked at again, so new partitions and file systems show without a restart | Maintainer |
 | D48 | The runtime services are a small program of their own, which the image holds as a file. It holds no address, and a program's own runtime driver cannot go on at new addresses | Default |
 | D49 | The clock is a PL031. A proved core of its own turns seconds into dates and back | Default |
-| D50 | Load options are read by a proved core of their own, and `Promises.lean` gained a list for it. Where UEFI leaves something open about booting, the firmware does what EDK II does | Default |
+| D50 | Load options are read by a proved core of their own, and the promises gained a list for it. Where UEFI leaves something open about booting, the firmware does what EDK II does | Default |
 | D51 | A program is loaded at a multiple of the alignment that it states | Default |
 | D52 | The runtime services never use the register x18, and a gate reads their machine code to see it | Default |
 | D53 | The HII database and string protocols are built in step 7 | Maintainer |
@@ -75,6 +75,7 @@ them by saying so. Numbers are never reused.
 | D66 | A device's area may lie in a window that one entry of the tree's reservation block covers whole. Nothing else is given out of the reservation block | Maintainer |
 | D67 | The three distributions also start on a QEMU 8.2.2 that is built here with a few lines more, whose virtio devices refuse addresses outside of one range. Its source is pinned by URL and SHA-256. Meson, Ninja, pkg-config and the headers of GLib and libfdt are allowed tools for it | Default |
 | D68 | The disk for variables needs a pool of its own. The runtime part never uses a window | Maintainer |
+| D69 | The Lean files are laid out as in every Lean project of the family: a directory for each unit, with `Spec`, `Impl`, `Refinement` and `Theorems` | Maintainer |
 
 ## D2 — How a core is linked
 
@@ -362,7 +363,7 @@ of many can be changed.
 
 In version 0.8.0 checked Rust read the packages that programs give the HII database. That broke the rule
 that Rust does not decide on outside data. The maintainer decided on 25 December 2026 to have
-the reading proved, here and not in a project of its own. `Promises.lean` gained the list `Hii.Promise`
+the reading proved, here and not in a project of its own. The promises gained the list `Hii.Promise`
 for it, and no older promise changed.
 
 The core says whether a list is taken, where each package, string, font and keyboard layout is, and what a
@@ -417,6 +418,16 @@ QEMU's virtio devices over MMIO reach all of RAM. In the changed one each has an
 range in it. The script puts the lines into the released source at places that it finds by their text, and
 stops if one is not there. So no code of QEMU's is in this repository. Only the machine and the devices of the tests are
 built, which takes about a minute on four processors.
+
+## D69 — One layout
+
+A definition or statement goes to `Spec`, code that runs to `Impl`, what the proof of a linked call rests on to `Refinement`,
+and every other proof to `Theorems`. A definition or a tactic that only proofs use stands beside them. The promises
+span units, so they are a unit of their own, and stay in one file.
+
+The tests run the specifications, so those stay runnable. What must not happen is that a specification is linked. The audit of
+the compiled form follows each exported call, by what it runs and by what it is made of, and refuses all that is not in an
+`Impl` file. The second part is needed because the compiler writes small definitions out where they are used.
 
 ## Open points that need no answer now
 

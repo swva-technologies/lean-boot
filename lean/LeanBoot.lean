@@ -1,10 +1,24 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Promises
+import LeanBoot.Promises.Spec
+import LeanBoot.Promises.Theorems
+import LeanBoot.Memory.Impl
+import LeanBoot.Memory.Refinement
+import LeanBoot.Rows.Impl
+import LeanBoot.Rows.Refinement
+import LeanBoot.Text.Impl
+import LeanBoot.Text.Refinement
+import LeanBoot.Text.Theorems
+import LeanBoot.Crc32.Spec
+import LeanBoot.Crc32.Impl
+import LeanBoot.Crc32.Refinement
+import LeanBoot.Crc32.Theorems
+import LeanBoot.Clock.Spec
+import LeanBoot.Clock.Impl
+import LeanBoot.Clock.Refinement
+import LeanBoot.Clock.Theorems
 import LeanBoot.Spec.DeviceTree
 import LeanBoot.Core.DeviceTree
 import LeanBoot.Refinement.DeviceTree
-import LeanBoot.Core.Rows
-import LeanBoot.Refinement.Rows
 import LeanBoot.Spec.MemoryMap
 import LeanBoot.Core.MemoryMap
 import LeanBoot.Refinement.MemoryMap
@@ -23,9 +37,6 @@ import LeanBoot.Refinement.Virtqueue
 import LeanBoot.Spec.Devices
 import LeanBoot.Core.Devices
 import LeanBoot.Refinement.Devices
-import LeanBoot.Spec.Crc32
-import LeanBoot.Core.Crc32
-import LeanBoot.Refinement.Crc32
 import LeanBoot.Spec.Partition
 import LeanBoot.Core.Partition
 import LeanBoot.Refinement.Partition
@@ -44,9 +55,6 @@ import LeanBoot.Refinement.BootOrder
 import LeanBoot.Spec.LoadOption
 import LeanBoot.Core.LoadOption
 import LeanBoot.Refinement.LoadOption
-import LeanBoot.Spec.Clock
-import LeanBoot.Core.Clock
-import LeanBoot.Refinement.Clock
 import LeanBoot.Spec.Hii
 import LeanBoot.Core.Hii
 import LeanBoot.Refinement.Hii

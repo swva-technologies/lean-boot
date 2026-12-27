@@ -1,5 +1,4 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Promises
 
 /-!
 # Variables: what the core must answer

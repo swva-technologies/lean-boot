@@ -1,7 +1,8 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Core.Hii
-import LeanBoot.Refinement.Text
 import LeanBoot.Spec.Hii
+import LeanBoot.Memory.Refinement
+import LeanBoot.Text.Refinement
 
 /-!
 # Texts: passing some of them

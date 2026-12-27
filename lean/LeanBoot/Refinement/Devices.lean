@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Core.Devices
 import LeanBoot.Spec.Devices
+import LeanBoot.Promises.Spec
 
 /-!
 # What devices say: the code that runs answers what the specification says

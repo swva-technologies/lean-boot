@@ -1,6 +1,5 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Core.Mapping
-import LeanBoot.Refinement.Rows
 import LeanBoot.Spec.Mapping
 
 /-!

@@ -1,7 +1,8 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Core.Variables
-import LeanBoot.Refinement.Text
 import LeanBoot.Spec.Variables
+import LeanBoot.Memory.Refinement
+import LeanBoot.Text.Refinement
 
 /-!
 # Variables: what their words hold

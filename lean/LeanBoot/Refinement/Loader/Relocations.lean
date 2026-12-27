@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Core.Loader
 import LeanBoot.Spec.Loader
-import LeanBoot.Refinement.Rows
-import LeanBoot.Refinement.Text
+import LeanBoot.Memory.Refinement
+import LeanBoot.Text.Refinement
 
 /-!
 # Program loader: walking the table of relocations

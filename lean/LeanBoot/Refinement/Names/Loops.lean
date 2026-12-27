@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Core.Names
-import LeanBoot.Refinement.Calls
 import LeanBoot.Spec.Names
+import LeanBoot.Memory.Refinement
 
 /-!
 # Directories: the loops

@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Core.Handles
 import LeanBoot.Refinement.Handles.Safe
-import LeanBoot.Refinement.Rows
+import LeanBoot.Rows.Refinement
 
 /-!
 # Handles and protocols: the core that runs keeps the promises

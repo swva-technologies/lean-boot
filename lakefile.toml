@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 name = "LeanBoot"
-version = "0.10.0"
+version = "0.10.1"
 defaultTargets = ["LeanBoot", "LeanBootAudit"]
 srcDir = "lean"
 
@@ -12,5 +12,5 @@ leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, warningAsErro
 # Building this library checks the one above.
 [[lean_lib]]
 name = "LeanBootAudit"
-roots = ["LeanBootAudit.Audit", "LeanBootAudit.Compiled", "LeanBootAudit.Examples", "LeanBootAudit.Kept"]
+roots = ["LeanBootAudit.Audit", "LeanBootAudit.Compiled", "LeanBootAudit.Examples", "LeanBootAudit.Layout"]
 leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, warningAsError = true, linter.missingDocs = true }

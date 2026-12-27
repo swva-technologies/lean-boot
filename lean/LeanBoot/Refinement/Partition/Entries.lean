@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Core.Partition
-import LeanBoot.Refinement.Rows
-import LeanBoot.Refinement.Text
 import LeanBoot.Spec.Partition
+import LeanBoot.Rows.Refinement
+import LeanBoot.Text.Refinement
 
 /-!
 # Partition tables: one entry after the other

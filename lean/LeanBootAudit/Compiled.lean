@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import Lean
 import LeanBoot
+import LeanBootAudit.Layout
 
 /-!
 # Audit of what the cores compile to
@@ -16,6 +17,8 @@ allowed, and anything this file does not recognise is refused:
   core, which would read 0.
 * **No recursion but the shared loop.** `LeanBoot.Core.loop` counts its rounds, so no work
   that grows with the input escapes the count.
+* **Nothing from outside an `Impl` file.** Every compiled definition that a core is made of is
+  in one, so what a core runs is never a specification or part of a proof.
 
 It starts from the exported functions, since nothing else is linked: the build links
 each core by itself and drops the rest.
@@ -104,6 +107,34 @@ def judge (env : Environment) (exported : List Name) : Nat × List String :=
     (shape ++ if again then ["recurses, but not by the shared loop"] else []).map (s!"{f} {·}")
   (core.size, wrong)
 
+/-- The module that holds each compiled function of this project. -/
+def homes (env : Environment) : NameMap Name := Id.run do
+  let mut found := {}
+  for h : i in [0:env.header.moduleNames.size] do
+    let module := env.header.moduleNames[i]
+    if module.getRoot == `LeanBoot then
+      for d in declMapExt.getModuleIREntries env i ++ declMapExt.getModuleEntries env i do
+        found := found.insert d.name module
+  return found
+
+/-- The definitions that a definition is made of, itself included, without going into
+proofs. The compiler writes a small one out where it is used, so its compiled form does not name it. -/
+partial def parts (env : Environment) (seen : NameSet) (f : Name) : NameSet :=
+  if seen.contains f then seen else
+    match env.find? f with
+    | some (.defnInfo d) => d.value.getUsedConstants.foldl (parts env) (seen.insert f)
+    | _ => seen
+
+/-- The compiled functions that some exported ones run or are made of, and that are of this
+project but not in an `Impl` file. -/
+def misplaced (env : Environment) (exported : List Name) : List String :=
+  let homes := homes env
+  let run := (reach env exported).toList.map fun f => (f, homes.find? f)
+  let made := (exported.foldl (parts env) {}).toList.filterMap fun f => (homes.find? f).map ((f, some ·))
+  (run ++ made).eraseDups.filterMap fun (f, home) =>
+    if home.bind role? == some .impl then none
+    else some s!"{f} is linked, and is in {home.getD .anonymous}, not in an `Impl` file"
+
 /-- Builds a list cell. -/
 def plantedCell (x : UInt64) : List UInt64 := [x]
 
@@ -151,9 +182,10 @@ run_cmd do
         if isExport env decl then exported := decl :: exported
   if exported.isEmpty then throwError "no exported core found: the audit read nothing"
   let (size, wrong) := judge env exported
+  let wrong := wrong ++ misplaced env exported
   unless wrong.isEmpty do
     throwError m!"compiled-core audit failed:\n{"\n".intercalate wrong}"
   logInfo m!"compiled-core audit: {exported.length} exported calls reach {size} functions, \
-    with no allocation, no reference count and no loop but the shared one"
+    all in `Impl` files, with no allocation, no reference count and no loop but the shared one"
 
 end LeanBootAudit

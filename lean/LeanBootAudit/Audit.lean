@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import Lean
 import LeanBoot
-import LeanBootAudit.Kept
+import LeanBootAudit.Layout
 
 /-!
 # Audit
@@ -9,15 +9,17 @@ import LeanBootAudit.Kept
 Elaborating this file fails unless all of this holds, read from Lean's own
 environment and never from source text:
 
-* **Axioms.** Every declaration in a `LeanBoot` module and in `Kept` rests on
-  `propext`, `Classical.choice` and `Quot.sound` at most. That rules out `sorry`, a
-  stray `axiom` and `native_decide`.
+* **Axioms.** Every declaration in a `LeanBoot` module rests on `propext`,
+  `Classical.choice` and `Quot.sound` at most. That rules out `sorry`, a stray
+  `axiom` and `native_decide`.
 * **Imports.** Everything a `LeanBoot` module reaches is `Init`, `Std` or `LeanBoot`.
-* **Layers.** The promises import nothing of this project. A specification
-  imports no core and no proof. A module in no known layer is refused.
-* **Kept promises.** A theorem in `Kept` that concludes a promise assumes nothing, and
-  what it is about is built from code in `LeanBoot.Core`. So neither a promise taken as
-  a hypothesis nor a stand-in for a core counts as kept.
+* **Layout.** Every module has a role by `LeanBootAudit.Layout`, and imports only what its
+  role may. So a specification rests on no code and no proof, and nothing but `Theorems` rests
+  on `Theorems`. A file beside a directory of its name only imports what is in there.
+* **Promises.** Their statements import nothing of this project.
+* **Kept promises.** A theorem in `Promises/Theorems.lean` that concludes a promise assumes
+  nothing, and what it is about is built from code in an `Impl` file. So neither a promise
+  taken as a hypothesis nor a stand-in for a core counts as kept.
 * **Coverage.** Every file under `lean/LeanBoot/` is a module this audit loaded.
 
 It also reports how many linked calls keep `Core.Promise`, which each one owes, and which
@@ -32,16 +34,6 @@ open Lean Elab Command
 
 /-- The axioms a proof may rest on. -/
 def allowedAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
-
-/-- The layer of a `LeanBoot` module, or `none` in no known layer. -/
-def moduleLayer? : Name → Option Nat
-  | `LeanBoot => some 4
-  | `LeanBoot.Promises => some 0
-  | n => match n.components with
-    | `LeanBoot :: `Spec :: _ => some 1
-    | `LeanBoot :: `Core :: _ => some 2
-    | `LeanBoot :: `Refinement :: _ => some 3
-    | _ => none
 
 /-- The module a source path under `root` names. -/
 def moduleOfPath (root path : System.FilePath) : Name :=
@@ -59,15 +51,15 @@ def isPromiseName : Name → Bool
   | .str _ s => s.endsWith "Promise"
   | _ => false
 
-/-- Whether a declaration is built from one in a `LeanBoot.Core` module, looking through
-every `LeanBoot` declaration it uses. -/
+/-- Whether a declaration is built from one in an `Impl` file, looking through every
+ `LeanBoot` declaration it uses. -/
 partial def usesCore (env : Environment) (decl : Name) : StateM NameSet Bool := do
   if (← get).contains decl then return false
   modify (·.insert decl)
   let some idx := env.getModuleIdxFor? decl | return false
   let home := env.header.moduleNames[idx]!
-  if (`LeanBoot.Core).isPrefixOf home then return true
-  unless home.getRoot == `LeanBoot || home == `LeanBootAudit.Kept do return false
+  unless home.getRoot == `LeanBoot do return false
+  if role? home == some .impl then return true
   let some value := (env.find? decl).bind (·.value?) | return false
   value.getUsedConstants.anyM (usesCore env)
 
@@ -107,8 +99,7 @@ run_cmd do
   for i in (List.range names.size).reverse do
     let name := names[i]!
     let data := env.header.moduleData[i]!
-    if name == `LeanBootAudit.Kept then
-      decls := decls ++ data.constNames
+    if name == `LeanBoot.Promises.Theorems then
       for decl in data.constNames do
         if let some (.thmInfo t) := env.find? decl then
           let about := subject t.type
@@ -128,16 +119,23 @@ run_cmd do
       violations := violations.push s!"{name} is reachable from LeanBoot"
     unless mine do continue
     decls := decls ++ data.constNames
-    if name == `LeanBoot.Promises then
+    if name == `LeanBoot.Promises.Spec then
       promised := data.constNames.filter fun n =>
         isPromiseName n && isStructure env n && n != ``LeanBoot.Core.Promise
-    let some layer := moduleLayer? name
-      | violations := violations.push s!"{name} is in no known layer"
-        continue
+    if (role? name).isNone then
+      violations := violations.push s!"{name} is outside the layout"
+      continue
     for imp in data.imports do
-      if let some l := moduleLayer? imp.module then
-        if l > layer || (layer == 0) then
-          violations := violations.push s!"{name} imports {imp.module} from a layer it may not"
+      if imp.module.getRoot == `LeanBoot && !mayImport name imp.module then
+        violations := violations.push s!"{name} may not import {imp.module}"
+      if imp.module.getRoot == `LeanBoot && name == `LeanBoot.Promises.Spec then
+        violations := violations.push s!"the promises rest on {imp.module}"
+    if (oldUnit? name).isNone && name != `LeanBoot && names.any (·.getPrefix == name) then
+      unless data.constNames.isEmpty && data.imports.all (fun i => i.module == `Init || i.module.getPrefix == name) do
+        violations := violations.push s!"{name} has a directory, and does more than import what is in there"
+  for unit in notMoved do
+    unless names.any (oldUnit? · == some unit) do
+      violations := violations.push s!"{unit} has moved, and is still on the list of those that have not"
   -- One traversal shared by all declarations; only if it meets a forbidden axiom
   -- is each declaration asked on its own, to name the culprits.
   let (_, _, found) := (decls.forM (gatherAxioms env)).run ({}, {})

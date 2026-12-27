@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Refinement.Loader.Relocations
+import LeanBoot.Rows.Refinement
 
 /-!
 # Program loader: reading the sections

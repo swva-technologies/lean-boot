@@ -13,28 +13,32 @@ fn main() -> Result<(), Box<dyn Error>> {
     let root = here.join("../..").canonicalize()?;
     let out = PathBuf::from(env::var("OUT_DIR")?);
     let script = here.join("image.ld");
-    for input in [&root.join("lean/LeanBoot/Spec"), &script] {
+    for input in [&root.join("lean/LeanBoot"), &script] {
         println!("cargo::rerun-if-changed={}", input.display());
     }
     for (module, generator, vectors) in [
-        ("DeviceTree", "TreeVectors.lean", "tree.vectors"),
-        ("MemoryMap", "MemoryVectors.lean", "memory.vectors"),
-        ("Handles", "HandleVectors.lean", "handles.vectors"),
-        ("Mapping", "MappingVectors.lean", "mapping.vectors"),
-        ("Loader", "ProgramVectors.lean", "programs.vectors"),
-        ("Virtqueue", "QueueVectors.lean", "queue.vectors"),
-        ("Devices", "DeviceVectors.lean", "devices.vectors"),
-        ("Crc32", "PartitionVectors.lean", "partitions.vectors"),
-        ("Fat", "FatVectors.lean", "volumes.vectors"),
-        ("Names", "NameVectors.lean", "names.vectors"),
-        ("Variables", "VariableVectors.lean", "variables.vectors"),
-        ("BootOrder", "BootVectors.lean", "boot.vectors"),
-        ("Hii", "PackageVectors.lean", "packages.vectors"),
+        ("Spec.DeviceTree", "TreeVectors.lean", "tree.vectors"),
+        ("Spec.MemoryMap", "MemoryVectors.lean", "memory.vectors"),
+        ("Spec.Handles", "HandleVectors.lean", "handles.vectors"),
+        ("Spec.Mapping", "MappingVectors.lean", "mapping.vectors"),
+        ("Spec.Loader", "ProgramVectors.lean", "programs.vectors"),
+        ("Spec.Virtqueue", "QueueVectors.lean", "queue.vectors"),
+        ("Spec.Devices", "DeviceVectors.lean", "devices.vectors"),
+        ("Crc32.Spec", "PartitionVectors.lean", "partitions.vectors"),
+        ("Spec.Fat", "FatVectors.lean", "volumes.vectors"),
+        ("Spec.Names", "NameVectors.lean", "names.vectors"),
+        (
+            "Spec.Variables",
+            "VariableVectors.lean",
+            "variables.vectors",
+        ),
+        ("Spec.BootOrder", "BootVectors.lean", "boot.vectors"),
+        ("Spec.Hii", "PackageVectors.lean", "packages.vectors"),
     ] {
         let generator = here.join(generator);
         println!("cargo::rerun-if-changed={}", generator.display());
         // The rest of what a generator imports is built with it.
-        lake(&root, &["build", &format!("LeanBoot.Spec.{module}")])?;
+        lake(&root, &["build", &format!("LeanBoot.{module}")])?;
         let generator = generator.to_str().ok_or("the path is not UTF-8")?;
         let made = lake(&root, &["env", "lean", "--run", generator])?;
         fs::write(out.join(vectors), made)?;

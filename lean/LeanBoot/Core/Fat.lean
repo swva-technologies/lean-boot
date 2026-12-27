@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Core.Text
+import LeanBoot.Text.Impl
 
 /-!
 # FAT volumes and chains: the code that runs

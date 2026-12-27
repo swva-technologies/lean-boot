@@ -1,7 +1,108 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Core.Clock
-import LeanBoot.Refinement.Calls
-import LeanBoot.Refinement.Clock.Right
+import LeanBoot.Clock.Impl
+import LeanBoot.Clock.Spec
+import LeanBoot.Memory.Refinement
+import LeanBoot.Promises.Spec
+
+/-!
+# The clock: dates and moments go together
+
+Nothing in this part is about the running code. Every moment that the clock can count to has one valid
+date, and `date` is it. `LeanBoot.Clock.Theorems` has the last steps to that.
+-/
+
+namespace LeanBoot.Spec.Clock
+
+/-- The first `k` lengths together, from number `from_` on. -/
+def before (length : Nat → Nat) (from_ k : Nat) : Nat := ((List.range k).map fun i => length (from_ + i)).sum
+
+@[simp] theorem before_zero (length : Nat → Nat) (from_ : Nat) : before length from_ 0 = 0 := rfl
+
+theorem before_succ (length : Nat → Nat) (from_ k : Nat) :
+    before length from_ (k + 1) = before length from_ k + length (from_ + k) := by
+  simp [before, List.range_succ]
+
+theorem before_cons (length : Nat → Nat) (from_ k : Nat) :
+    before length from_ (k + 1) = length from_ + before length (from_ + 1) k := by
+  induction k with
+  | zero => simp [before_succ]
+  | succ k ih =>
+    rw [before_succ, ih, before_succ, show from_ + (k + 1) = from_ + 1 + k by omega]; omega
+
+theorem before_mono (length : Nat → Nat) (from_ : Nat) {k k' : Nat} (h : k ≤ k') :
+    before length from_ k ≤ before length from_ k' := by
+  induction h with
+  | refl => exact Nat.le_refl _
+  | step _ ih => rw [before_succ]; omega
+
+theorem off_right (length : Nat → Nat) : ∀ most from_ days, ∃ k ≤ most,
+    (off length most from_ days).1 = from_ + k ∧
+      before length from_ k + (off length most from_ days).2 = days ∧
+      (k < most → (off length most from_ days).2 < length (from_ + k)) := by
+  intro most
+  induction most with
+  | zero => intro from_ days; exact ⟨0, Nat.le_refl _, rfl, by simp [off], fun h => absurd h (by omega)⟩
+  | succ most ih =>
+    intro from_ days
+    unfold off
+    by_cases c : days < length from_
+    · rw [ite_eq_left c]
+      exact ⟨0, Nat.zero_le _, rfl, by simp, fun _ => c⟩
+    · rw [ite_eq_right c]
+      obtain ⟨k, h1, h2, h3, h4⟩ := ih (from_ + 1) (days - length from_)
+      refine ⟨k + 1, by omega, by rw [h2]; omega, by rw [before_cons]; omega, fun h => ?_⟩
+      rw [show from_ + (k + 1) = from_ + 1 + k by omega]; exact h4 (by omega)
+
+theorem months_together (year : Nat) : before (monthDays year) 1 12 = yearDays year := by
+  unfold yearDays
+  cases c : leap year <;> simp [before, List.range, List.range.loop, monthDays, c]
+
+theorem yearDays_le (year : Nat) : 365 ≤ yearDays year ∧ yearDays year ≤ 366 := by
+  unfold yearDays; split <;> omega
+
+theorem years_together : before yearDays 1970 137 = 50038 := by decide +kernel
+
+/-- The parts of the date of a moment. -/
+theorem date_parts {seconds : Nat} (h : seconds < 2 ^ 32) : ∃ y month rest, y < 137 ∧ month < 12 ∧
+    rest < monthDays (1970 + y) (1 + month) ∧
+    before yearDays 1970 y + (before (monthDays (1970 + y)) 1 month + rest) = seconds / 86400 ∧
+    off yearDays 137 1970 (seconds / 86400) =
+      (1970 + y, before (monthDays (1970 + y)) 1 month + rest) ∧
+    off (monthDays (1970 + y)) 11 1 (before (monthDays (1970 + y)) 1 month + rest) = (1 + month, rest) := by
+  obtain ⟨y, y1, y2, y3, y4⟩ := off_right yearDays 137 1970 (seconds / 86400)
+  have y5 : y < 137 := by
+    rcases Nat.lt_or_ge y 137 with c | c
+    · exact c
+    · have : y = 137 := by omega
+      rw [this, years_together] at y3; omega
+  have y6 := y4 y5
+  generalize off yearDays 137 1970 (seconds / 86400) = r at y2 y3 y6
+  obtain ⟨r1, r2⟩ := r
+  dsimp only at y2 y3 y6
+  subst y2
+  obtain ⟨k, k1, k2, k3, k4⟩ := off_right (monthDays (1970 + y)) 11 1 r2
+  have k5 : (off (monthDays (1970 + y)) 11 1 r2).2 < monthDays (1970 + y) (1 + k) := by
+    rcases Nat.lt_or_ge k 11 with c | c
+    · exact k4 c
+    · have : k = 11 := by omega
+      subst this
+      have := months_together (1970 + y)
+      rw [before_succ] at this; omega
+  refine ⟨y, k, (off (monthDays (1970 + y)) 11 1 r2).2, y5, by omega, k5, by rw [k3]; exact y3,
+    by rw [k3], ?_⟩
+  rw [k3, ← k2]
+
+theorem seconds_eq (d : Date) : d.seconds = (before yearDays 1970 (d.year - 1970) +
+    before (monthDays d.year) 1 (d.month - 1) + (d.day - 1)) * 86400 + d.hour * 3600 + d.minute * 60 +
+      d.second := rfl
+
+/-- The clock counts too far for a later year. -/
+theorem late {d : Date} (h : 2106 < d.year) : 2 ^ 32 ≤ d.seconds := by
+  have := before_mono yearDays 1970 (show 137 ≤ d.year - 1970 by omega)
+  rw [years_together] at this
+  rw [seconds_eq]; omega
+
+end LeanBoot.Spec.Clock
 
 /-!
 # The clock: the core keeps its promises
@@ -20,9 +121,6 @@ theorem plus {a b : UInt64} (h : a.toNat + b.toNat < 2 ^ 64) : (a + b).toNat = a
 theorem less {a b : UInt64} (h : b.toNat ≤ a.toNat) : (a - b).toNat = a.toNat - b.toNat := by
   have := a.toNat_lt; have := b.toNat_lt
   rw [UInt64.toNat_sub]; omega
-
-theorem seven_eq : (7 : UInt64).toNat = 7 := rfl
-theorem eight_eq : (8 : UInt64).toNat = 8 := rfl
 
 /-! ## Lengths -/
 

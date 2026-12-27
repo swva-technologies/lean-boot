@@ -1,13 +1,13 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Core.Crc32
-import LeanBoot.Refinement.Calls
-import LeanBoot.Spec.Crc32
+import LeanBoot.Crc32.Impl
+import LeanBoot.Crc32.Spec
+import LeanBoot.Refinement.DeviceTree
 
 /-!
 # CRC-32: the core keeps its promises
 
-`updater` is the linked call beside its specification. `checksum` is what the firmware makes of
-it: the checksum of several pieces of memory, one call for each.
+`updater` is the linked call beside its specification. `LeanBoot.Crc32.Theorems` has what the firmware
+makes of it.
 -/
 
 namespace LeanBoot.Core
@@ -107,34 +107,6 @@ theorem updater_kept : updater.Promise where
   bounded s i := by
     have := (update_did (input s.bytes i.1) (s.mem i.2)).2
     exact Nat.le_trans this (Nat.le_of_eq (Nat.zero_add _))
-
-/-- The checksum of some pieces of memory, one after the other, each less than 2^64 bytes
-long. The firmware makes one call for each. -/
-noncomputable def checksum (pieces : List Bytes) : UInt64 :=
-  pieces.foldl (init := 0) fun c piece =>
-    updater.running ⟨UInt64.ofNat piece.size, 32, by decide⟩ (piece.byte, fun _ => c)
-
-theorem checksum_eq {pieces : List Bytes} (small : ∀ p ∈ pieces, p.size < 2 ^ 64) :
-    checksum pieces = (crc32 (pieces.flatMap fun p => p.slice 0 p.size)).toUInt64 := by
-  have go : ∀ (pieces : List Bytes) (c : UInt32), (∀ p ∈ pieces, p.size < 2 ^ 64) →
-      pieces.foldl (init := c.toUInt64) (fun c piece =>
-        updater.running ⟨UInt64.ofNat piece.size, 32, by decide⟩ (piece.byte, fun _ => c)) =
-      (Spec.Crc32.goOn c (pieces.flatMap fun p => p.slice 0 p.size)).toUInt64 := by
-    intro pieces
-    induction pieces with
-    | nil => intro c _; simp [Spec.Crc32.goOn]
-    | cons p ps ih =>
-      intro c h
-      have e : (UInt64.ofNat p.size).toNat = p.size := by
-        rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (h p List.mem_cons_self)]
-      have s : (bytes p.size p.byte).slice 0 p.size = p.slice 0 p.size := by
-        refine List.map_congr_left fun i hi => ?_
-        have := List.mem_range.mp hi
-        simp [bytes, this]
-      rw [List.foldl_cons, List.flatMap_cons, Spec.Crc32.goOn_append,
-        ← ih _ fun q hq => h q (List.mem_cons_of_mem _ hq), updater_kept.equal]
-      simp only [updater, e, s, UInt32.toUInt32_toUInt64]
-  exact go pieces 0 small
 
 end Crc32
 

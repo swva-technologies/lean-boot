@@ -1,11 +1,20 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Plan
 
-**Status (26 December 2026, version 0.10.0):** steps 1 to 8 are merged, with the page mapping
+**Status (26 December 2026, version 0.10.1):** steps 1 to 8 are merged, with the page mapping
 core, row 4.6, the move to Lean 4.37.1 (D38) and the core for HII packages, row 7.6. Odo pins
-`c4baabf53568e8042e1b462431ed94adf3294f66`, version 0.9.0. Step 9, the design for Secure
+`7222794c0ebe07feedf3882f55293d73aea39c95`, version 0.10.0. Step 9, the design for Secure
 Boot and persistent variables, is decided (D62 to D64), and steps 10 and 11 come from it. Neither has started.
-Version 0.10.0 adds what Odo asked for on 26 December 2026, row 8.5 (D65 to D68).
+Version 0.10.0 adds what Odo asked for on 26 December 2026, row 8.5 (D65 to D68). Since then the Lean files move to
+one layout (D69), and the image is the same but for its version number.
+
+| The move to one layout | Units | Status |
+|---|---|---|
+| 1 | Promises, Memory, Rows, Text, Clock, Crc32, and the gates | in review |
+| 2 | DeviceTree, MemoryMap, Mapping | open |
+| 3 | Handles, Loader, Hii | open |
+| 4 | Virtqueue, Devices, Partition, Fat, Names | open |
+| 5 | Variables, BootOrder, LoadOption; the list of units that have not moved goes | open |
 
 Steps run in this order. Each is one or more pull requests and starts when the one above
 is merged. A row uses only rows above it. A core goes into the firmware together with its
@@ -17,11 +26,11 @@ through its own EFI stub. Each image is pinned by URL and SHA-256.
 
 ## What every core owes
 
-1. A specification in `lean/LeanBoot/Spec/`, checked by review against the standard it reads.
-2. The running core in `Core/`, and a proof in `Refinement/` that the two agree on every
+1. A specification, `Spec.lean` in its directory of `lean/LeanBoot/`, checked by review against the standard it reads.
+2. The running core in `Impl.lean`, and a proof in `Refinement.lean` that the two agree on every
    input.
-3. Its promises from [`Promises.lean`](../lean/LeanBoot/Promises.lean), proved of the running
-   core and listed in `lean/LeanBootAudit/Kept.lean`.
+3. Its promises from [`Promises/Spec.lean`](../lean/LeanBoot/Promises/Spec.lean), proved of the running
+   core and listed in `lean/LeanBoot/Promises/Theorems.lean`.
 4. The specification's answers replayed against the linked core, on the host and on the
    emulated Cortex-A76.
 5. Inputs corrupted from a fixed seed, core against specification.
