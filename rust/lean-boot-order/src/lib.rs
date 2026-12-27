@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! What to boot, and in which order.
 //!
-//! The answers come from Lean code, `LeanBoot.Core.BootOrder`, that `build.rs` compiles and
-//! links. It is proved to do what `LeanBoot.Spec.BootOrder` says, and that a boot manager which
+//! The answers come from Lean code, `LeanBoot.BootOrder.Impl`, that `build.rs` compiles and
+//! links. It is proved to do what `LeanBoot.BootOrder.Spec` says, and that a boot manager which
 //! asks it again after each failure keeps every promise of `LeanBoot.BootOrder.Promise`.
 
 #![no_std]

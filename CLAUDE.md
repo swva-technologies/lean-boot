@@ -10,7 +10,7 @@ only: status and order of work are in `planning/PLAN.md`, decisions in
 lean-boot is a UEFI firmware that runs inside the guests of Odo, a virtual machine
 monitor for the seLe4n microkernel. It reads a disk, finds a boot loader and starts it.
 Decisions on outside data are made by cores proved in Lean and linked into Rust.
-Lean 4.37.1, workspace version `0.10.4`.
+Lean 4.37.1, workspace version `0.10.5`.
 
 ## Commands
 
@@ -46,9 +46,13 @@ scripts/measure.py         # what a start costs, for the documents
   says so. If one is false or too strong, stop and report it. Never weaken it quietly.
 - **`LeanBoot` imports only Lean core and `Std`,** and the pinned first-party libraries
   that `docs/DECISIONS.md` names. A specification never imports a core or a proof.
-- **One directory for each unit** (decision D69), with `Spec.lean`, `Impl.lean`, `Refinement.lean` and
-  `Theorems.lean`. `lean/LeanBootAudit/Layout.lean` says what each may import, and lists the units
-  still in `Spec/`, `Core/` and `Refinement/`. Never add to that list.
+- **One directory for each unit,** a thing that is specified (decision D69). `Spec.lean` has definitions and
+  statements, `Impl.lean` the code that runs, `Refinement.lean` the proof that the two agree, and
+  `Theorems.lean` everything else that is proved. Leave out a file that would be empty. A file past about
+  2,000 lines becomes a directory of its name, and then only imports what is in there.
+- **What a file may import follows from its name.** `Spec` imports only `Spec`. `Impl` and `Refinement` import
+  anything but `Theorems`. `Theorems` imports anything. All linked code is in an `Impl` file. The two audits in
+  `lean/LeanBootAudit/` hold this. If something fits none of the four files, report it. Do not add a fifth.
 - **The running code is the proved code.** A unit's specification says what a core
   does, its implementation is the code that runs, and its refinement proves that they agree. Never write a core
   a second time in Rust. The one exception is a direct Rust version in the test program,

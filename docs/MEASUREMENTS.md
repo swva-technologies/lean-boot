@@ -378,3 +378,15 @@ The whole Lean side, from nothing, on four processors, with nothing else running
 | Time of all processors | 325 s and 321 s | 326 s and 325 s |
 
 With the version number put back to 0.10.0, the image is byte for byte the one of 0.10.0, so nothing of what runs has changed.
+
+## All units in one layout (version 0.10.5)
+
+The same measurement for the whole move, taken later, when the machine was slower.
+
+| | Files as in 0.10.0 | All units moved |
+|---|---|---|
+| Time | 111.0 s and 103.0 s | 129.7 s and 121.9 s |
+| Time of all processors | 404 s and 378 s | 403 s and 375 s |
+
+The work is the same, and it takes about 19 s longer on four processors. A unit has fewer and longer files than before,
+so less of it is checked at the same time.

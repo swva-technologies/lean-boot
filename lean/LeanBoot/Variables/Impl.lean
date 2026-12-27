@@ -20,7 +20,7 @@ A variable is five words, which are the two of its GUID, how many bytes its name
 data has, and its attributes. Then come the bytes of the name and those of the data, eight in a word,
 the first one lowest, each with zeros up to a whole word.
 
-`LeanBoot.Refinement.Variables` proves that this answers what `LeanBoot.Spec.Variables` says.
+`LeanBoot.Variables.Refinement` proves that this answers what `LeanBoot.Variables.Spec` says.
 -/
 
 namespace LeanBoot.Core.Variables

@@ -13,7 +13,7 @@ Raspberry Pi 5, seLe4n or Odo.
 
 | Attribute | Value |
 |-----------|-------|
-| Version | `0.10.4` |
+| Version | `0.10.5` |
 | Status | steps 1 to 9 of 11 are done. Steps 10 and 11, Secure Boot and persistent variables, are [designed](planning/SECURE_BOOT_AND_VARIABLES.md) and not built. Unmodified cloud images of Debian 13, Ubuntu 24.04 and Fedora 45 start through shim and GRUB to a login prompt, on QEMU, also with devices that are confined to a pool or a window. Not run on Odo or on hardware yet. A Linux kernel also starts by its EFI stub. The promises of every core are proved. [`HANDBACK.md`](docs/HANDBACK.md) has what Odo needs, and what is trusted |
 | Target | AArch64 at EL1, GICv2, virtio-mmio, described by a device tree |
 | Specifications | UEFI 2.11, reduced to EBBR 2.4.0; the differences are listed |
@@ -35,6 +35,21 @@ Raspberry Pi 5, seLe4n or Odo.
 - [`docs/MEASUREMENTS.md`](docs/MEASUREMENTS.md): instructions, sizes and proof effort.
 - [`docs/DECISIONS.md`](docs/DECISIONS.md): what was decided, and what is open.
 - [`planning/PLAN.md`](planning/PLAN.md): the order of work.
+
+## How the Lean files are laid out
+
+`lean/LeanBoot/` has one directory for each unit, a thing that is specified, such as `Fat` or `Loader`. A unit has
+up to four files:
+
+| File | Holds | May import |
+|---|---|---|
+| `Spec.lean` | definitions and statements: what the code must do | `Spec` |
+| `Impl.lean` | the code that is compiled and linked | `Spec`, `Impl`, `Refinement` |
+| `Refinement.lean` | the proof that the code does what `Spec.lean` says | `Spec`, `Impl`, `Refinement` |
+| `Theorems.lean` | everything else that is proved, the promises above all | anything |
+
+To know what a core does, its `Spec.lean` is enough. `Memory`, `Rows` and `Text` are what the cores share, and have no
+specification of their own. `lean/LeanBootAudit/` has the audits that hold the layout.
 
 ## Check it
 

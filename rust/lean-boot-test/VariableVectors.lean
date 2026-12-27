@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Spec.Variables
+import LeanBoot.Variables.Spec
 
 /-!
 Prints the lives of stores of variables, made from a fixed seed, with what the specification

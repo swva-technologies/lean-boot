@@ -80,13 +80,6 @@ impl Core {
     fn modules(&self, root: &Path) -> (String, Vec<String>) {
         let unit = self.module;
         let files = root.join("lean/LeanBoot").join(unit);
-        if !files.is_dir() {
-            // A unit whose files are still in one directory for each layer.
-            return (
-                format!("LeanBoot.Core.{unit}"),
-                vec![format!("LeanBoot.Refinement.{unit}")],
-            );
-        }
         let mut proofs = vec![format!("LeanBoot.{unit}.Refinement")];
         if files.join("Theorems.lean").exists() {
             proofs.push(format!("LeanBoot.{unit}.Theorems"));
