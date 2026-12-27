@@ -186,6 +186,8 @@ CASES = [
      COMPILED, "planted is linked, and is in LeanBoot.Clock.Spec"),
     ("no docstring", append(PROMISES, "def LeanBoot.planted : Nat := 0\n"), LEAN, "missing doc"),
     ("a wrong checksum", replace(PROMISES, "0xedb88320", "0xedb88321"), LEAN, "Crc32/Refinement.lean"),
+    ("a hash whose length lies over the end of its message",
+     replace("lean/LeanBoot/Sha256/Impl.lean", "if 56 ≤ p then", "if 57 ≤ p then"), LEAN, "Sha256/Refinement.lean"),
     ("a core that recurses by itself",
      append(CORE, "set_option linter.unusedVariables false\n" + EXPORT +
             "def planted (x : UInt64) : UInt64 :=\n"
@@ -338,6 +340,9 @@ CASES = [
     ("another answer about partitions",
      replace("rust/lean-boot-test/PartitionVectors.lean", ".error .refused => [2]", ".error .refused => [1]"),
      REPLAY, "partition tables, compiled from Lean: after"),
+    ("another hash",
+     replace("rust/lean-boot-test/HashVectors.lean", "let hash := digest message", "let hash := digest (0 :: message)"),
+     REPLAY, "SHA-256, compiled from Lean: after"),
     ("another answer about a FAT volume",
      replace("rust/lean-boot-test/FatVectors.lean", "[2, at_.cluster, at_.index]", "[2, at_.cluster, at_.index + 1]"),
      REPLAY, "FAT volumes, compiled from Lean: after"),

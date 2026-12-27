@@ -12,6 +12,10 @@ import LeanBoot.Crc32.Spec
 import LeanBoot.Crc32.Impl
 import LeanBoot.Crc32.Refinement
 import LeanBoot.Crc32.Theorems
+import LeanBoot.Sha256.Spec
+import LeanBoot.Sha256.Impl
+import LeanBoot.Sha256.Refinement
+import LeanBoot.Sha256.Theorems
 import LeanBoot.Clock.Spec
 import LeanBoot.Clock.Impl
 import LeanBoot.Clock.Refinement

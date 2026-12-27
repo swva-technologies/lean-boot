@@ -19,6 +19,20 @@ def bytesOf (l : List UInt8) : Bytes := ⟨l.length, fun i => l[i]?.getD 0⟩
 #guard Partition.crc32 "123456789".toUTF8.toList = 0xcbf43926
 #guard Partition.crc32 [] = 0
 
+/-- The hash of a text. -/
+def sha256 (text : String) : List UInt32 := (Spec.Sha256.digest text.toUTF8.toList).words
+
+-- NIST's examples of SHA-256: of one block, of two, and of messages of no bytes and of 112.
+#guard sha256 "abc" =
+  [0xba7816bf, 0x8f01cfea, 0x414140de, 0x5dae2223, 0xb00361a3, 0x96177a9c, 0xb410ff61, 0xf20015ad]
+#guard sha256 "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq" =
+  [0x248d6a61, 0xd20638b8, 0xe5c02693, 0x0c3e6039, 0xa33ce459, 0x64ff2167, 0xf6ecedd4, 0x19db06c1]
+#guard sha256 "" =
+  [0xe3b0c442, 0x98fc1c14, 0x9afbf4c8, 0x996fb924, 0x27ae41e4, 0x649b934c, 0xa495991b, 0x7852b855]
+#guard sha256 ("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmn" ++
+    "hijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu") =
+  [0xcf5b16a7, 0x78af8380, 0x036ce59e, 0x7b049237, 0x0b249b11, 0xe8f07a51, 0xafac4503, 0x7afee9d1]
+
 -- Both byte orders.
 #guard (bytesOf [0x12, 0x34, 0x56, 0x78]).little 0 4 = 0x78563412
 #guard (bytesOf [0x12, 0x34, 0x56, 0x78]).big 0 4 = 0x12345678

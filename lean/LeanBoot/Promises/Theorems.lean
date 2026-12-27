@@ -12,6 +12,7 @@ import LeanBoot.Mapping.Theorems
 import LeanBoot.MemoryMap.Theorems
 import LeanBoot.Names.Refinement
 import LeanBoot.Partition.Theorems
+import LeanBoot.Sha256.Theorems
 import LeanBoot.SmallBlocks.Theorems
 import LeanBoot.Variables.Theorems
 import LeanBoot.Virtqueue.Theorems
@@ -109,6 +110,15 @@ theorem devices_safe : Devices.Promise Core.Devices.rules := Core.Devices.rules_
 
 /-- The linked call that goes on with a checksum, whatever it was. -/
 theorem crc32_core : Core.Crc32.updater.Promise := Core.Crc32.updater_kept
+
+/-- The linked call that starts a hash. -/
+theorem sha256_start_core : Core.Sha256.starter.Promise := Core.Sha256.starter_kept
+
+/-- The linked call that goes on with a hash, wherever the message was cut. -/
+theorem sha256_update_core : Core.Sha256.adder.Promise := Core.Sha256.adder_kept
+
+/-- The linked call that ends a hash. -/
+theorem sha256_finish_core : Core.Sha256.ender.Promise := Core.Sha256.ender_kept
 
 /-- The linked call that gives the size of a GPT header. -/
 theorem gpt_size_core : Core.Partition.sizer.Promise := Core.Partition.sizer_kept

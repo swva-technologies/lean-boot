@@ -25,6 +25,7 @@ use lean_boot_variables::Vendor;
 use crate::blocks;
 use crate::boot::{self, Answers};
 use crate::handles::{self, Calls as _, Handles};
+use crate::hashes;
 use crate::mapping::{self, Calls as _};
 use crate::memory::{Calls, Linked, Maps, Prepare, Space};
 use crate::names;
@@ -37,10 +38,10 @@ use crate::variables::{self, Calls as _, Stores, Value};
 use crate::volumes::{self, Asked};
 use crate::written_memory::Written;
 use crate::{
-    BOOT, DEVICES, LOADERS, MAPPERS, MAPS, NAMES, PACKAGES, PARTITIONS, QUEUES, READERS, ROOM,
-    STORES, TABLES, VOLUMES, devices, written, written_boot, written_devices, written_handles,
-    written_mapping, written_names, written_packages, written_partitions, written_programs,
-    written_queue, written_variables, written_volumes,
+    BOOT, DEVICES, HASHES, LOADERS, MAPPERS, MAPS, NAMES, PACKAGES, PARTITIONS, QUEUES, READERS,
+    ROOM, STORES, TABLES, VOLUMES, devices, written, written_boot, written_devices,
+    written_handles, written_mapping, written_names, written_packages, written_partitions,
+    written_programs, written_queue, written_variables, written_volumes,
 };
 
 global_asm!(
@@ -98,6 +99,10 @@ extern "C" fn run() -> ! {
     good &= measure_partitions().is_some() && measure_volume().is_some();
     good &= measure_directory().is_some() && measure_boot().is_some();
     good &= measure_packages().is_some() && keep_variables();
+    for (name, hash) in HASHES {
+        good &= says("SHA-256", name, hashes::replay(hash));
+    }
+    good &= measure_hashes().is_some();
     stop(u64::from(!good))
 }
 
@@ -400,6 +405,30 @@ fn partition_calls<T: Tables>() -> Option<[u64; 2]> {
     });
     table.ok()?.2.ok()?;
     Some(counts)
+}
+
+/// Counts the instructions of hashing.
+#[inline(never)]
+fn measure_hashes() -> Option<()> {
+    let [linked, direct] = HASHES.map(|(_, hash)| hash_calls(hash));
+    writeln!(Console, "SHA-256, instructions:").ok()?;
+    let names = ["to hash 32 bytes", "to hash 1 MiB, in pieces of 4 KiB"];
+    compare(&names, &linked?, &direct?)
+}
+
+/// The instructions of each.
+fn hash_calls(hash: hashes::Hash) -> Option<[u64; 2]> {
+    let page = [0; 4096];
+    let page: &[u8] = black_box(&page);
+    let short = page.get(..32)?;
+    let mut counts = [0; 2];
+    let [one, many] = &mut counts;
+    black_box(count(one, || hash(&[short])));
+    let whole = count(many, || hash(&[page; 256]));
+    // The hash of 1 MiB of zeros, as Python's `hashlib` has it.
+    whole
+        .starts_with(&[0x30, 0xe1, 0x49, 0x55])
+        .then_some(counts)
 }
 
 /// Counts the instructions of reading a volume, and of finding a file in its table.
