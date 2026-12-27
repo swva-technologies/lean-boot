@@ -19,9 +19,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     for (module, generator, vectors) in [
         ("DeviceTree.Spec", "TreeVectors.lean", "tree.vectors"),
         ("MemoryMap.Spec", "MemoryVectors.lean", "memory.vectors"),
-        ("Spec.Handles", "HandleVectors.lean", "handles.vectors"),
+        ("Handles.Spec", "HandleVectors.lean", "handles.vectors"),
         ("Mapping.Spec", "MappingVectors.lean", "mapping.vectors"),
-        ("Spec.Loader", "ProgramVectors.lean", "programs.vectors"),
+        ("Loader.Spec", "ProgramVectors.lean", "programs.vectors"),
         ("Spec.Virtqueue", "QueueVectors.lean", "queue.vectors"),
         ("Spec.Devices", "DeviceVectors.lean", "devices.vectors"),
         ("Crc32.Spec", "PartitionVectors.lean", "partitions.vectors"),
@@ -33,7 +33,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "variables.vectors",
         ),
         ("Spec.BootOrder", "BootVectors.lean", "boot.vectors"),
-        ("Spec.Hii", "PackageVectors.lean", "packages.vectors"),
+        ("Hii.Spec", "PackageVectors.lean", "packages.vectors"),
     ] {
         let generator = here.join(generator);
         println!("cargo::rerun-if-changed={}", generator.display());

@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Spec.Hii
+import LeanBoot.Hii.Spec
 
 /-!
 Prints packages and lists of them, made from a fixed seed, with questions about them and the

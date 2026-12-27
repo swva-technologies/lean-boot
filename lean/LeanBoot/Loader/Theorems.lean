@@ -1,13 +1,77 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Refinement.Loader.Opened
-import LeanBoot.DeviceTree.Refinement.Linked
+import LeanBoot.Loader.Refinement
+
+/-!
+# Program loader: what the specification accepts
+-/
+
+namespace LeanBoot.Spec.Loader
+
+open LeanBoot.Core (little_lt)
+
+theorem walk_word {file : Bytes} {pages : Nat} : ∀ {most c o c'},
+    walk file pages most c = .word o c' → o + 8 ≤ 4096 * pages := by
+  intro most
+  induction most with
+  | zero => intro _ _ _ h; cases h
+  | succ k ih =>
+    intro c o c' h
+    unfold walk at h
+    dsimp only at h
+    split at h
+    · split at h
+      · cases h
+      · split at h
+        · exact ih h
+        · cases h
+    · split at h
+      · exact ih h
+      · split at h
+        · next c => cases h; exact c.2
+        · cases h
+
+theorem steps_word {file : Bytes} {pages : Nat} : ∀ {k c o c'},
+    steps file pages k c = .word o c' → o + 8 ≤ 4096 * pages := by
+  intro k
+  induction k with
+  | zero => intro _ _ _ h; exact walk_word h
+  | succ k ih =>
+    intro c o c' h
+    unfold steps at h
+    split at h
+    · exact ih h
+    · next x => exact absurd h (x o c')
+
+theorem opened_ok {room : Nat} {file : Bytes} {p : Program} (h : opened room file = .ok p) :
+    Laid file.size p.pages p.parts ∧ p.entry % 4 = 0 ∧ p.parts.any (·.runs p.entry) = true := by
+  unfold opened at h
+  dsimp only at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · next c =>
+      split at h
+      · cases h
+      · simp only [bind, Except.bind] at h
+        split at h
+        · cases h
+        · next ps e =>
+          split at h
+          · next d =>
+            split at h
+            · cases h
+            · cases h
+              exact ⟨(parts_ok (by omega) (by omega) e).2, d⟩
+          · cases h
+
+end LeanBoot.Spec.Loader
 
 /-!
 # Program loader: the core keeps its promises
 
-`opener` and `goer` are the two linked calls beside their specification, and `plan` is what
-the firmware carries out, made by the running code: the parts to copy, and the words to
-relocate, asked for one by one.
+`plan` is what the firmware carries out, made by the running code: the parts to copy, and the
+words to relocate, asked for one by one.
 -/
 
 namespace LeanBoot.Core.Loader
@@ -15,125 +79,6 @@ namespace LeanBoot.Core.Loader
 open LeanBoot.Spec.Loader (Cursor Next Part Program Refusal steps)
 open LeanBoot.Core.DeviceTree (bytes input input_view)
 open Rows
-
-/-- How much memory the caller hands over. -/
-structure Sizes where
-  /-- The bytes of the file. -/
-  file : UInt64
-  /-- The words for the answer. -/
-  words : UInt64
-  /-- There are 32 or more. -/
-  enough : 32 ≤ words.toNat
-
-/-- The words as the caller left them: anything at all. -/
-def Sizes.mem (s : Sizes) (earlier : Nat → UInt64) : Mem s.words :=
-  ⟨Array.ofFn fun i : Fin s.words.toNat => earlier i, by simp, s.enough, 0⟩
-
-/-- The linked call `lean_boot_loader_open` beside its specification. Its input is the file
-and what the words held before. -/
-noncomputable def opener :
-    LeanBoot.Core Sizes ((Nat → UInt8) × (Nat → UInt64)) (Except Refusal Program) where
-  specification s i := Spec.Loader.opened (room s.words) (bytes s.file.toNat i.1)
-  running s i := outcome (openCall s.file s.words (input s.file i.1) (s.mem i.2))
-  rounds s i := (openCall s.file s.words (input s.file i.1) (s.mem i.2)).rounds
-  budget s := room s.words
-
-/-- The words after a file is opened and `calls` more words to relocate are asked for. -/
-def after (s : Sizes) (t : Input s.file) (m : Mem s.words) : (calls : Nat) → Mem s.words
-  | 0 => openCall s.file s.words t m
-  | calls + 1 => nextCall s.file s.words t (after s t m calls)
-
-/-- The linked call `lean_boot_loader_next` beside its specification. Its input is the file,
-what the words held before it was opened, and how many calls were made since. After a refused
-file there is nothing to relocate. -/
-noncomputable def goer :
-    LeanBoot.Core Sizes (((Nat → UInt8) × (Nat → UInt64)) × Nat) Next where
-  specification s i :=
-    match Spec.Loader.opened (room s.words) (bytes s.file.toNat i.1.1) with
-    | .ok p => steps (bytes s.file.toNat i.1.1) p.pages i.2 p.relocations
-    | .error _ => .finished
-  running s i := shown (after s (input s.file i.1.1) (s.mem i.1.2) (i.2 + 1))
-  rounds s i := (after s (input s.file i.1.1) (s.mem i.1.2) (i.2 + 1)).rounds -
-    (after s (input s.file i.1.1) (s.mem i.1.2) i.2).rounds
-  budget s := s.file.toNat + 1
-
-theorem opener_kept : opener.Promise where
-  equal s i := by
-    have := (open_did (input s.file i.1) (s.mem i.2)).right
-    rw [input_view] at this
-    exact this
-  bounded s i := by
-    have := (open_did (input s.file i.1) (s.mem i.2)).rounds
-    exact Nat.le_trans this (Nat.le_of_eq (Nat.zero_add _))
-
-/-- What stays true from call to call. -/
-theorem after_did (s : Sizes) (t : Input s.file) (m : Mem s.words) : ∀ calls,
-    Sane s.file.toNat (cursor (after s t m calls)) ∧
-      ((after s t m calls).read 1).toNat ≤ 2 ^ 20 ∧
-      (after s t m calls).read 1 = (after s t m 0).read 1 ∧
-      shown (after s t m (calls + 1)) =
-        steps t.view ((after s t m 0).read 1).toNat calls (cursor (after s t m 0)) ∧
-      (after s t m (calls + 1)).rounds ≤ (after s t m calls).rounds + s.file.toNat + 1 := by
-  have o := open_did t m
-  have next_ : ∀ calls, Sane s.file.toNat (cursor (after s t m calls)) →
-      ((after s t m calls).read 1).toNat ≤ 2 ^ 20 →
-      Walked (after s t m calls) (after s t m (calls + 1)) t.view (Spec.Loader.next t.view
-        ((after s t m calls).read 1).toNat (cursor (after s t m calls))) :=
-    fun calls h p => walk_did t h p
-  -- The answers from any call on are the steps from where it left off.
-  have goes : ∀ calls, Sane s.file.toNat (cursor (after s t m calls)) ∧
-      ((after s t m calls).read 1).toNat ≤ 2 ^ 20 ∧
-      (after s t m calls).read 1 = (after s t m 0).read 1 ∧
-      ∀ k, steps t.view ((after s t m 0).read 1).toNat (calls + k) (cursor (after s t m 0)) =
-        steps t.view ((after s t m 0).read 1).toNat k (cursor (after s t m calls)) := by
-    intro calls
-    induction calls with
-    | zero => exact ⟨o.sane, o.few, rfl, fun k => by rw [Nat.zero_add]⟩
-    | succ calls ih =>
-      obtain ⟨sane, few, same, e⟩ := ih
-      have d := next_ calls sane few
-      refine ⟨d.sane, by rw [d.pages]; exact few, d.pages.trans same, fun k => ?_⟩
-      rw [show calls + 1 + k = calls + (k + 1) by omega, e]
-      rw [same] at d
-      have stays := d.stays
-      have shows := d.shows
-      rw [same] at stays
-      generalize hx : Spec.Loader.next t.view ((after s t m 0).read 1).toNat
-        (cursor (after s t m calls)) = x at shows stays
-      cases x with
-      | word o c =>
-        rw [shows.2.2]
-        simp only [steps, hx]
-      | finished =>
-        rw [Spec.Loader.steps_last hx (by simp), Spec.Loader.steps_last (stays (by simp) _)
-          (by simp)]
-      | malformed =>
-        rw [Spec.Loader.steps_last hx (by simp), Spec.Loader.steps_last (stays (by simp) _)
-          (by simp)]
-  intro calls
-  obtain ⟨sane, few, same, e⟩ := goes calls
-  have d := next_ calls sane few
-  refine ⟨sane, few, same, ?_, d.rounds⟩
-  rw [d.shows.eq, same]
-  exact (e 0).symm
-
-theorem goer_kept : goer.Promise where
-  equal s i := by
-    obtain ⟨-, -, -, e, -⟩ := after_did s (input s.file i.1.1) (s.mem i.1.2) i.2
-    have o := open_did (input s.file i.1.1) (s.mem i.1.2)
-    rw [input_view] at e o
-    simp only [goer]
-    rw [e]
-    rw [← o.right]
-    show steps _ ((openProgram _ _).read 1).toNat _ (cursor (openProgram _ _)) = _
-    unfold outcome
-    by_cases z : (openProgram (input s.file i.1.1) (s.mem i.1.2)).read 0 = 0
-    · rw [ite_eq_left z]
-    · rw [ite_eq_right z, o.none_ z]
-      exact Spec.Loader.steps_last (by rfl) (by simp) _
-  bounded s i := by
-    obtain ⟨-, -, -, -, r⟩ := after_did s (input s.file i.1.1) (s.mem i.1.2) i.2
-    simp only [goer]; omega
 
 /-! ## What the promises for the loader ask -/
 
@@ -216,7 +161,7 @@ theorem plan_from {r : Room} {file : Bytes} {q : LeanBoot.Loader.Plan} (e : plan
     split at e
     case h_2 => cases e
     next p ep =>
-      dsimp only at e
+      simp only [ep] at e
       obtain ⟨laid, four, runs⟩ := Spec.Loader.opened_ok ep
       cases eg : gather (fun call => steps (bytes file.size file.byte) p.pages call p.relocations)
           (file.size / 2 + 1) 0 with

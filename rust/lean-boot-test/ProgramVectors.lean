@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Spec.Loader
+import LeanBoot.Loader.Spec
 
 /-!
 Prints programs, corrupted ones made from a fixed seed, and what the specification answers for
