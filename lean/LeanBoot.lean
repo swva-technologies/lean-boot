@@ -44,6 +44,14 @@ import LeanBoot.Loader.Spec
 import LeanBoot.Loader.Impl
 import LeanBoot.Loader.Refinement
 import LeanBoot.Loader.Theorems
+import LeanBoot.Authenticode.Spec
+import LeanBoot.Authenticode.Impl
+import LeanBoot.Authenticode.Refinement
+import LeanBoot.Authenticode.Theorems
+import LeanBoot.HashList.Spec
+import LeanBoot.HashList.Impl
+import LeanBoot.HashList.Refinement
+import LeanBoot.HashList.Theorems
 import LeanBoot.Hii.Spec
 import LeanBoot.Hii.Impl
 import LeanBoot.Hii.Refinement
