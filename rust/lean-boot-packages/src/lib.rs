@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Lists of packages as programs give them to the HII database (UEFI 2.11, section 33.3).
 //!
-//! The answers come from Lean code, `LeanBoot.Core.Hii`, that `build.rs` compiles and links. It is
-//! proved to do what `LeanBoot.Spec.Hii` says, and so to keep every promise of
+//! The answers come from Lean code, `LeanBoot.Hii.Impl`, that `build.rs` compiles and links. It is
+//! proved to do what `LeanBoot.Hii.Spec` says, and so to keep every promise of
 //! `LeanBoot.Hii.Promise`. The bytes may be any at all. A package of strings or of keyboard layouts
 //! is read by itself, and places in it count from its start.
 

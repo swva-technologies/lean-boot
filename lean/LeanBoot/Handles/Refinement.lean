@@ -1,13 +1,137 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Core.Handles
-import LeanBoot.Refinement.Handles.Safe
+import LeanBoot.Handles.Impl
+import LeanBoot.Handles.Spec
 import LeanBoot.Rows.Refinement
 
 /-!
-# Handles and protocols: the core that runs keeps the promises
+# Handles and protocols: what every call leaves true
+-/
 
-First each loop, then each linked call beside its specification, and last the table as a
-machine. As with the memory map, the words are the firmware's own. So an input of the core is a
+namespace LeanBoot.Spec.Handles
+
+open LeanBoot.Handles
+
+variable {room : Nat} {s : State}
+
+/-- What every state that calls lead to has. -/
+structure Good (room : Nat) (s : State) : Prop where
+  /-- The rows fit. -/
+  fits : s.rows.length ≤ room
+  /-- No handle has the same protocol twice. -/
+  once : (s.rows.map fun r => (r.handle, r.id)).Nodup
+  /-- Each handle was given, and an interface is a 64-bit number. -/
+  given : ∀ r ∈ s.rows, r.handle ≠ 0 ∧ r.handle < s.next ∧ r.interface < 2 ^ 64
+  /-- The number of the next handle is no 0. -/
+  some : s.next ≠ 0
+
+/-- A call whose interfaces are 64-bit numbers. No program can make another. -/
+def Fits : Call UInt64 Id → Prop
+  | .create _ interface | .install _ _ interface | .uninstall _ _ interface => interface < 2 ^ 64
+  | .replace _ _ old new => old < 2 ^ 64 ∧ new < 2 ^ 64
+  | .find .. => True
+
+theorem opened_iff {h : UInt64} : s.opened h = true ↔ ∃ r ∈ s.rows, r.handle = h := by
+  simp [State.opened]
+
+theorem next_lt {x : UInt64} (h : x + 1 ≠ 0) : x < x + 1 := by
+  have := x.toNat_lt
+  rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_add]
+  have : x.toNat ≠ 2 ^ 64 - 1 := fun e => h (by
+    rw [← UInt64.toNat_inj, UInt64.toNat_add, e]; rfl)
+  simp only [UInt64.toNat_one]
+  omega
+
+theorem step_good (g : Good room s) (call : Call UInt64 Id) (f : Fits call) :
+    Good room (step room s call).1 := by
+  have keep : ∀ r ∈ s.rows, r.handle ≠ 0 ∧ r.handle < s.next ∧ r.interface < 2 ^ 64 := g.given
+  cases call with
+  | create id n =>
+    simp only [step]
+    split
+    next => exact g
+    next c =>
+      rw [not_or] at c
+      have lt := next_lt c.1
+      refine ⟨by simp only [List.length_append, List.length_singleton]; omega, ?_, ?_, c.1⟩
+      · rw [List.map_append, List.nodup_append]
+        refine ⟨g.once, by simp, fun a ha b hb e => ?_⟩
+        obtain ⟨r, hr, rfl⟩ := List.mem_map.mp ha
+        simp only [List.map_cons, List.map_nil, List.mem_singleton] at hb
+        rw [hb, Prod.mk.injEq] at e
+        have := (keep r hr).2.1
+        rw [e.1] at this
+        exact UInt64.lt_irrefl _ this
+      · intro r hr
+        rcases List.mem_append.mp hr with hr | hr
+        · exact ⟨(keep r hr).1, UInt64.lt_trans (keep r hr).2.1 lt, (keep r hr).2.2⟩
+        · cases List.mem_singleton.mp hr
+          exact ⟨g.some, lt, f⟩
+  | install h id n =>
+    simp only [step]
+    split
+    next => exact g
+    next no =>
+      split
+      next => exact g
+      next o =>
+        split
+        next => exact g
+        next =>
+          refine ⟨by simp only [List.length_append, List.length_singleton]; omega, ?_, ?_, g.some⟩
+          · rw [List.map_append, List.nodup_append]
+            refine ⟨g.once, by simp, fun a ha b hb e => no ?_⟩
+            obtain ⟨r, hr, rfl⟩ := List.mem_map.mp ha
+            simp only [List.map_cons, List.map_nil, List.mem_singleton] at hb
+            rw [hb, Prod.mk.injEq] at e
+            exact List.any_eq_true.mpr ⟨r, hr, by simp [names, e]⟩
+          · intro r hr
+            rcases List.mem_append.mp hr with hr | hr
+            · exact keep r hr
+            · cases List.mem_singleton.mp hr
+              obtain ⟨r, hr, e⟩ := opened_iff.mp (by simpa using o)
+              exact ⟨e ▸ (keep r hr).1, e ▸ (keep r hr).2.1, f⟩
+  | uninstall h id n =>
+    simp only [step]
+    split
+    next i e =>
+      refine ⟨Nat.le_trans (List.length_eraseIdx_le ..) g.fits, ?_,
+        fun r hr => keep r (List.mem_of_mem_eraseIdx hr), g.some⟩
+      exact g.once.sublist ((List.eraseIdx_sublist ..).map _)
+    next => exact g
+  | replace h id old new =>
+    simp only [step]
+    split
+    next i e =>
+      obtain ⟨l, t, -⟩ := List.findIdx?_eq_some_iff_getElem.mp e
+      have t : s.rows[i] = ⟨h, id, old⟩ := by simpa using t
+      refine ⟨by simpa using g.fits, ?_, fun r hr => ?_, g.some⟩
+      · have : ((s.rows.set i ⟨h, id, new⟩).map fun r => (r.handle, r.id)) =
+            s.rows.map fun r => (r.handle, r.id) := by
+          refine List.ext_getElem (by simp) fun j h1 h2 => ?_
+          simp only [List.getElem_map, List.getElem_set]
+          split
+          next e => subst e; rw [t]
+          next => rfl
+        rw [this]; exact g.once
+      · rcases List.mem_or_eq_of_mem_set hr with hr | rfl
+        · exact keep r hr
+        · have := keep _ (List.getElem_mem l)
+          rw [t] at this
+          exact ⟨this.1, this.2.1, f.2⟩
+    next => exact g
+  | find h id =>
+    simp only [step]
+    split <;> exact g
+
+theorem fresh_good (room : Nat) : Good room fresh :=
+  ⟨by simp [fresh], by simp [fresh], by simp [fresh], by decide⟩
+
+end LeanBoot.Spec.Handles
+
+/-!
+# Handles and protocols: the linked calls
+
+First each loop, then each linked call beside its specification. As with the memory map, the words are the firmware's own. So an input of the core is a
 whole life: what the words held at first, the calls so far, and one more, with any numbers.
 -/
 
@@ -597,12 +721,6 @@ theorem Ask.did (fits : count m ≤ room w) (a : Ask) : Did m (a.run m) a := by
 theorem Ask.fits (a : Ask) : Fits a.call := by
   cases a <;> simp only [Ask.call, Fits, UInt64.toNat_lt, and_self]
 
-theorem Ask.good (g : Good (room w) (state m)) (a : Ask) : Good (room w) (state (a.run m)) := by
-  have fits : count m ≤ room w := by simpa [state] using g.fits
-  have := congrArg Prod.fst (a.did fits).right
-  rw [show state (a.run m) = _ from this]
-  exact step_good g _ a.fits
-
 /-! ## Beside the specification -/
 
 /-- How much memory the firmware keeps for the table. -/
@@ -680,131 +798,5 @@ theorem caller_kept : caller.Promise where
 theorem starter_kept : starter.Promise where
   equal _ _ := (start_did _).1
   bounded _ _ := Nat.le_of_eq (start_did _).2
-
-/-! ## The core as a machine -/
-
-/-- Words that hold a state. -/
-def Sizes.hold (c : Sizes) (s : State) : Mem c.words :=
-  c.mem fun j =>
-    if j = 2 then UInt64.ofNat s.rows.length
-    else if j = 3 then s.next
-    else match s.rows[(j - 32) / 4]? with
-      | some r => if (j - 32) % 4 = 0 then r.handle else if (j - 32) % 4 = 1 then r.id.1
-        else if (j - 32) % 4 = 2 then r.id.2 else UInt64.ofNat r.interface
-      | none => 0
-
-theorem hold_state (c : Sizes) {s : State} (g : Good (room c.words) s) : state (c.hold s) = s := by
-  have fits := g.fits
-  have enough := c.enough
-  have lt := c.words.toNat_lt
-  unfold room at fits
-  have at_ : ∀ j, j < c.words.toNat → (c.hold s).read j =
-      if j = 2 then UInt64.ofNat s.rows.length
-      else if j = 3 then s.next
-      else match s.rows[(j - 32) / 4]? with
-        | some r => if (j - 32) % 4 = 0 then r.handle else if (j - 32) % 4 = 1 then r.id.1
-          else if (j - 32) % 4 = 2 then r.id.2 else UInt64.ofNat r.interface
-        | none => 0 := by
-    intro j hj
-    simp only [Sizes.hold, Sizes.mem, Mem.read, Array.getD_eq_getD_getElem?, Array.getElem?_ofFn,
-      dite_eq_left hj, Option.getD_some]
-  have r : rows (c.hold s) = s.rows := by
-    refine rows_eq ?_ fun i hi => ?_
-    · unfold count
-      rw [at_ 2 (by omega), ite_eq_left rfl, UInt64.toNat_ofNat']
-      exact Nat.mod_eq_of_lt (by omega)
-    · have e : ∀ k < 4, (c.hold s).read (32 + 4 * i + k) =
-          if k = 0 then s.rows[i].handle else if k = 1 then s.rows[i].id.1
-          else if k = 2 then s.rows[i].id.2 else UInt64.ofNat s.rows[i].interface := by
-        intro k hk
-        rw [at_ _ (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
-          show (32 + 4 * i + k - 32) / 4 = i by omega,
-          show (32 + 4 * i + k - 32) % 4 = k by omega, List.getElem?_eq_getElem hi]
-      have n := (g.given _ (List.getElem_mem hi)).2.2
-      have e0 := e 0 (by decide)
-      have e1 := e 1 (by decide)
-      have e2 := e 2 (by decide)
-      have e3 := e 3 (by decide)
-      simp only [Nat.add_zero, ite_true, Nat.reduceEqDiff, ite_false] at e0 e1 e2 e3
-      unfold rowAt
-      rw [e0, e1, e2, e3, UInt64.toNat_ofNat', Nat.mod_eq_of_lt n]
-  unfold state
-  rw [r, at_ 3 (by omega), ite_eq_right (by decide), ite_eq_left rfl]
-
-/-- A call in words. -/
-def words : Call UInt64 Id → Ask
-  | .create id n => .create id.1 id.2 (UInt64.ofNat n)
-  | .install h id n => .install h id.1 id.2 (UInt64.ofNat n)
-  | .uninstall h id n => .uninstall h id.1 id.2 (UInt64.ofNat n)
-  | .replace h id old new => .replace h id.1 id.2 (UInt64.ofNat old) (UInt64.ofNat new)
-  | .find h id => .find h id.1 id.2
-
-theorem words_call {call : Call UInt64 Id} (h : Fits call) : (words call).call = call := by
-  have e : ∀ n : Nat, n < 2 ^ 64 → (UInt64.ofNat n).toNat = n := fun n h => by
-    rw [UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt h
-  cases call with
-  | replace => simp only [words, Ask.call, e _ h.1, e _ h.2]
-  | find => rfl
-  | _ => simp only [words, Ask.call, e _ h]
-
-/-- The table that runs. It starts with the linked call, and each step is a linked call on
-words that hold the state. No program can pass an interface of more than 64 bits, so there is
-nothing to run for a call that has one. -/
-noncomputable def table (c : Sizes) : Machine UInt64 Id where
-  State := State
-  start s := ∃ earlier, s = state (start c.words (c.mem earlier))
-  step s call :=
-    if Fits call then
-      (state ((words call).run (c.hold s)), ((words call).reads ((words call).run (c.hold s))).reply)
-    else s.misfit call
-  rows := State.rows
-  closed s h := h ≠ 0 ∧ h < s.next ∧ s.opened h = false
-  capacity := room c.words
-
-theorem table_step (c : Sizes) {s : State} (g : Good (room c.words) s) (call : Call UInt64 Id) :
-    (table c).step s call = (model (room c.words)).step s call := by
-  by_cases f : Fits call
-  · have fits : count (c.hold s) ≤ room c.words := by
-      have := g.fits
-      rw [← hold_state c g] at this
-      simpa [state] using this
-    have := ((words call).did fits).right
-    rw [hold_state c g, words_call f] at this
-    refine (ite_eq_left f).trans (Eq.trans ?_ (ite_eq_left f).symm)
-    rw [← this]
-  · exact (ite_eq_right f).trans (ite_eq_right f).symm
-
-theorem table_reach (c : Sizes) {s : State} (h : Reachable (table c).start (table c).step s) :
-    Reachable (model (room c.words)).start (model (room c.words)).step s := by
-  induction h with
-  | start e =>
-    obtain ⟨earlier, rfl⟩ := e
-    exact .start (start_did _).1
-  | step call _ ih =>
-    rw [table_step c (reach_good ih)]
-    exact .step call ih
-
-theorem table_kept (c : Sizes) : LeanBoot.Handles.Promise (table c) := by
-  have k := model_kept (room c.words)
-  have eq : ∀ {s}, Reachable (table c).start (table c).step s → ∀ call,
-      (table c).step s call = (model (room c.words)).step s call :=
-    fun h => table_step c (reach_good (table_reach c h))
-  exact {
-    unknown_refused := fun s call h r => by
-      rw [eq r]; exact k.unknown_refused s call h (table_reach c r)
-    changes_right := fun s call r => by
-      rw [eq r]; exact k.changes_right s call (table_reach c r)
-    closed_for_good := fun s call h r => by
-      rw [eq r]; exact k.closed_for_good s call h (table_reach c r)
-    closes := fun s call h r => by
-      rw [eq r]; exact k.closes s call h (table_reach c r)
-    created_new := fun s call h r => by
-      rw [eq r]; exact k.created_new s call h (table_reach c r)
-    well_formed := fun s r => k.well_formed s (table_reach c r)
-    finds_right := fun s h id n r => by
-      rw [eq r]; exact k.finds_right s h id n (table_reach c r) }
-
-/-- The size that the firmware uses. -/
-def Sizes.firmware : Sizes := ⟨UInt64.ofNat (32 + 4 * entries), by decide⟩
 
 end LeanBoot.Core.Handles

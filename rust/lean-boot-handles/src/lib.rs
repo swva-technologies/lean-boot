@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Handles, and the protocols that are installed on them.
 //!
-//! The table is kept by Lean code, `LeanBoot.Core.Handles`, that `build.rs` compiles and
-//! links. It is proved to do what `LeanBoot.Spec.Handles` says, and so to keep every promise
+//! The table is kept by Lean code, `LeanBoot.Handles.Impl`, that `build.rs` compiles and
+//! links. It is proved to do what `LeanBoot.Handles.Spec` says, and so to keep every promise
 //! of `LeanBoot.Handles.Promise`: a handle is a number that is given once, so one that was
 //! closed never means another. This crate decides nothing: it holds the words of the table
 //! and gives the answers types.

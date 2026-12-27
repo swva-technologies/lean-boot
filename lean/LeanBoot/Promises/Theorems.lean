@@ -1,15 +1,15 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Clock.Refinement
 import LeanBoot.DeviceTree.Theorems
+import LeanBoot.Handles.Theorems
+import LeanBoot.Hii.Theorems
+import LeanBoot.Loader.Theorems
 import LeanBoot.Mapping.Theorems
 import LeanBoot.MemoryMap.Theorems
 import LeanBoot.Refinement.BootOrder
 import LeanBoot.Refinement.Devices
 import LeanBoot.Refinement.Fat
-import LeanBoot.Refinement.Handles
-import LeanBoot.Refinement.Hii
 import LeanBoot.Refinement.LoadOption
-import LeanBoot.Refinement.Loader
 import LeanBoot.Refinement.Names
 import LeanBoot.Refinement.Partition
 import LeanBoot.Refinement.Variables

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Reads a program in the PE32+ format: what to copy where, and which words to relocate.
 //!
-//! The answers come from Lean code, `LeanBoot.Core.Loader`, that `build.rs` compiles and
-//! links. It is proved to do what `LeanBoot.Spec.Loader` says, and so to keep every promise
+//! The answers come from Lean code, `LeanBoot.Loader.Impl`, that `build.rs` compiles and
+//! links. It is proved to do what `LeanBoot.Loader.Spec` says, and so to keep every promise
 //! of `LeanBoot.Loader.Promise`: each copy stays inside the file and inside the program, no
 //! two write the same byte, and no page is both written and executed. This crate decides
 //! nothing: it gives the answers types.

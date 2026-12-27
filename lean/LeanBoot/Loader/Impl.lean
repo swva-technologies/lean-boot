@@ -22,8 +22,8 @@ The answers and what has to be remembered are in the caller's words:
 | 14 | of how many pages its start has to be a multiple |
 | 32 on | the parts, 4 words each: place in the file, length, first page, `4 * pages + access` |
 
-An access is 0 for constants, 1 for data and 2 for code. `LeanBoot.Refinement.Loader` proves
-that this answers what `LeanBoot.Spec.Loader` says.
+An access is 0 for constants, 1 for data and 2 for code. `LeanBoot.Loader.Refinement` proves
+that this answers what `LeanBoot.Loader.Spec` says.
 -/
 
 namespace LeanBoot.Core.Loader

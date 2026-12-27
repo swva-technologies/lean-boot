@@ -35,8 +35,7 @@ inductive Role where
 /-- The units whose files are still in the directories `Spec`, `Core` and `Refinement`. One
 goes when its files move, and none is ever added. -/
 def notMoved : List Name :=
-  [`BootOrder, `Devices, `Fat, `Handles, `Hii, `LoadOption, `Loader, `Names, `Partition,
-   `Variables, `Virtqueue]
+  [`BootOrder, `Devices, `Fat, `LoadOption, `Names, `Partition, `Variables, `Virtqueue]
 
 /-- The unit of a module that has not moved, if it is one. -/
 def oldUnit? (module : Name) : Option Name :=

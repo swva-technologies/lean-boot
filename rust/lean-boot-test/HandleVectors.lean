@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Spec.Handles
+import LeanBoot.Handles.Spec
 
 /-!
 Prints the lives of tables of handles, made from a fixed seed, with what the specification

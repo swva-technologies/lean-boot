@@ -15,7 +15,7 @@ The table and what a call has to remember are in the caller's words:
 | 5 | what the last search found: the place of a row, plus 1, or 0 |
 | 32 on | the rows in order, 4 words each: handle, the two words of a GUID, interface |
 
-`LeanBoot.Refinement.Handles` proves that this answers what `LeanBoot.Spec.Handles` says.
+`LeanBoot.Handles.Refinement` proves that this answers what `LeanBoot.Handles.Spec` says.
 -/
 
 namespace LeanBoot.Core.Handles
