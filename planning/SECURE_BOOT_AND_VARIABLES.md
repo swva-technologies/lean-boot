@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Design: Secure Boot and persistent variables
 
-**Status: decided on 26 December 2026. Rows 10.1 to 10.3 are built, in versions 0.11.0 to 0.11.2, and the rest is not.** The maintainer made the choices in section 9. It is step 9 of the [plan](PLAN.md). The numbers marked "tried" come from a
+**Status: decided on 26 December 2026. Rows 10.1 to 10.4 are built, in versions 0.11.0 to 0.12.0: the firmware starts only programs on the list in its image, if there is one. The signed list and the variables that last are not built.** The maintainer made the choices in section 9. It is step 9 of the [plan](PLAN.md). The numbers marked "tried" come from a
 prototype that was thrown away, on QEMU.
 
 ## 1. In short
@@ -81,7 +81,7 @@ is what gets hashed and loaded, so a backend cannot swap it in between.
 
 | Place | Who can change it | Verdict |
 |---|---|---|
-| **A page inside the image file** | whoever writes the manifest | **Proposed**, for the first list, the public key and the lowest number that a signed list may have. A script fills the page in and states the new file's SHA-256. Without it, the released image behaves as today |
+| **A page inside the image file** | whoever writes the manifest | **Proposed**, for the first list, the public key and the lowest number that a signed list may have. A script fills the page in and states the new file's SHA-256: `scripts/secure_boot.py`, for the list so far (D73). Without it, the released image behaves as today |
 | **A file on the guest's disk, signed by the owner** | the holder of the owner's key | **Proposed**, for every later list. Anybody can delete or damage the file, and then only the image's list counts |
 | The device tree | whoever writes the manifest, through Odo's code | Works, but Odo's manifest, its generator and the tree reader all need a new field |
 | Variables that signed updates can change, as on a PC | the holder of a signing key | Needs the code of section 5, and storage that the guest cannot write. The guest has none: its operating system runs at the firmware's privilege, and can write its RAM and its disks |
@@ -151,7 +151,7 @@ Odo's SHA-256 takes 75 instructions a byte, by its own measurement. The three sh
 **73 to 78 million instructions, where a start until shim now has a budget of 10.3 million** (D61). It is 1 to 2.3 % of all
 instructions until boot services end. The signature adds about 2,100 short hashes on average and at most about 3,900, so some 10 to 19 million instructions. That is an estimate from the
 parameters and Odo's number, not a measurement. The core that was built since takes 79 instructions a byte, so 77 to 82 million for the shims, and 5,410 for a hash of one block,
-so 11 to 21 million for the signature. The checks would get a budget of their own, after they are measured.
+so 11 to 21 million for the signature. The check by the list was measured with version 0.12.0: a start until shim takes 85 to 90 million, with a budget of 113 million (D73).
 The processor's SHA-256 instructions would be faster, but they would be trusted assembly. That is not proposed.
 
 ## 5. What signatures as on a PC would need

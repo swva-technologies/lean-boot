@@ -68,7 +68,7 @@ them by saying so. Numbers are never reused.
 | D59 | `image.sha256` states the image's digest. A gate builds the image in two directories and compares all three | Default |
 | D60 | Instructions are counted by the processor's own counter, in a build with the feature `counted` that is never released | Default |
 | D61 | The image's size, its memory, and the instructions and device accesses until the first program have budgets, about 25 % above version 0.9.0. CI fails above them | Maintainer |
-| D62 | Secure Boot will allow programs by a list of hashes in the image, and by lists that the owner of the guest signs with a key of their own. Not built yet; the design is in [`SECURE_BOOT_AND_VARIABLES.md`](../planning/SECURE_BOOT_AND_VARIABLES.md) | Maintainer |
+| D62 | Secure Boot will allow programs by a list of hashes in the image, and by lists that the owner of the guest signs with a key of their own. The list in the image is built (D73), and the signed lists are not; the design is in [`SECURE_BOOT_AND_VARIABLES.md`](../planning/SECURE_BOOT_AND_VARIABLES.md) | Maintainer |
 | D63 | Odo's proved SHA-256 (its specification, core and proof) may be used here. It is the only code taken from Odo, all of which is under MIT since its version 0.1.42 | Maintainer |
 | D64 | Variables that survive a restart will live on a small virtio disk of their own, which the device tree marks as reserved and the runtime part writes. Not built yet; the design is in the same document as D62 | Maintainer |
 | D65 | A device whose node names a window for DMA has its queues and buffers there, or is not used. A `memory-region` goes first | Maintainer; which node goes first, and what is refused, is a default |
@@ -79,6 +79,7 @@ them by saying so. Numbers are never reused.
 | D70 | A block of at most 4 KiB of loader data, boot services data or reserved memory comes from a region of 256 KiB, which is one block of the map. Cada's proved region heap finds room in it. There are at most eight regions, and they stay until boot services end | Default |
 | D71 | SHA-256 is Odo's specification, round functions and proofs, in a unit of this project. The loops are in Lean here, and a message may come in pieces | Default |
 | D72 | A program's hash covers every byte of its file but the checksum, the entry for the signatures, and the signatures, which end the file. The loader gets zeros in the first two places and nothing of the third. The list of allowed hashes has the form of the variable `db` | Default |
+| D73 | The list is in a page of the image, and an empty page means no Secure Boot. A page that is damaged allows nothing. A start with Secure Boot has a budget of its own, 113 million instructions until the first program, about 25 % above what it takes | Default |
 
 ## D2 — How a core is linked
 
@@ -465,7 +466,7 @@ Odo hashes one message that lies in one piece, and there Rust has the loops. Two
 The core is three calls that work in 32 words of the caller, so several messages can be open at a time. The standard has no hash
 for 2^61 bytes or more, and the specification here gives one with the length modulo 2^64 bits. Nothing that is hashed can be so long.
 
-It takes 79 instructions a byte. Rounds written out eight at a time would probably take fewer, for more code and longer proofs. That is left until the whole check is measured.
+It takes 79 instructions a byte. Rounds written out eight at a time would probably take fewer, for more code and longer proofs. The whole check is measured now, and nobody has asked for less.
 
 ## D72 — What is hashed of a program, and the list of hashes
 
@@ -482,6 +483,29 @@ It takes 79 instructions a byte. Rounds written out eight at a time would probab
 - **The list is searched from its start,** 60 instructions for each hash. Beside the 77 million for the hash of a boot loader that is nothing, so it need not be sorted.
 
 The assumption that stays is that nobody finds two messages with one SHA-256 hash. It is not in a theorem: the promise speaks of the message.
+
+## D73 — The list in the image
+
+One page of the image holds the list. It starts at a multiple of 4,096 bytes of the file:
+
+| Offset | Size | What |
+|---|---|---|
+| 0 | 16 | `lean-boot allows`, by which the script finds the page |
+| 16 | 8 | the size of the list in bytes, little-endian, or 0 for no Secure Boot |
+| 24 | 8 | 0 |
+| 32 | up to 4,064 | the list, as D72 describes it, with at most 84 hashes |
+
+- **The released image has an empty page,** and starts every program. `check_image.py` holds that.
+- **A page that makes no sense allows nothing.** That is a size that does not fit, or a list in another form.
+- **The page is among the constants,** so the firmware's own page tables make it read-only. That guards against mistakes, not against a program that runs at the
+  firmware's privilege.
+- **The check is in the one function that loads programs,** so the boot manager and `LoadImage` both come through it. A file that a program has in memory is
+  copied first. The bytes that are not hashed are made zeros in the copy, and the caller's file stays as it is.
+- **The hash of a refused program is on the debug console,** so it can be put on the list.
+- **`SecureBoot`, `SetupMode`, `PK`, `KEK`, `db`, `dbx`, `dbt` and `dbr` can never be set,** whether Secure Boot is on or not. shim believes `SecureBoot`.
+
+"prohibited by secure boot policy" on the consoles of Debian and Ubuntu is a message of GRUB, whose programs hold that text. It refuses something there and
+goes on to start Linux. The firmware refuses nothing in those starts.
 
 ## Open points that need no answer now
 

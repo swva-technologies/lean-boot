@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Hand-back to Odo
 
-What Odo needs to use version 0.11.2, and everything that it takes on trust.
+What Odo needs to use version 0.12.0, and everything that it takes on trust.
 
 ## The commit to pin, and the image
 
-Pin the merge commit of the pull request that brought version 0.11.2. A file cannot name the commit
+Pin the merge commit of the pull request that brought version 0.12.0. A file cannot name the commit
 that holds it, so [`PLAN.md`](../planning/PLAN.md) names it from the next change on.
 
 One command builds the one file that Odo loads, and compares it with a build in a directory of
@@ -19,6 +19,17 @@ python3 scripts/reproduce.py
 The file is `rust/target/firmware/aarch64-unknown-none-softfloat/release/lean-boot.img`. The toolchains
 are pinned: Lean 4.37.1 by its SHA-256, and Rust 1.94.1 by its version. CI runs the same comparison on
 another machine for every pull request. Both are x86-64 Linux, and no other kind of host was tried.
+
+**Secure Boot** needs one more step, for each guest or for all that start the same programs. This makes an image that starts only the
+programs that are named, and prints the SHA-256 of the new file, which is the one to put into Odo's manifest:
+
+```sh
+python3 scripts/secure_boot.py lean-boot.img guest.img BOOTAA64.EFI
+```
+
+A program is a file, or its hash as the firmware prints it when it refuses one. For a distribution, its shim is enough: the file
+`\EFI\BOOT\BOOTAA64.EFI` of its disk. If shim has a boot option of its own, it is usually the same program under another name. The page holds 84 hashes. A new shim needs a
+new image. Without this step every program starts.
 
 A UEFI program starts from a disk, never from this file. Odo loads the image as it loads a Linux
 kernel, with a device tree. [`PLATFORM_CONTRACT.md`](PLATFORM_CONTRACT.md) is all that it has to provide:
@@ -40,7 +51,7 @@ shim and GRUB, in `scripts/test_firmware.py`.
 
 CI also boots all three on a machine that confines devices as Odo plans to. They offer `ACCESS_PLATFORM`, interrupt
 by level, and refuse every address outside of one range: a window of 70 MiB for Debian and Fedora, whose kernels do not support
-restricted pools, and a pool of 64 MiB for Ubuntu. No access was refused. By hand, they also started with four
+restricted pools, and a pool of 64 MiB for Ubuntu. No access was refused. There the firmware has Secure Boot on, with each distribution's shim as the only program on the list, and Linux says that it is on. By hand, they also started with four
 virtio slots and no PL011. **Nothing has run on Odo or on real hardware yet.**
 
 No program in them was refused for a section that is both writable and executable.
@@ -66,7 +77,7 @@ What the firmware may rely on, one theorem for each subject:
 | Memory map, small blocks included | `memory_services_safe` |
 | Handles and protocols | `handles_safe` |
 | Loading a program | `loader_safe` |
-| What is hashed of a program, and which hashes a list allows. The firmware does not use them yet | `secure_boot_safe` |
+| What is hashed of a program, and which hashes a list allows | `secure_boot_safe` |
 | Page tables | `mapping_safe` |
 | The virtio queue | `queue_safe` |
 | What a device states | `devices_safe` |
@@ -93,7 +104,7 @@ that the brief for this project did not spell out.
 ## Measurements
 
 [`MEASUREMENTS.md`](MEASUREMENTS.md) has them all. The starts of the three distributions, the size of the
-image and its memory are under "version 0.9.0", and what changed since is under "version 0.10.0". Its budgets are gates (D61).
+image and its memory are under "version 0.9.0", and what changed since is under later versions. What Secure Boot costs is under "version 0.12.0". Its budgets are gates (D61).
 
 ## What is trusted, or not proved
 
@@ -108,7 +119,7 @@ runs in. [`THREAT_MODEL.md`](THREAT_MODEL.md) says more about each point.
 - The processor, the interrupt controller and the timer, and that Odo builds the machine that the contract
   describes.
 - That the specifications say what UEFI, FAT, virtio and the device tree standard mean.
-- Every program after the firmware. It has the same privilege, and nothing checks a signature.
+- Every program after the firmware. It has the same privilege. Without Secure Boot nothing says which programs these are. With it, the list does, and what they start in turn is theirs to check.
 - All Rust and assembly of the firmware. That covers the order in which cores are called, that their answers
   are carried out, and the decisions that Rust still takes on data from outside, which the threat
   model lists file by file.
@@ -135,5 +146,5 @@ of uses, reads the compiler's own output, and fails if either changes.
 The twenty faces of the cores declare the linked functions and call them. They pass pointers to words that
 Rust owns, or to bytes that it borrowed: `lean-boot-authenticode`, `-blocks`, `-clock`, `-crc32`, `-device`, `-fat`, `-handles`, `-hash-list`, `-loader`,
 `-mapping`, `-memory`, `-names`, `-option`, `-order`, `-packages`, `-partition`, `-queue`, `-sha256`, `-tree` and
-`-variables`. The firmware does not use `-authenticode`, `-hash-list` and `-sha256` yet. In each it is `src/lib.rs` and the declarations that the build writes; in `-device` it is
+`-variables`. In each it is `src/lib.rs` and the declarations that the build writes; in `-device` it is
 `src/calls.rs`. The faces of the two cores of Cada that are linked, `cada-heap` and `cada-tree`, do the same.

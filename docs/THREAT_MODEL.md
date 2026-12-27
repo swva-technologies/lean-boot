@@ -21,11 +21,11 @@ become one.
 
 | Attacker | Controls | What it wants | Answer |
 |---|---|---|---|
-| Whoever wrote the disk | Every byte of it: partition tables, FAT, file names, programs | Code in the guest, or a guest that never finishes booting | Proved cores for partitions, FAT, names and the program loader. The program itself is trusted once started, because nothing here checks signatures |
+| Whoever wrote the disk | Every byte of it: partition tables, FAT, file names, programs | Code in the guest, or a guest that never finishes booting | Proved cores for partitions, FAT, names and the program loader. The program itself is trusted once started. With Secure Boot only a program whose hash is on the list in the image starts, and without it any does |
 | A compromised device backend | Every byte of the shared pool or window, at any time; the order, number and content of completions; the configuration registers; when interrupts come | Memory outside of it, or confusion between requests | All queues and buffers lie there. Each field is read once, copied out, then checked by the queue core, or by the core for what devices state. A completion counts only for a request that is pending, and data only if the device says that it wrote all of it |
 | A backend that does nothing | Its own silence | To hang the guest | A time limit on every request, after which the device is reset and reported as failed |
 | Whoever wrote the device tree | All of it | Memory outside the tree, or RAM and registers that overlap | Proved reader and memory map. Odo writes the tree and is trusted to describe the machine truthfully; the proofs make a malformed tree harmless to parse, not a lying one true |
-| Whoever set a variable | Names, values, `BootOrder`, load options | A boot that never ends, or a full store that corrupts others | Proved store and boot order. Variables do not outlive the guest's power, so only a program in the same boot can set one |
+| Whoever set a variable | Names, values, `BootOrder`, load options, and with them whether shim believes that Secure Boot is on | A boot that never ends, or a full store that corrupts others | Proved store and boot order. Variables do not outlive the guest's power, so only a program in the same boot can set one. None can set those of Secure Boot |
 | A UEFI program | The same privilege as the firmware | Anything | **None. See below** |
 
 ## Where the proofs stop
@@ -41,6 +41,11 @@ leaves page tables, vectors and interrupt registers alone, except as UEFI allows
 The firmware still checks what UEFI says to check, because programs have bugs. That is
 robustness, not a security boundary. Without Secure Boot, whoever can write the disk
 chooses what boots.
+
+**With Secure Boot,** the first program is one that the owner of the guest listed. The list is in the image, whose hash Odo checks, so neither
+the disk nor a variable can change it. Three things about it are not proved: that nobody finds two files with one SHA-256 hash, that Rust asks before it loads,
+which review, tests and a planted fault hold, and that the listed program starts only what it should. An old program that
+is still listed still starts, with the faults it had.
 
 What stays true against a hostile disk even then is that the firmware's own reading of it
 was correct. What stays true against a backend is that the firmware's own requests were
@@ -133,11 +138,11 @@ that `Promises/Spec.lean` spells out. Outside the proof are:
   for the use that decision D8 names, and `services.rs` asks for that use only for memory that a
   program allocates as code.
 
-`unsafe` is in twenty-six files of the firmware, and in two of Cada's that are linked with it. `scripts/check_unsafe.py` lists them, each with its
+`unsafe` is in twenty-nine files of the firmware, and in two of Cada's that are linked with it. `scripts/check_unsafe.py` lists them, each with its
 number of uses, and fails if either changes. They hold startup, turning on and
 changing the page tables, device registers, memory that devices share, the processor's own
 registers, calls into programs, pointers from programs, the one shared state, the services of the runtime part, and
-the faces of the seventeen cores that the firmware uses. The list also has the faces of three cores for Secure Boot, which it does not use yet. QEMU does not model
+the faces of the twenty cores. QEMU does not model
 caches, so the cache maintenance at startup and after loading a program is held by review alone.
 
 [`HANDBACK.md`](HANDBACK.md) lists each Rust module that handles raw pointers.

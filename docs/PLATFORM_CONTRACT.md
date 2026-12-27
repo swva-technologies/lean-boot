@@ -26,6 +26,8 @@ protocol says ([Booting AArch64 Linux](https://docs.kernel.org/arch/arm64/bootin
 The loader must leave `image_size` bytes from the base free, not only the file's length.
 The image runs at any 2 MiB-aligned base in RAM and relocates itself.
 
+For Secure Boot, the owner of the guest fills in one page of the file before Odo gets it (D73). Odo sees another file with another hash, and nothing else changes.
+
 ## 2. State at entry
 
 | Item | Required |

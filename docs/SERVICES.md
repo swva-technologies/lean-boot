@@ -29,7 +29,7 @@ UEFI requires every function pointer to be valid, so none is absent.
 | `ProtocolsPerHandle`, `LocateHandle`, `LocateHandleBuffer`, `LocateProtocol`, `LocateDevicePath`, `RegisterProtocolNotify` | Yes, 4 | at most 32 registrations. Handles that have the protocol already are the first news, as in EDK II. At most 256 handles can wait as news; past that, installing a protocol that somebody waits for gives `EFI_OUT_OF_RESOURCES`. A device path is at most 4,096 bytes |
 | `ConnectController`, `DisconnectController` | Yes, 4 | works for drivers a program installed; EBBR drops the override protocols, so the order is the caller's list and then the drivers' versions. The list names the handles with the drivers' binding protocols, as UEFI says, not their programs. At most 32 drivers, and children 8 levels deep. Disks that were written to are looked at again first (D47) |
 | `InstallConfigurationTable` | Yes, 4 | at most 32 tables |
-| `LoadImage`, `StartImage`, `Exit`, `UnloadImage` | Yes, 4 | at most 16 programs at a time. `StartImage` connects drivers to the handles that the program made or changed, and disks that it wrote to are looked at again (D47). From memory, or without bytes from a device path: from a file system of the firmware's, and if that has no such file, through a program's `EFI_LOAD_FILE2_PROTOCOL`, unless it is a boot option, or `EFI_LOAD_FILE_PROTOCOL` |
+| `LoadImage`, `StartImage`, `Exit`, `UnloadImage` | Yes, 4 | at most 16 programs at a time. `StartImage` connects drivers to the handles that the program made or changed, and disks that it wrote to are looked at again (D47). From memory, or without bytes from a device path: from a file system of the firmware's, and if that has no such file, through a program's `EFI_LOAD_FILE2_PROTOCOL`, unless it is a boot option, or `EFI_LOAD_FILE_PROTOCOL`. With Secure Boot, a program that is not on the list gives `EFI_ACCESS_DENIED`, and nothing is loaded |
 | `ExitBootServices` | Yes, 4 | see below |
 | `Stall`, `SetWatchdogTimer` | Yes, 4 | the watchdog resets the guest; the boot manager sets it to 5 minutes |
 | `CalculateCrc32`, `CopyMem`, `SetMem` | Yes, 4 | the last two have no status, so with a bad range they do nothing and say so on the debug console |
@@ -76,6 +76,15 @@ their sizes, setting the addresses and reset.
 **Variables with a special meaning.** `BootNext`, `BootOrder`, `Boot####` and `BootCurrent`
 work as UEFI says; `BootNext` is deleted before its option starts. `OsIndicationsSupported` is
 0, so `OsIndications` is accepted and has no effect. Authenticated writes are unsupported.
+
+**Secure Boot** is on if the image has a list of programs (D73). Then `SecureBoot` is 1, `SetupMode` is 0, and `db` holds the list, as SHA-256 hashes.
+Otherwise the three are absent. `SetVariable` always gives `EFI_WRITE_PROTECTED` for them and for `PK`, `KEK`, `dbx`, `dbt` and `dbr`. It differs from the
+Secure Boot of UEFI, which EBBR wants whole if it is there:
+
+- Only hashes allow a program. No certificate and no signature is looked at.
+- `PK`, `KEK` and `dbx` are absent, and nobody can change the lists from inside of the guest. A new list is a new image.
+- A refused program gets no handle: `LoadImage` gives `EFI_ACCESS_DENIED`, never `EFI_SECURITY_VIOLATION`. There is no `EFI_IMAGE_EXECUTION_INFO_TABLE`.
+- `AuditMode`, `DeployedMode`, `SignatureSupport`, `VendorKeys` and the variables with defaults are absent.
 
 ## Protocols the firmware installs
 
@@ -139,7 +148,7 @@ cloud images are loaded in every run of `scripts/distributions.py`, up to the lo
 3. `\EFI\BOOT\BOOTAA64.EFI` on each file system, in the order in which they were found.
 
 An option that is missing, damaged, not active or not of the category for booting is passed over, and
-so is one whose file is missing or no program. A program that comes back is followed by the next thing
+so is one whose file is missing or no program, or not on the list of Secure Boot. A program that comes back is followed by the next thing
 to try. The debug console says each time what happened. When nothing is left, the firmware powers the
 guest off (D12). While a program of this list runs, `BootCurrent` holds its option's number, and the
 watchdog is set to five minutes.
