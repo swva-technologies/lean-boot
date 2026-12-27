@@ -26,7 +26,7 @@ can reach:
 | 16 to 21 | the words of the new request's three descriptors |
 | 32 on | the slots, 8 words each: the request's number or 0, how many bytes the device may write, and the address and the length of each buffer, 0 where there is none |
 
-`LeanBoot.Refinement.Virtqueue` proves that this answers what `LeanBoot.Spec.Virtqueue` says.
+`LeanBoot.Virtqueue.Refinement` proves that this answers what `LeanBoot.Virtqueue.Spec` says.
 -/
 
 namespace LeanBoot.Core.Virtqueue

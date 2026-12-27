@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import LeanBoot.Crc32.Spec
-import LeanBoot.Spec.Partition
+import LeanBoot.Partition.Spec
 
 /-!
 Prints partition tables, corrupted ones made from a fixed seed, and what the specification answers

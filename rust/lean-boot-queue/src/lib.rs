@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! The driver's side of a virtio queue.
 //!
-//! The queue is kept by Lean code, `LeanBoot.Core.Virtqueue`, that `build.rs` compiles and
-//! links. It is proved to do what `LeanBoot.Spec.Virtqueue` says, and so to keep every promise
+//! The queue is kept by Lean code, `LeanBoot.Virtqueue.Impl`, that `build.rs` compiles and
+//! links. It is proved to do what `LeanBoot.Virtqueue.Spec` says, and so to keep every promise
 //! of `LeanBoot.Virtqueue.Promise`: whatever a backend writes, only a request that was made and
 //! has not completed can complete, once, with no more bytes than the device was allowed to
 //! write. This crate decides nothing: it holds the words of the queue and gives the answers

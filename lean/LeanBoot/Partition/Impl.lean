@@ -19,7 +19,7 @@ the entries:
 | 6, 7 | the first block that a partition may have, and the one after the last |
 | 32 on | the entries, 4 words each: first block, blocks, signature in two halves |
 
-`LeanBoot.Refinement.Partition` proves that this answers what `LeanBoot.Spec.Partition` says.
+`LeanBoot.Partition.Refinement` proves that this answers what `LeanBoot.Partition.Spec` says.
 -/
 
 namespace LeanBoot.Core.Partition

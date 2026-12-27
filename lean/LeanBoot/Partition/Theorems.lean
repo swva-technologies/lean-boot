@@ -1,14 +1,291 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Refinement.Partition.Calls
-import LeanBoot.Refinement.Partition.Listed
 import LeanBoot.Crc32.Theorems
+import LeanBoot.Partition.Refinement
+
+/-!
+# Partition tables: one entry after the other
+-/
+
+namespace LeanBoot.Core.Partition
+
+open LeanBoot.Spec.Partition (Entry fit list)
+open Rows
+
+variable {n w : UInt64}
+
+/-! ## All of them -/
+
+theorem list_length {read : List Entry → Nat → Option Entry} :
+    ∀ {count l}, list read count = some l → l.length = count := by
+  intro count
+  induction count with
+  | zero => intro l h; cases h; rfl
+  | succ k ih =>
+    intro l h
+    unfold list at h
+    cases e : list read k with
+    | none => rw [e] at h; cases h
+    | some before =>
+      rw [e] at h
+      simp only [bind, Option.bind] at h
+      cases e' : read before k with
+      | none => rw [e'] at h; cases h
+      | some new => rw [e'] at h; cases h; simp [ih e]
+
+end LeanBoot.Core.Partition
+
+/-!
+# Partition tables: what the specification accepts
+
+The entries of an accepted table are those the table states, each in a place of its own. A table
+that is invalid fails the checks that UEFI asks for.
+-/
+
+namespace LeanBoot.Spec.Partition
+
+open LeanBoot.Core.Partition (fit_top gptEntry_top mbrEntry_top little_split)
+open LeanBoot.Core (little_lt)
+open LeanBoot.Partition (Disk GptCopy crc32 mbrPartitions)
+
+/-- The blocks of an entry that is in use. -/
+def Entry.used (e : Entry) : Option Span := if e.span.length = 0 then none else some e.span
+
+/-- The partitions among some entries. -/
+def spans (l : List Entry) : List Span := l.filterMap Entry.used
+
+theorem spans_mem {l : List Entry} {p : Span} (h : p ∈ spans l) :
+    ∃ e ∈ l, e.span = p ∧ 0 < p.length := by
+  obtain ⟨e, he, u⟩ := List.mem_filterMap.mp h
+  unfold Entry.used at u
+  split at u
+  · cases u
+  · cases u; exact ⟨e, he, rfl, by omega⟩
+
+/-- How the steps of reading a list go together. -/
+theorem list_induction {read : List Entry → Nat → Option Entry} {P : Nat → List Entry → Prop}
+    (zero : P 0 []) (succ : ∀ k before e, P k before → read before k = some e →
+      P (k + 1) (before ++ [e])) : ∀ {count l}, list read count = some l → P count l := by
+  intro count
+  induction count with
+  | zero => intro l h; cases h; exact zero
+  | succ k ih =>
+    intro l h
+    unfold list at h
+    cases e : list read k with
+    | none => rw [e] at h; cases h
+    | some before =>
+      rw [e] at h
+      simp only [bind, Option.bind] at h
+      cases e' : read before k with
+      | none => rw [e'] at h; cases h
+      | some new => rw [e'] at h; cases h; exact succ _ _ _ (ih e) e'
+
+/-- A new entry is apart from those before it. -/
+def Fitting (read : List Entry → Nat → Option Entry) : Prop :=
+  ∀ before i e, read before i = some e → e.span.length = 0 ∨
+    ∀ e' ∈ before, e'.span.length = 0 ∨ Span.Apart e'.span e.span
+
+theorem fit_apart {low high start stop : Nat} {before : List Entry} {signature : Nat × Nat}
+    {e : Entry} (h : fit low high before start stop signature = some e) :
+    ∀ e' ∈ before, e'.span.length = 0 ∨ Span.Apart e'.span e.span := by
+  unfold fit at h
+  split at h
+  · next c =>
+    cases h
+    intro e' he'
+    have := c.2.2.2 e' he'
+    simp only [Span.Apart]
+    omega
+  · cases h
+
+theorem list_apart {read : List Entry → Nat → Option Entry} (f : Fitting read) {count : Nat}
+    {l : List Entry} (h : list read count = some l) : (spans l).Pairwise Span.Apart := by
+  refine list_induction (P := fun _ l => (spans l).Pairwise Span.Apart) .nil
+    (fun k before e ih new => ?_) h
+  unfold spans at ih ⊢
+  rw [List.filterMap_append]
+  refine List.pairwise_append.mpr ⟨ih, ?_, fun a ha b hb => ?_⟩
+  · simp only [List.filterMap_cons, List.filterMap_nil]
+    cases e.used <;> simp
+  · obtain ⟨ea, hea, rfl, la⟩ := spans_mem ha
+    obtain ⟨eb, heb, rfl, lb⟩ := spans_mem (l := [e]) hb
+    rw [List.mem_singleton.mp heb] at lb ⊢
+    rcases f _ _ _ new with z | z
+    · omega
+    · exact (z ea hea).resolve_left (by omega)
+
+/-- What a list holds, from what each entry is. -/
+theorem list_spans {read : List Entry → Nat → Option Entry} {f : Nat → Option Span}
+    (each : ∀ before i e, read before i = some e → e.used = f i) {count : Nat} {l : List Entry}
+    (h : list read count = some l) : spans l = (List.range count).filterMap f := by
+  refine list_induction (P := fun k l => spans l = (List.range k).filterMap f) rfl
+    (fun k before e ih new => ?_) h
+  unfold spans at ih ⊢
+  rw [List.range_succ, List.filterMap_append, List.filterMap_append, ih]
+  simp only [List.filterMap_cons, List.filterMap_nil, each _ _ _ new]
+
+theorem fit_used {low high start stop : Nat} {before : List Entry} {signature : Nat × Nat}
+    {e : Entry} (h : fit low high before start stop signature = some e) :
+    e.used = some ⟨start, stop - start⟩ ∧ low ≤ start := by
+  unfold fit at h
+  split at h
+  · next c =>
+    cases h
+    exact ⟨ite_eq_right (by dsimp only; omega), c.1⟩
+  · cases h
+
+theorem little16 (b : Bytes) (p : Nat) :
+    b.little p 16 = b.little p 8 + b.little (p + 8) 8 * 18446744073709551616 := by
+  simp only [Bytes.little, Nat.add_assoc, Nat.reduceAdd]; omega
+
+-- Otherwise Lean may try to compute it.
+attribute [local irreducible] Bytes.little
+
+theorem gptEntry_used {h : Header} {entries : Bytes} {before : List Entry} {i : Nat} {e : Entry}
+    (x : gptEntry h entries before i = some e) :
+    e.used = (if entries.little (i * h.each) 16 = 0 then none
+      else some ⟨entries.little (i * h.each + 32) 8,
+        entries.little (i * h.each + 40) 8 + 1 - entries.little (i * h.each + 32) 8⟩) ∧
+      (e.span.length = 0 ∨ h.low ≤ e.span.start) := by
+  unfold gptEntry at x
+  dsimp only at x
+  rw [little16]
+  split at x
+  · next z => cases x; exact ⟨(ite_eq_left (by omega)).symm, .inl rfl⟩
+  · next z =>
+    refine ⟨(fit_used x).1.trans (ite_eq_right (by omega)).symm, .inr ?_⟩
+    have := (fit_used x).2
+    unfold fit at x
+    split at x
+    · cases x; exact this
+    · cases x
+
+theorem gptEntry_fitting (h : Header) (entries : Bytes) : Fitting (gptEntry h entries) := by
+  intro before i e x
+  unfold gptEntry at x
+  dsimp only at x
+  split at x
+  · cases x; exact .inl rfl
+  · exact .inr (fit_apart x)
+
+theorem mbrEntry_used {blocks : Nat} {block : Bytes} {before : List Entry} {i : Nat} {e : Entry}
+    (x : mbrEntry blocks block before i = some e) :
+    e.used = if block.byte (446 + 16 * i + 4) = 0 ∨ block.little (446 + 16 * i + 12) 4 = 0
+      then none else some ⟨block.little (446 + 16 * i + 8) 4,
+        block.little (446 + 16 * i + 12) 4⟩ := by
+  unfold mbrEntry at x
+  rw [show 446 + 16 * i + 4 = 450 + 16 * i by omega, show 446 + 16 * i + 12 = 458 + 16 * i by omega,
+    show 446 + 16 * i + 8 = 454 + 16 * i by omega]
+  split at x
+  · next u =>
+    simp only [mbrUsed, decide_eq_true_eq, Ne] at u
+    have := (fit_used x).1
+    rw [this, ite_eq_right (by rintro (a | a) <;> simp_all), Nat.add_sub_cancel_left]
+  · next u =>
+    simp only [mbrUsed, decide_eq_true_eq, Ne] at u
+    cases x
+    refine (ite_eq_left ?_).symm
+    by_cases a : block.byte (450 + 16 * i) = 0
+    · exact .inl a
+    · exact .inr (Classical.byContradiction fun b => u ⟨a, b⟩)
+
+theorem mbrEntry_fitting (blocks : Nat) (block : Bytes) : Fitting (mbrEntry blocks block) := by
+  intro before i e x
+  unfold mbrEntry at x
+  split at x
+  · exact .inr (fit_apart x)
+  · cases x; exact .inl rfl
+
+/-! ## One copy of a GPT -/
+
+theorem copy_ok {room : Nat} {disk : Disk} {lba : Nat} {c : GptCopy} {l : List Entry}
+    (whole : c.header.size = disk.blockSize) (h : copy room disk lba c = .ok l) :
+    c.Valid disk lba ∧ spans l = c.partitions ∧ (spans l).Pairwise Span.Apart ∧
+      ∀ p ∈ spans l, 0 < p.length ∧ p.start + p.length ≤ disk.blocks ∧
+        c.header.little 40 8 ≤ p.start ∧ p.start + p.length ≤ c.header.little 48 8 + 1 := by
+  unfold copy header at h
+  split at h
+  · cases h
+  next c1 =>
+  split at h
+  · cases h
+  next c2 =>
+  simp only [bind, Except.bind] at h
+  unfold gpt at h
+  dsimp only at h
+  split at h
+  · cases h
+  next c3 =>
+  split at h
+  case h_2 => cases h
+  next l' hl =>
+  cases h
+  simp only [not_or, Decidable.not_not, Nat.not_lt] at c1 c3
+  obtain ⟨hs, sum, pos, each⟩ := c1
+  have hs' : c.header.little 0 8 = 0x5452415020494645 ∧ 92 ≤ c.header.little 12 4 ∧
+      c.header.little 12 4 ≤ c.header.size := Classical.byContradiction fun x =>
+    hs (ite_eq_right x)
+  refine ⟨⟨hs'.1, ⟨hs'.2.1, whole ▸ hs'.2.2, whole⟩, sum, pos, each, c3.1, c3.2⟩, ?_,
+    list_apart (gptEntry_fitting _ _) hl, fun p hp => ?_⟩
+  · exact list_spans (f := fun i => if c.entries.little (i * c.header.little 84 4) 16 = 0 then none
+      else some ⟨c.entries.little (i * c.header.little 84 4 + 32) 8,
+        c.entries.little (i * c.header.little 84 4 + 40) 8 + 1 -
+          c.entries.little (i * c.header.little 84 4 + 32) 8⟩)
+      (fun _ _ _ x => (gptEntry_used x).1) hl
+  · obtain ⟨e, he, rfl, pos⟩ := spans_mem hp
+    have top := Core.Partition.list_all (fun _ _ _ x => gptEntry_top x) hl e he
+    have low := Core.Partition.list_all (fun _ _ _ x => (gptEntry_used x).2) hl e he
+    dsimp only at top low
+    omega
+
+theorem copy_invalid {room : Nat} {disk : Disk} {lba : Nat} {c : GptCopy}
+    (h : copy room disk lba c = .error .invalid) : ¬ c.Valid disk lba := by
+  intro v
+  unfold copy header at h
+  have hs : headerSize c.header = some (c.header.little 12 4) :=
+    ite_eq_left ⟨v.signature, v.headerSize.1, v.headerSize.2.2 ▸ v.headerSize.2.1⟩
+  have e := v.entrySize
+  rw [ite_eq_right (by
+    rw [hs]
+    simp only [reduceCtorEq, false_or, not_or, Decidable.not_not, Nat.not_lt]
+    exact ⟨v.headerChecksum, v.position, e⟩)] at h
+  split at h
+  · cases h
+  · simp only [bind, Except.bind] at h
+    unfold gpt at h
+    dsimp only at h
+    rw [ite_eq_right (by
+      simp only [not_or, Decidable.not_not]
+      exact ⟨v.entriesSize, v.entriesChecksum⟩)] at h
+    split at h <;> cases h
+
+theorem mbr_ok {room blocks : Nat} {block : Bytes} {l : List Entry}
+    (h : mbr room blocks block = .ok l) :
+    block.little 510 2 = 0xaa55 ∧ (∀ i < 4, block.byte (450 + 16 * i) ≠ 0xee) ∧
+      spans l = mbrPartitions block ∧ (spans l).Pairwise Span.Apart ∧
+      ∀ p ∈ spans l, 0 < p.length ∧ p.start + p.length ≤ blocks := by
+  unfold mbr at h
+  split at h
+  case isFalse => cases h
+  next c =>
+  split at h
+  · cases h
+  split at h
+  case h_2 => cases h
+  next l' hl =>
+  cases h
+  refine ⟨c.1, c.2.1, list_spans (fun _ _ _ x => mbrEntry_used x) hl,
+    list_apart (mbrEntry_fitting _ _) hl, fun p hp => ?_⟩
+  obtain ⟨e, he, rfl, pos⟩ := spans_mem hp
+  exact ⟨pos, Core.Partition.list_all (fun _ _ _ x => mbrEntry_top x) hl e he⟩
+
+end LeanBoot.Spec.Partition
 
 /-!
 # Partition tables: the core keeps its promises
 
-`sizer`, `headers`, `lister` and `classics` are the four linked calls beside their
-specification, and `reading` is what the firmware does with them and with the checksums of
-`LeanBoot.Core.Crc32` to find the partitions of a disk.
+`reading` is what the firmware does with the linked calls and with the checksums of
+`LeanBoot.Crc32.Impl` to find the partitions of a disk.
 -/
 
 namespace LeanBoot.Core.Partition
@@ -21,169 +298,6 @@ open Rows
 -- Otherwise Lean may try to compute them, where it only has to see that two of them are the same.
 attribute [local irreducible] headerSize header gpt mbr Spec.Partition.header Spec.Partition.gpt
   Spec.Partition.mbr Spec.Partition.headerSize
-
-/-- The words after a block was asked for the size of its header. -/
-def asked (s : Sizes) (block : Nat → UInt8) (earlier : Nat → UInt64) : Mem s.words :=
-  sizeCall s.bytes s.words (input s.bytes block) (s.mem earlier)
-
-/-- What the call `lean_boot_gpt_size` answers. -/
-noncomputable def sized (s : Sizes) (block : Nat → UInt8) (earlier : Nat → UInt64) : Option Nat :=
-  let size := (asked s block earlier).read 0
-  if size = 0 then none else some size.toNat
-
-theorem sized_did (s : Sizes) (block : Nat → UInt8) (earlier : Nat → UInt64) :
-    sized s block earlier = Spec.Partition.headerSize (bytes s.bytes.toNat block) := by
-  have h := headerSize_eq (input s.bytes block)
-  rw [input_view] at h
-  simp only [sized, asked, sizeCall, after_eq, Mem.read_put, UInt64.toNat_ofNat, Nat.reducePow,
-    Nat.zero_mod, ite_true]
-  by_cases z : headerSize (input s.bytes block) = 0
-  · rw [ite_eq_left z, h.2.mp z]
-  · rw [ite_eq_right z, h.1]
-    cases x : Spec.Partition.headerSize (bytes s.bytes.toNat block) with
-    | none => exact absurd (h.2.mpr x) z
-    | some _ => rfl
-
-theorem sized_rounds (s : Sizes) (block : Nat → UInt8) (earlier : Nat → UInt64) :
-    spent (asked s block earlier) = 0 := by
-  unfold asked sizeCall; rw [after_eq, ← spent_eq, Mem.rounds_put]; rfl
-
-/-- The linked call `lean_boot_gpt_size` beside its specification. Its input is the block and
-what the words held before. -/
-noncomputable abbrev sizer :
-    LeanBoot.Core Sizes ((Nat → UInt8) × (Nat → UInt64)) (Option Nat) where
-  specification s i := Spec.Partition.headerSize (bytes s.bytes.toNat i.1)
-  running s i := sized s i.1 i.2
-  rounds s i := spent (asked s i.1 i.2)
-  budget _ := 0
-
-theorem sizer_kept : sizer.Promise where
-  equal s i := sized_did s i.1 i.2
-  bounded s i := Nat.le_of_eq (sized_rounds s i.1 i.2)
-
-/-- What is asked of a block that may be a GPT header. -/
-structure Question where
-  /-- The block. -/
-  block : Nat → UInt8
-  /-- What the words held before. -/
-  earlier : Nat → UInt64
-  /-- How many blocks the disk has. -/
-  blocks : UInt64
-  /-- Which block it is. -/
-  lba : UInt64
-  /-- Its checksum. -/
-  checksum : UInt64
-
-/-- What the core must answer to it. -/
-def Question.answer (s : Sizes) (q : Question) : Except Refusal Header :=
-  Spec.Partition.header (room s.words) q.blocks.toNat q.lba.toNat q.checksum.toNat
-    (bytes s.bytes.toNat q.block)
-
-/-- The words after a header was read. -/
-def headed (s : Sizes) (q : Question) : Mem s.words :=
-  headerCall s.bytes s.words q.blocks q.lba q.checksum (input s.bytes q.block) (s.mem q.earlier)
-
-theorem headed_did (s : Sizes) (q : Question) :
-    outcome (headed s q) (told (headed s q)) = q.answer s ∧
-      ((headed s q).read 0 = 0 → Ready (headed s q)) ∧ spent (headed s q) = 0 := by
-  have h := header_did (input s.bytes q.block) q.blocks q.lba q.checksum (s.mem q.earlier)
-  rw [input_view] at h
-  have e : headed s q = header (input s.bytes q.block) q.blocks q.lba q.checksum
-    (s.mem q.earlier) := by unfold headed headerCall; rw [after_eq]
-  rw [← e, spent_eq (headed s q)] at h
-  unfold Question.answer
-  exact ⟨h.1, h.2.1, h.2.2⟩
-
-/-- The linked call `lean_boot_gpt_header` beside its specification. -/
-noncomputable abbrev headers : LeanBoot.Core Sizes Question (Except Refusal Header) where
-  specification s q := q.answer s
-  running s q := outcome (headed s q) (told (headed s q))
-  rounds s q := spent (headed s q)
-  budget _ := 0
-
-theorem headers_kept : headers.Promise where
-  equal s q := (headed_did s q).1
-  bounded s q := Nat.le_of_eq (headed_did s q).2.2
-
-/-- What the entries are read from, after a header. -/
-structure Rest where
-  /-- How many bytes. -/
-  size : UInt64
-  /-- The bytes. -/
-  entries : Nat → UInt8
-  /-- Their checksum. -/
-  checksum : UInt64
-
-/-- What the core must answer after a header. -/
-def Rest.answer (s : Sizes) (q : Question) (r : Rest) : Except Refusal (List Entry) :=
-  (q.answer s).bind (Spec.Partition.gpt · r.checksum.toNat (bytes r.size.toNat r.entries))
-
-/-- The words after the entries were read too. -/
-def entered (s : Sizes) (q : Question) (r : Rest) : Mem s.words :=
-  entriesCall r.size s.words r.checksum (input r.size r.entries) (headed s q)
-
-/-- What the call `lean_boot_gpt_entries` answers after the one before it. -/
-noncomputable def listed (s : Sizes) (q : Question) (r : Rest) : Except Refusal (List Entry) :=
-  outcome (entered s q r) (rows (entered s q r) (told (headed s q)).count)
-
-theorem entered_did (s : Sizes) (q : Question) (r : Rest) : listed s q r = r.answer s q ∧
-    spent (entered s q r) ≤ room s.words * room s.words + room s.words := by
-  obtain ⟨h1, h2, h3⟩ := headed_did s q
-  have g := gpt_did (input r.size r.entries) r.checksum h2
-  have e : entered s q r = gpt (input r.size r.entries) r.checksum (headed s q) := by
-    unfold entered entriesCall; rw [after_eq]
-  rw [← e, input_view, h1, spent_eq (headed s q), h3, Nat.zero_add,
-    spent_eq (entered s q r)] at g
-  exact g
-
-/-- The linked call `lean_boot_gpt_entries` beside its specification. Its input is that of the
-call before it, for the header, and its own. -/
-noncomputable abbrev lister :
-    LeanBoot.Core Sizes (Question × Rest) (Except Refusal (List Entry)) where
-  specification s i := i.2.answer s i.1
-  running s i := listed s i.1 i.2
-  rounds s i := spent (entered s i.1 i.2)
-  budget s := room s.words * room s.words + room s.words
-
-theorem lister_kept : lister.Promise where
-  equal s i := (entered_did s i.1 i.2).1
-  bounded s i := (entered_did s i.1 i.2).2
-
-/-- The words after block 0 was read as an MBR. -/
-def divided (s : Sizes) (block : Nat → UInt8) (earlier : Nat → UInt64) (blocks : UInt64) :
-    Mem s.words :=
-  mbrCall s.bytes s.words blocks (input s.bytes block) (s.mem earlier)
-
-/-- What the call `lean_boot_mbr` answers. -/
-noncomputable def classic (s : Sizes) (block : Nat → UInt8) (earlier : Nat → UInt64)
-    (blocks : UInt64) : Except Refusal (List Entry) :=
-  outcome (divided s block earlier blocks) (rows (divided s block earlier blocks) 4)
-
-theorem divided_did (s : Sizes) (block : Nat → UInt8) (earlier : Nat → UInt64)
-    (blocks : UInt64) : classic s block earlier blocks =
-      Spec.Partition.mbr (room s.words) blocks.toNat (bytes s.bytes.toNat block) ∧
-      spent (divided s block earlier blocks) ≤ 20 := by
-  have g := mbr_did (input s.bytes block) blocks (s.mem earlier)
-  have e : divided s block earlier blocks = mbr (input s.bytes block) blocks (s.mem earlier) := by
-    unfold divided mbrCall; rw [after_eq]
-  rw [← e, input_view, show (s.mem earlier).rounds = 0 from rfl, Nat.zero_add,
-    spent_eq (divided s block earlier blocks)] at g
-  exact g
-
-/-- The linked call `lean_boot_mbr` beside its specification. Its input is the block, what the
-words held before, and the size of the disk. -/
-noncomputable abbrev classics :
-    LeanBoot.Core Sizes ((Nat → UInt8) × (Nat → UInt64) × UInt64) (Except Refusal (List Entry))
-    where
-  specification s i :=
-    Spec.Partition.mbr (room s.words) i.2.2.toNat (bytes s.bytes.toNat i.1)
-  running s i := classic s i.1 i.2.1 i.2.2
-  rounds s i := spent (divided s i.1 i.2.1 i.2.2)
-  budget _ := 20
-
-theorem classics_kept : classics.Promise where
-  equal s i := (divided_did s i.1 i.2.1 i.2.2).1
-  bounded s i := (divided_did s i.1 i.2.1 i.2.2).2
 
 /-! ## What the promises for partitions ask -/
 

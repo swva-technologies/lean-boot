@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Spec.Fat
+import LeanBoot.Fat.Spec
 
 /-!
 Prints FAT volumes, corrupted ones made from a fixed seed, and what the specification answers for

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Reads partition tables: GUID partition tables and classic MBRs.
 //!
-//! The answers come from Lean code, `LeanBoot.Core.Partition`, that `build.rs` compiles and
-//! links. It is proved to do what `LeanBoot.Spec.Partition` says. Asked in the order of
+//! The answers come from Lean code, `LeanBoot.Partition.Impl`, that `build.rs` compiles and
+//! links. It is proved to do what `LeanBoot.Partition.Spec` says. Asked in the order of
 //! `LeanBoot.Spec.Partition.table`, it keeps every promise of `LeanBoot.Partition.Promise`:
 //! partitions are inside the disk and do not overlap, both checksums were checked, and the
 //! backup counts only if the primary is damaged. This crate decides nothing: it gives the

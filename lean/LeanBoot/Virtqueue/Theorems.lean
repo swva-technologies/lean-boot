@@ -1,10 +1,10 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Spec.Virtqueue
+import LeanBoot.Virtqueue.Refinement
 
 /-!
 # The virtio queue: the specification keeps the promises
 
-Nothing here is about the running code.
+Nothing in this part is about the running code.
 -/
 
 namespace LeanBoot.Spec.Virtqueue
@@ -278,3 +278,192 @@ theorem model_kept (room : Nat) : Promise (model room) where
     · simp only at this; omega
 
 end LeanBoot.Spec.Virtqueue
+
+/-!
+# The virtio queue: the core that runs keeps the promises
+
+The queue as a machine, for the promises of `LeanBoot.Virtqueue.Promise`.
+-/
+
+namespace LeanBoot.Core.Virtqueue
+
+open LeanBoot.Virtqueue LeanBoot.Spec.Virtqueue
+open Mem (word put)
+open Rows
+
+variable {w : UInt64} {m m' : Mem w}
+
+/-! ## The calls -/
+
+variable {n a0 l0 a1 l1 a2 l2 writable : UInt64}
+
+theorem slotAt_out {i : Nat} (r : m.read (32 + 8 * i) = 0) : slotAt m i = none := ite_eq_left r
+
+/-! ## The core as a machine -/
+
+/-- A request that words can hold. The core's Rust face can make no other. -/
+def Fits (buffers : List Span) (writable : Nat) : Prop :=
+  buffers.length ≤ each ∧ (∀ b ∈ buffers, b.start < 2 ^ 64 ∧ b.length < 2 ^ 64) ∧
+    writable < 2 ^ 64
+
+instance (buffers : List Span) (writable : Nat) : Decidable (Fits buffers writable) := by
+  unfold Fits; infer_instance
+
+/-- A request in words. -/
+def words (buffers : List Span) (writable : Nat) : Ask :=
+  let b := fun i : Nat => buffers[i]?.getD ⟨0, 0⟩
+  .submit (.ofNat buffers.length) (.ofNat (b 0).start) (.ofNat (b 0).length) (.ofNat (b 1).start)
+    (.ofNat (b 1).length) (.ofNat (b 2).start) (.ofNat (b 2).length) (.ofNat writable)
+
+theorem words_step {buffers : List Span} {writable : Nat} (h : Fits buffers writable)
+    (s : State) : (words buffers writable).step s = Spec.Virtqueue.submit s buffers writable := by
+  have e : ∀ n : Nat, n < 2 ^ 64 → (UInt64.ofNat n).toNat = n := fun n h => by
+    rw [UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt h
+  obtain ⟨l, a, b⟩ := h
+  simp only [words, Ask.step, e _ b]
+  congr 1
+  unfold each at l
+  match buffers, l with
+  | [], _ => rfl
+  | [x], _ =>
+    have := a x (by simp)
+    simp [list, e _ this.1, e _ this.2]
+  | [x, y], _ =>
+    have := a x (by simp)
+    have := a y (by simp)
+    simp [list, e _ (a x (by simp)).1, e _ (a x (by simp)).2, e _ this.1, e _ this.2]
+  | [x, y, z], _ =>
+    simp [list, e _ (a x (by simp)).1, e _ (a x (by simp)).2, e _ (a y (by simp)).1,
+      e _ (a y (by simp)).2, e _ (a z (by simp)).1, e _ (a z (by simp)).2]
+
+/-- What the specification allows fits. -/
+theorem allowed_fits {m : Mem w} {buffers : List Span} {writable : Nat}
+    (h : Spec.Virtqueue.allowed (state m).pool buffers writable = true) :
+    Fits buffers writable := by
+  obtain ⟨-, tot, -⟩ := allowed_facts h
+  simp only [Spec.Virtqueue.allowed, decide_eq_true_eq, List.all_eq_true] at h
+  obtain ⟨-, len, all, -, k, -, e⟩ := h
+  refine ⟨len, fun b hb => ?_, ?_⟩
+  · have := all b hb
+    simp only [Spec.Virtqueue.inPool, decide_eq_true_eq] at this
+    simp only [state] at this
+    have := (m.read 6).toNat_lt
+    have := (m.read 7).toNat_lt
+    omega
+  · have := congrArg total (List.take_append_drop k buffers)
+    simp only [total, List.map_append, List.sum_append_nat] at this
+    unfold total at e tot; omega
+
+/-- The queue that runs, in the words themselves. It starts with the linked call, and each step
+is a linked call. There is nothing to run for a request that no words can hold. -/
+noncomputable def queue (c : Sizes) : Machine where
+  State := Mem c.words
+  start pool m := pool.start < 2 ^ 64 ∧ pool.length < 2 ^ 64 ∧ ∃ earlier offered,
+    m = start c.words offered (.ofNat pool.start) (.ofNat pool.length) (c.mem earlier)
+  submit m buffers writable :=
+    if Fits buffers writable then
+      let m' := (words buffers writable).run m
+      (m', ((words buffers writable).reads m').request buffers writable)
+    else (m, none)
+  receive m c :=
+    let m' := (Ask.receive c).run m
+    (m', ((Ask.receive c).reads m').completion)
+  pending m := (state m).pending
+  next m := (state m).next
+
+theorem queue_submit (c : Sizes) {m : Mem c.words} (f : Fine m) (buffers : List Span)
+    (writable : Nat) :
+    let r := (queue c).submit m buffers writable
+    let r' := (model (places c.words)).submit (state m) buffers writable
+    Fine r.1 ∧ state r.1 = r'.1 ∧ r.2 = r'.2 := by
+  intro r r'
+  by_cases h : Fits buffers writable
+  · have d := (words buffers writable).did f
+    have e := d.right
+    rw [words_step h] at e
+    have hr : r = ((words buffers writable).run m,
+        ((words buffers writable).reads ((words buffers writable).run m)).request buffers
+          writable) := ite_eq_left h
+    rw [hr]
+    exact ⟨d.fine, congrArg Prod.fst e,
+      congrArg (fun x : State × Answer => x.2.request buffers writable) e⟩
+  · have hr : r = (m, none) := ite_eq_right h
+    rw [hr]
+    rcases Spec.Virtqueue.submit_did (state m) buffers writable with ⟨a, b⟩ | ⟨a, -⟩
+    · exact ⟨f, a.symm, b.symm⟩
+    · exact absurd (allowed_fits a) h
+
+theorem queue_receive (c : Sizes) {m : Mem c.words} (f : Fine m) (claim : Claim) :
+    let r := (queue c).receive m claim
+    let r' := (model (places c.words)).receive (state m) claim
+    Fine r.1 ∧ state r.1 = r'.1 ∧ r.2 = r'.2 := by
+  have d := (Ask.receive claim).did f
+  exact ⟨d.fine, congrArg Prod.fst d.right,
+    congrArg (fun x : State × Answer => x.2.completion) d.right⟩
+
+theorem queue_reach (c : Sizes) {pool : Span} {m : Mem c.words}
+    (h : Reachable ((queue c).start pool) (queue c).step m) :
+    Fine m ∧ Reachable ((model (places c.words)).start pool) (model (places c.words)).step
+      (state m) := by
+  induction h with
+  | start e =>
+    obtain ⟨a, b, earlier, offered, rfl⟩ := e
+    have := start_did (c.mem earlier) offered (.ofNat pool.start) (.ofNat pool.length)
+    refine ⟨this.2.1, .start ⟨offered.toNat, ?_⟩⟩
+    rw [this.1, UInt64.toNat_ofNat', UInt64.toNat_ofNat', Nat.mod_eq_of_lt a, Nat.mod_eq_of_lt b]
+  | step use _ ih =>
+    rcases use with ⟨buffers, writable⟩ | claim
+    · obtain ⟨f, e, -⟩ := queue_submit c ih.1 buffers writable
+      refine ⟨f, ?_⟩
+      have := Reachable.step (.inl (buffers, writable)) ih.2
+      exact (congrArg (Reachable _ _) e).mpr this
+    · obtain ⟨f, e, -⟩ := queue_receive c ih.1 claim
+      refine ⟨f, ?_⟩
+      have := Reachable.step (.inr claim) ih.2
+      exact (congrArg (Reachable _ _) e).mpr this
+
+theorem queue_kept (c : Sizes) : LeanBoot.Virtqueue.Promise (queue c) := by
+  have k := model_kept (places c.words)
+  exact {
+    starts_empty := fun pool m h =>
+      k.starts_empty pool (state m) (by
+        obtain ⟨a, b, earlier, offered, rfl⟩ := h
+        refine ⟨offered.toNat, ?_⟩
+        rw [(start_did ..).1, UInt64.toNat_ofNat', UInt64.toNat_ofNat', Nat.mod_eq_of_lt a,
+          Nat.mod_eq_of_lt b])
+    accepts_own_once := fun pool m claim ticket length r h => by
+      obtain ⟨f, r⟩ := queue_reach c r
+      obtain ⟨-, e, a⟩ := queue_receive c f claim
+      rw [a] at h
+      obtain ⟨q, hq, t, l, p⟩ := k.accepts_own_once pool _ claim ticket length r h
+      exact ⟨q, hq, t, l, (congrArg State.pending e).trans p⟩
+    refused_unchanged := fun pool m r => by
+      obtain ⟨f, r⟩ := queue_reach c r
+      have := k.refused_unchanged pool _ r
+      refine ⟨fun claim h => ?_, fun buffers writable h => ?_⟩
+      · obtain ⟨-, e, a⟩ := queue_receive c f claim
+        exact (congrArg State.pending e).trans (this.1 claim (a ▸ h))
+      · obtain ⟨-, e, a⟩ := queue_submit c f buffers writable
+        exact (congrArg State.pending e).trans (this.2 buffers writable (a ▸ h))
+    submits := fun pool m buffers writable q r h => by
+      obtain ⟨f, r⟩ := queue_reach c r
+      obtain ⟨-, e, a⟩ := queue_submit c f buffers writable
+      obtain ⟨b, l, t, o, n, p⟩ := k.submits pool _ buffers writable q r (a ▸ h)
+      exact ⟨b, l, t, o, Nat.lt_of_lt_of_eq n (congrArg State.next e.symm),
+        (List.Perm.of_eq (congrArg State.pending e)).trans p⟩
+    tickets_differ := fun pool m r => by
+      obtain ⟨f, r⟩ := queue_reach c r
+      have := k.tickets_differ pool _ r
+      refine ⟨this.1, this.2.1, fun use => ?_⟩
+      have u := this.2.2 use
+      rcases use with ⟨buffers, writable⟩ | claim
+      · obtain ⟨-, e, -⟩ := queue_submit c f buffers writable
+        exact Nat.le_trans u (Nat.le_of_eq (congrArg State.next e.symm))
+      · obtain ⟨-, e, -⟩ := queue_receive c f claim
+        exact Nat.le_trans u (Nat.le_of_eq (congrArg State.next e.symm))
+    buffers_in_pool := fun pool m r => k.buffers_in_pool pool _ (queue_reach c r).2 }
+
+/-- The size that the firmware uses. -/
+def Sizes.firmware : Sizes := ⟨UInt64.ofNat (32 + 8 * most), by decide⟩
+
+end LeanBoot.Core.Virtqueue

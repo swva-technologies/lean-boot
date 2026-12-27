@@ -4,7 +4,7 @@
 # What devices say: the code that runs
 
 Each function works on words alone: it has no memory and no loop.
-`LeanBoot.Refinement.Devices` proves that each answers what `LeanBoot.Spec.Devices` says.
+`LeanBoot.Devices.Refinement` proves that each answers what `LeanBoot.Devices.Spec` says.
 -/
 
 namespace LeanBoot.Core.Devices

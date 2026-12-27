@@ -22,7 +22,7 @@ answer:
 | 18 to 21 | a run: its first sector, its sectors, the bytes to leave out, the bytes that come then |
 | 18 to 20 | a part of the table: its number, its first sector, its sectors |
 
-`LeanBoot.Refinement.Fat` proves that this answers what `LeanBoot.Spec.Fat` says.
+`LeanBoot.Fat.Refinement` proves that this answers what `LeanBoot.Fat.Spec` says.
 -/
 
 namespace LeanBoot.Core.Fat

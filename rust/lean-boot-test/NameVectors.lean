@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Spec.Names
+import LeanBoot.Names.Spec
 
 /-!
 Prints directories, corrupted ones made from a fixed seed, and what the specification answers for
