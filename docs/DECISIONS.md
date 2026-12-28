@@ -586,7 +586,7 @@ Odo and lean-boot each had a copy of the same specification, the same functions 
 - **Lake fetches the library, and Lean inlines its functions** into the core here. None of its Rust or C is used, so the build links the same objects as before. The
   audit of the compiled code reads the inlined code.
 - **`round` and `expand` have a copy each that is not inlined,** one line that names the library's function. Without them the core would hold each several times over.
-- **No statement of a promise changed,** and neither did a byte of the image but its version number. Before the version was raised, the image was that of 0.13.0.
+- **No statement of a promise changed,** and neither did a byte of the image but its version number. Measured on 0.13.0, before row 11.1 was merged: with its version number put back, the image was the same.
 
 ## Open points that need no answer now
 
