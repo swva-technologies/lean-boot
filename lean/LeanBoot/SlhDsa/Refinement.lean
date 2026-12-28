@@ -1011,4 +1011,369 @@ theorem layerRoot_did (h : Ready seed m) (hw : 128 ≤ w.toNat) (t : Input n) {j
     have : (9 : UInt64).toNat = 9 := rfl
     omega
 
+/-! ## The whole -/
+
+theorem started (m : Mem w) : Msg [] m.read (m.rounds + 32) (startCall w m) := by
+  have s := start_did m
+  exact ⟨s.1, s.2.1, by rw [s.2.2]; rfl⟩
+
+theorem Msg.word (h : Msg l f r m) (i : UInt64) {small : i.toNat < 32} (above : 17 ≤ i.toNat) :
+    word m i small = f i.toNat := (Mem.word_eq m i small).trans (h.same _ above)
+
+theorem prepare_did (m : Mem w) : Ready (node m 0) (prepare m) ∧ node (prepare m) 21 = node m 0 ∧
+    node (prepare m) 29 = node m 2 ∧ (prepare m).rounds = m.rounds + 38 := by
+  unfold prepare
+  simp only
+  generalize hm : (put _ 30 _ : Mem w) = m₁
+  have r : m₁.read 21 = m.read 0 ∧ m₁.read 22 = m.read 1 ∧ m₁.read 29 = m.read 2 ∧ m₁.read 30 = m.read 3 ∧
+      m₁.rounds = m.rounds := by
+    rw [← hm]; simp [Mem.word_eq]
+  clear hm
+  have s := started m₁
+  generalize startCall w m₁ = m₂ at s ⊢
+  have a := feed_did s (word m₂ 21)
+  rw [show word m₂ 21 = m₁.read 21 from s.word 21 (by decide)] at a ⊢
+  generalize feed m₂ (m₁.read 21) = m₃ at a ⊢
+  have b := feed_did a (word m₃ 22)
+  rw [show word m₃ 22 = m₁.read 22 from a.word 22 (by decide)] at b ⊢
+  generalize feed m₃ (m₁.read 22) = m₄ at b ⊢
+  rw [r.1, r.2.1, r.2.2.2.2] at b
+  have b : Msg (node m 0) m₁.read (m.rounds + 32) m₄ := b
+  have L : Msg (node m 0 ++ List.replicate 48 0) m₁.read (m.rounds + 32 + 6)
+      (loop 6 0 m₄ fun i m => .again (i + 1) (feed m 0)) := by
+    refine loop_rule (w := w)
+      (P := fun left i m' => i.toNat + left = 6 ∧
+        Msg (node m 0 ++ List.replicate (8 * i.toNat) 0) m₁.read (m.rounds + 32 + i.toNat) m')
+      (Q := fun m' => Msg _ _ _ m') ?_ ?_ ?_
+    · intro left i m' ⟨x, y⟩
+      have i1 := next i (by omega)
+      have d := feed_did y.tick 0
+      refine ⟨by omega, ?_⟩
+      rw [i1, Nat.mul_succ, ← List.replicate_append_replicate, ← List.append_assoc]
+      exact d
+    · intro i m' ⟨x, y⟩
+      rw [show i.toNat = 6 by omega] at y; exact y
+    · refine ⟨rfl, ?_⟩
+      show Msg (_ ++ []) _ _ _
+      rw [List.append_nil]; exact b
+  generalize (loop 6 0 m₄ _) = m₅ at L ⊢
+  have len : (node m 0 ++ List.replicate 48 (0 : UInt8)).length = 64 := by simp [node_length]
+  have ha := L.held.rest.hash
+  have work := L.work
+  rw [len] at ha work
+  have h0 := ha 0 (by decide); have h1 := ha 1 (by decide); have h2 := ha 2 (by decide); have h3 := ha 3 (by decide)
+  have s21 := L.same 21 (by decide); have s22 := L.same 22 (by decide)
+  have s29 := L.same 29 (by decide); have s30 := L.same 30 (by decide)
+  refine ⟨⟨node_length m 0, fun i hi => ?_⟩, ?_, ?_, ?_⟩
+  · have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
+    rcases this with e | e | e | e <;> subst e <;> simp [Mem.word_eq, h0, h1, h2, h3]
+  · simp [node, s21, s22, r.1, r.2.1]
+  · simp [node, s29, s30, r.2.2.1, r.2.2.2.1]
+  · simp only [Mem.rounds_put]; omega
+
+theorem opening_did (t : Input n) (m : Mem w) :
+    Msg (part (signature t) 0 ++ node m 21) m.read (m.rounds + 32) (opening t m) := by
+  have s := started m
+  unfold opening
+  simp only
+  generalize startCall w m = m₁ at s ⊢
+  have a := feed_did (feed_did s (long t 0)) (long t 8)
+  generalize feed (feed m₁ (long t 0)) (long t 8) = m₂ at a ⊢
+  have p : little (long t 0) ++ little (long t 8) = part (signature t) 0 := part_did t 0 (by decide)
+  rw [List.nil_append, p] at a
+  have b := feed_did a (word m₂ 21)
+  rw [show word m₂ 21 = m.read 21 from a.word 21 (by decide)] at b ⊢
+  generalize feed m₂ (m.read 21) = m₃ at b ⊢
+  have c := feed_did b (word m₃ 22)
+  rw [show word m₃ 22 = m.read 22 from b.word 22 (by decide)] at c ⊢
+  rw [List.append_assoc] at c
+  exact c
+
+theorem closeAll_did (h : Msg l f r m) : chosen (closeAll m) = (digest l).bytes ∧
+    (∀ j, 17 ≤ j → j < 25 ∨ 28 < j → (closeAll m).read j = f j) ∧
+      (closeAll m).rounds + 32 = r + 32 * ((l.length + 72) / 64) := by
+  have d := finish_did h.held
+  unfold closeAll
+  generalize finish m = m₁ at d ⊢
+  simp only
+  refine ⟨?_, fun j a b => ?_, ?_⟩
+  · have e := word_bytes (digest l)
+    rw [← List.take_append_drop 16 (digest l).bytes, ← e.1, ← e.2, ← d.1 0 (by decide), ← d.1 1 (by decide),
+      ← d.1 2 (by decide), ← d.1 3 (by decide)]
+    simp [chosen, node]
+  · simp only [Mem.read_put, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
+    iterate 4 rw [ite_eq_right (by omega)]
+    rw [d.2.1 j a, h.same j a]
+  · have := h.work
+    simp only [Mem.rounds_put]
+    rw [d.2.2]
+    split <;> omega
+
+/-- What a step on the whole leaves alone: the hash value to start from, and the root that the key has. -/
+def Holds (m m' : Mem w) : Prop := ∀ j, 17 ≤ j → j < 21 ∨ j = 29 ∨ j = 30 → m'.read j = m.read j
+
+theorem Holds.trans {a b c : Mem w} (h : Holds a b) (h' : Holds b c) : Holds a c :=
+  fun j x y => (h' j x y).trans (h j x y)
+
+theorem Holds.ready {m' : Mem w} (k : Holds m m') (h : Ready seed m) : Ready seed m' :=
+  ⟨h.1, fun i hi => by rw [k _ (by omega) (by omega), h.2 i hi]⟩
+
+theorem Holds.root {m' : Mem w} (k : Holds m m') : node m' 29 = node m 29 := by
+  unfold node; rw [k _ (by decide) (by decide), k _ (by decide) (by decide)]
+
+/-- The message is what comes after the signature. -/
+noncomputable def message (t : Input n) : List UInt8 := t.view.slice 7856 (n.toNat - 7856)
+
+theorem slice_next (v : Bytes) (a k : Nat) : v.slice a (k + 1) = v.slice a k ++ [v.byte (a + k)] := by
+  simp [Bytes.slice, List.range_succ]
+
+theorem choose_did (t : Input n) (m : Mem w) (hn : 7856 ≤ n.toNat) :
+    chosen (choose t m) =
+      Spec.SlhDsa.chosen (part (signature t) 0) (node m 21 ++ node m 29) (message t) ∧
+    Holds m (choose t m) ∧ (choose t m).rounds =
+      m.rounds + (n.toNat - 7856) + 32 * ((n.toNat - 7856 + 120) / 64) + 64 := by
+  have plen : (part (signature t) 0).length = 16 := by simp [part, signature, Bytes.slice]
+  unfold choose
+  simp only
+  have o := opening_did t m
+  generalize opening t m = m₁ at o ⊢
+  have a := feed_did o (word m₁ 29)
+  rw [show word m₁ 29 = m.read 29 from o.word 29 (by decide)] at a ⊢
+  generalize feed m₁ (m.read 29) = m₂ at a ⊢
+  have b := feed_did a (word m₂ 30)
+  rw [show word m₂ 30 = m.read 30 from a.word 30 (by decide)] at b ⊢
+  generalize feed m₂ (m.read 30) = m₃ at b ⊢
+  have most : (n - 7856).toNat = n.toNat - 7856 := by
+    rw [UInt64.toNat_sub_of_le n 7856 (UInt64.le_iff_toNat_le.mpr hn)]; rfl
+  have L : Msg (part (signature t) 0 ++ (node m 21 ++ node m 29) ++ message t) m.read
+      (m.rounds + 32 + (n.toNat - 7856))
+      (loop (n - 7856) 7856 m₃ fun i m => .again (i + 1) (byte m (t.at i))) := by
+    refine loop_rule (w := w)
+      (P := fun left i m' => i.toNat + left = n.toNat ∧ 7856 ≤ i.toNat ∧
+        Msg (part (signature t) 0 ++ (node m 21 ++ node m 29) ++ t.view.slice 7856 (i.toNat - 7856)) m.read
+          (m.rounds + 32 + (i.toNat - 7856)) m')
+      (Q := fun m' => Msg (part (signature t) 0 ++ (node m 21 ++ node m 29) ++ message t) m.read
+        (m.rounds + 32 + (n.toNat - 7856)) m') ?_ ?_ ?_
+    · intro left i m' ⟨x, x', y⟩
+      have lt := n.toNat_lt
+      have i1 : (i + 1).toNat = i.toNat + 1 := by
+        rw [UInt64.toNat_add]; simp only [UInt64.toNat_ofNat]; omega
+      have d := byte_did y.tick (b := t.at i) (y := t.view.byte i.toNat) (Core.at_eq t i)
+      refine ⟨by omega, by omega, ?_⟩
+      rw [i1, show i.toNat + 1 - 7856 = (i.toNat - 7856) + 1 by omega, slice_next, ← List.append_assoc,
+        show 7856 + (i.toNat - 7856) = i.toNat by omega]
+      rw [Nat.add_assoc (m.rounds + 32)] at d
+      exact d
+    · intro i m' ⟨x, x', y⟩
+      rw [show i.toNat = n.toNat by omega] at y; exact y
+    · rw [most]
+      refine ⟨by show 7856 + _ = _; omega, Nat.le_refl _, ?_⟩
+      show Msg (_ ++ []) _ _ _
+      rw [List.append_nil]
+      simp only [node, List.append_assoc] at b ⊢
+      exact b
+  generalize (loop (n - 7856) 7856 m₃ _) = m₄ at L ⊢
+  have c := closeAll_did L
+  have len : (part (signature t) 0 ++ (node m 21 ++ node m 29) ++ message t).length = 48 + (n.toNat - 7856) := by
+    simp only [List.length_append, plen, node_length, message, slice_length]
+  rw [len] at c
+  generalize hi : digest (part (signature t) 0 ++ (node m 21 ++ node m 29) ++ message t) = inner at c
+  generalize closeAll m₄ = m₅ at c ⊢
+  have o := opening_did t m₅
+  have n21 : node m₅ 21 = node m 21 := by
+    unfold node; rw [c.2.1 21 (by decide) (by decide), c.2.1 22 (by decide) (by decide)]
+  rw [n21] at o
+  generalize opening t m₅ = m₆ at o ⊢
+  have a := feed_did o (word m₆ 25)
+  rw [show word m₆ 25 = m₅.read 25 from o.word 25 (by decide)] at a ⊢
+  generalize feed m₆ (m₅.read 25) = m₇ at a ⊢
+  have b := feed_did a (word m₇ 26)
+  rw [show word m₇ 26 = m₅.read 26 from a.word 26 (by decide)] at b ⊢
+  generalize feed m₇ (m₅.read 26) = m₈ at b ⊢
+  have a := feed_did b (word m₈ 27)
+  rw [show word m₈ 27 = m₅.read 27 from b.word 27 (by decide)] at a ⊢
+  generalize feed m₈ (m₅.read 27) = m₉ at a ⊢
+  have b := feed_did a (word m₉ 28)
+  rw [show word m₉ 28 = m₅.read 28 from a.word 28 (by decide)] at b ⊢
+  generalize feed m₉ (m₅.read 28) = m₁₀ at b ⊢
+  have b := four_did b 0
+  have e : part (signature t) 0 ++ node m 21 ++ little (m₅.read 25) ++ little (m₅.read 26) ++ little (m₅.read 27) ++
+      little (m₅.read 28) ++ number (UInt64.toNat 0) 4 =
+      part (signature t) 0 ++ node m 21 ++ inner.bytes ++ List.replicate 4 0 := by
+    rw [← c.1, show number (UInt64.toNat 0) 4 = List.replicate 4 0 by decide]
+    simp only [chosen, node, List.append_assoc]
+  rw [e] at b
+  have d := closeAll_did b
+  have il : inner.bytes.length = 32 := by rw [← c.1, chosen_length]
+  refine ⟨?_, fun j x y => ?_, ?_⟩
+  · rw [d.1]
+    unfold Spec.SlhDsa.chosen
+    rw [List.take_left' (node_length m 21), ← hi]
+  · rw [d.2.1 j x (by omega), c.2.1 j x (by omega)]
+  · have p := d.2.2
+    have q := c.2.2
+    simp only [List.length_append, plen, node_length, il, List.length_replicate] at p
+    omega
+
+theorem pass_did (m : Mem w) : node (pass m) 21 = node m 23 ∧
+    (∀ j, j ≠ 21 → j ≠ 22 → (pass m).read j = m.read j) ∧ (pass m).rounds = m.rounds := by
+  refine ⟨by simp [node, pass], fun j a b => by simp [pass, a, b], rfl⟩
+
+theorem climbAll_did (h : Ready seed m) (hw : 128 ≤ w.toNat) (t : Input n) :
+    node (climbAll t m) 21 = Spec.SlhDsa.top seed (chosen m) (signature t) 7 ∧ Holds m (climbAll t m) ∧
+      (climbAll t m).rounds ≤ m.rounds + 132722 := by
+  have g := forest_did h hw t
+  unfold climbAll
+  generalize forest t m = m₁ at g ⊢
+  have p := pass_did m₁
+  generalize pass m₁ = m₂ at p ⊢
+  have k₂ : ∀ j, 17 ≤ j → j < 31 → j ≠ 21 → j ≠ 22 → j ≠ 23 → j ≠ 24 → m₂.read j = m.read j :=
+    fun j a b c d e f => by rw [p.2.1 j c d, g.2.1 j a (by omega) e f]
+  refine loop_rule (w := w)
+    (P := fun left j m' => j.toNat + left = 7 ∧
+      node m' 21 = Spec.SlhDsa.top seed (chosen m) (signature t) j.toNat ∧
+      (∀ j, 17 ≤ j → j < 31 → j ≠ 21 → j ≠ 22 → j ≠ 23 → j ≠ 24 → m'.read j = m.read j) ∧
+        m'.rounds ≤ m.rounds + 6162 + 18080 * j.toNat)
+    (Q := fun m' => node m' 21 = Spec.SlhDsa.top seed (chosen m) (signature t) 7 ∧ Holds m m' ∧
+      m'.rounds ≤ m.rounds + 132722) ?_ ?_ ?_
+  · intro left j m' ⟨a, b, c, d⟩
+    have j1 := next j (by omega)
+    have r : Ready seed m'.tick := ⟨h.1, fun i hi => (c (17 + i) (by omega) (by omega) (by omega) (by omega) (by omega)
+      (by omega)).trans (h.2 i hi)⟩
+    have ch : chosen m'.tick = chosen m := by
+      unfold chosen node
+      rw [show m'.tick.read = m'.read from rfl, c 25 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
+        c (25 + 1) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
+        c 27 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
+        c (27 + 1) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)]
+    have l := layerRoot_did r hw t (j := j) (by omega)
+    have n21 : node m'.tick 21 = node m' 21 := rfl
+    rw [ch, n21, b] at l
+    have w' : m'.tick.rounds = m'.rounds + 1 := Mem.rounds_tick m'
+    generalize layerRoot t m'.tick j = m₃ at l ⊢
+    have q := pass_did m₃
+    refine ⟨by omega, ?_, fun i a' b' c' d' e' f' => ?_, ?_⟩
+    · rw [q.1, l.1, j1, Spec.SlhDsa.top]
+    · rw [q.2.1 i c' d', l.2.1 i a' b' e' f']; exact c i a' b' c' d' e' f'
+    · have a := l.2.2
+      have b := q.2.2
+      omega
+  · intro j m' ⟨a, b, c, d⟩
+    have work : m'.rounds ≤ m.rounds + 132722 := by omega
+    rw [show j.toNat = 7 by omega] at b
+    exact ⟨b, fun j x y => c j x (by omega) (by omega) (by omega) (by omega) (by omega), work⟩
+  · exact ⟨rfl, by rw [p.1, g.1, UInt64.toNat_zero, Spec.SlhDsa.top], k₂, by
+      have a := p.2.2
+      have b := g.2.2
+      omega⟩
+
+/-- What a call that answers yes or no in word 0 has done. -/
+structure Says (m : Mem w) (yes : Bool) (most : Nat) : Prop where
+  /-- The answer. -/
+  answer : (m.read 0 == 1) = yes
+  /-- The rounds. -/
+  work : m.rounds ≤ most
+
+/-- The most rounds for `n` bytes, of which 7,856 are the signature. -/
+def most (n : Nat) : Nat := 132824 + (n - 7856) + 32 * ((n - 7856 + 120) / 64)
+
+theorem Says.no (m : Mem w) {k : Nat} (h : m.rounds ≤ k) : Says (put m 0 0) false k :=
+  ⟨by rw [Mem.read_put, ite_eq_left (by decide)]; decide, h⟩
+
+theorem Says.yes (m : Mem w) {k : Nat} (h : m.rounds ≤ k) : Says (put m 0 1) true k :=
+  ⟨by rw [Mem.read_put, ite_eq_left (by decide)]; decide, h⟩
+
+theorem same_nodes (m : Mem w) :
+    word m 21 = word m 29 ∧ word m 22 = word m 30 ↔ node m 21 = node m 29 := by
+  rw [Mem.word_eq, Mem.word_eq, Mem.word_eq, Mem.word_eq]
+  constructor
+  · intro ⟨a, b⟩
+    show little (m.read 21) ++ little (m.read 22) = little (m.read 29) ++ little (m.read 30)
+    rw [show m.read 21 = m.read 29 from a, show m.read 22 = m.read 30 from b]
+  · intro h
+    have e := List.append_inj h (by rw [little_length, little_length])
+    exact ⟨little_inj e.1, little_inj e.2⟩
+
+theorem verify_did (t : Input n) (m : Mem w) :
+    Says (verify t m) (decide (128 ≤ w.toNat ∧ 7856 ≤ n.toNat) &&
+      Spec.SlhDsa.verify (node m 0 ++ node m 2) (signature t) (message t)) (m.rounds + most n.toNat) := by
+  unfold verify
+  by_cases c : 7856 ≤ n ∧ 128 ≤ w
+  · have hn : 7856 ≤ n.toNat := UInt64.le_iff_toNat_le.mp c.1
+    have hw : 128 ≤ w.toNat := UInt64.le_iff_toNat_le.mp c.2
+    rw [ite_eq_left c, decide_eq_true ⟨hw, hn⟩, Bool.true_and]
+    have p := prepare_did m
+    generalize prepare m = m₁ at p ⊢
+    have q := choose_did t m₁ hn
+    generalize choose t m₁ = m₂ at q ⊢
+    have z := climbAll_did (q.2.1.ready p.1) hw t
+    generalize climbAll t m₂ = m₃ at z ⊢
+    have root : node m₃ 29 = node m 2 := by rw [z.2.1.root, q.2.1.root, p.2.2.1]
+    have work : m₃.rounds ≤ m.rounds + most n.toNat := by
+      have a := z.2.2; have b := q.2.2; have c := p.2.2.2
+      unfold most
+      omega
+    have sl : (signature t).length = 7856 := slice_length _ _ _
+    have e : Spec.SlhDsa.verify (node m 0 ++ node m 2) (signature t) (message t) =
+        decide (node m₃ 21 = node m₃ 29) := by
+      unfold Spec.SlhDsa.verify
+      rw [z.1, q.1, p.2.1, p.2.2.1, root, List.take_left' (node_length m 0), List.drop_left' (node_length m 0)]
+      simp only [sl, true_and]
+    rw [e]
+    have s := same_nodes m₃
+    simp only
+    by_cases y : node m₃ 21 = node m₃ 29
+    · rw [ite_eq_left (s.mpr y), decide_eq_true y]; exact Says.yes _ work
+    · rw [ite_eq_right (mt s.mp y), decide_eq_false y]; exact Says.no _ work
+  · have c' : ¬(128 ≤ w.toNat ∧ 7856 ≤ n.toNat) := fun h =>
+      c ⟨UInt64.le_iff_toNat_le.mpr h.2, UInt64.le_iff_toNat_le.mpr h.1⟩
+    rw [ite_eq_right c, decide_eq_false c', Bool.false_and]
+    exact Says.no _ (Nat.le_add_right _ _)
+
+/-! ## The linked call -/
+
+/-- A call that answers in word 0, beside the specification. Its input is the bytes, a signature with the message after
+it, and the words, with the key in the first four. The call is a variable, or Lean's kernel would run it. -/
+noncomputable def answers (call : Sizes → (Nat → UInt8) × (Nat → UInt64) → (w : UInt64) × Mem w) :
+    LeanBoot.Core Sizes ((Nat → UInt8) × (Nat → UInt64)) Bool where
+  specification s i := decide (128 ≤ s.words.toNat ∧ 7856 ≤ s.bytes.toNat) &&
+    Spec.SlhDsa.verify (HashList.held i.2) ((bytes s.bytes.toNat i.1).slice 0 7856)
+      ((bytes s.bytes.toNat i.1).slice 7856 (s.bytes.toNat - 7856))
+  running s i := (call s i).2.read 0 == 1
+  rounds s i := (call s i).2.rounds
+  budget s := most s.bytes.toNat
+
+/-- The linked call `lean_boot_signature_verify` beside its specification. -/
+noncomputable def verifier : LeanBoot.Core Sizes ((Nat → UInt8) × (Nat → UInt64)) Bool :=
+  answers fun s i => ⟨s.words, verifyCall s.bytes s.words (input s.bytes i.1) (s.mem i.2)⟩
+
+theorem held_nodes (m : Mem w) : HashList.held m.read = node m 0 ++ node m 2 := by
+  simp only [HashList.held, node, little, List.range, List.range.loop, List.map, List.cons_append, List.nil_append,
+    Nat.reduceDiv, Nat.reduceMod, Nat.reduceAdd]
+
+theorem verified (s : Sizes) (i : (Nat → UInt8) × (Nat → UInt64)) :
+    Says (verifyCall s.bytes s.words (input s.bytes i.1) (s.mem i.2))
+      (decide (128 ≤ s.words.toNat ∧ 7856 ≤ s.bytes.toNat) &&
+        Spec.SlhDsa.verify (HashList.held i.2) ((bytes s.bytes.toNat i.1).slice 0 7856)
+          ((bytes s.bytes.toNat i.1).slice 7856 (s.bytes.toNat - 7856))) (most s.bytes.toNat) := by
+  have d := verify_did (input s.bytes i.1) (s.mem i.2)
+  have e : HashList.held (s.mem i.2).read = HashList.held i.2 :=
+    HashList.held_congr fun j hj => s.mem_read _ (by omega)
+  have r : (s.mem i.2).rounds = 0 := rfl
+  unfold signature message at d
+  rw [input_view, ← held_nodes, e, r, Nat.zero_add] at d
+  unfold verifyCall
+  rw [HashList.after_is]
+  exact d
+
+theorem answers_kept {call : Sizes → (Nat → UInt8) × (Nat → UInt64) → (w : UInt64) × Mem w}
+    (h : ∀ s i, Says (call s i).2 (decide (128 ≤ s.words.toNat ∧ 7856 ≤ s.bytes.toNat) &&
+      Spec.SlhDsa.verify (HashList.held i.2) ((bytes s.bytes.toNat i.1).slice 0 7856)
+        ((bytes s.bytes.toNat i.1).slice 7856 (s.bytes.toNat - 7856))) (most s.bytes.toNat)) :
+    (answers call).Promise where
+  equal s i := (h s i).answer
+  bounded s i := (h s i).work
+
+theorem verifier_kept : verifier.Promise := answers_kept verified
+
 end LeanBoot.Core.SlhDsa

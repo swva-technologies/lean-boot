@@ -52,6 +52,9 @@ import LeanBoot.HashList.Spec
 import LeanBoot.HashList.Impl
 import LeanBoot.HashList.Refinement
 import LeanBoot.HashList.Theorems
+import LeanBoot.SlhDsa.Spec
+import LeanBoot.SlhDsa.Impl
+import LeanBoot.SlhDsa.Refinement
 import LeanBoot.Hii.Spec
 import LeanBoot.Hii.Impl
 import LeanBoot.Hii.Refinement
