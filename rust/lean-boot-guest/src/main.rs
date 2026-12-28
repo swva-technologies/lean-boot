@@ -34,6 +34,8 @@ mod handles;
 #[cfg(target_os = "uefi")]
 mod images;
 #[cfg(target_os = "uefi")]
+mod lasting;
+#[cfg(target_os = "uefi")]
 mod leave;
 #[cfg(target_os = "uefi")]
 mod memory;

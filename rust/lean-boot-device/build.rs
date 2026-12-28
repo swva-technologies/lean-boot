@@ -69,6 +69,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "uint64_t(uint64_t, uint64_t, uint64_t, uint64_t)",
             ),
             (
+                "lean_boot_area_framed",
+                "(start: u64, length: u64) -> u64",
+                "uint64_t(uint64_t, uint64_t)",
+            ),
+            (
                 "lean_boot_key_take",
                 "(state: u64, byte: u64) -> u64",
                 "uint64_t(uint64_t, uint64_t)",

@@ -13,7 +13,7 @@ use lean_boot_uefi::{Address, Handle, Status};
 use crate::child::{SAYS, WAITS};
 use crate::devices::{handles, protocol};
 use crate::guest::{ABORTED, Console, Options, conclude, handle, options, read, same};
-use crate::variables::{BOTH, GLOBAL, OURS, get, set};
+use crate::variables::{BOTH, GLOBAL, LASTS, OURS, get, set};
 
 const END: [u8; 4] = [0x7f, 0xff, 4, 0];
 
@@ -90,7 +90,7 @@ fn put(number: u16, data: &[u8]) -> Status {
     set(
         core::str::from_utf8(&name.0).unwrap_or_default(),
         &GLOBAL,
-        BOTH,
+        LASTS,
         data,
     )
 }
@@ -113,7 +113,7 @@ fn order(numbers: &[u16]) {
     let mut bytes = Bytes::new();
     bytes.add(numbers.iter().flat_map(|number| number.to_le_bytes()));
     same!(
-        set("BootOrder", &GLOBAL, BOTH, bytes.get()),
+        set("BootOrder", &GLOBAL, LASTS, bytes.get()),
         Status::SUCCESS
     );
 }
@@ -180,13 +180,24 @@ pub(crate) fn prepare(options: &Options) -> Status {
         path.file("\\first.efi");
     });
     order(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 0xc]);
-    let next = set("BootNext", &GLOBAL, BOTH, &0xab_u16.to_le_bytes());
+    let next = set("BootNext", &GLOBAL, LASTS, &0xab_u16.to_le_bytes());
     same!(next, Status::SUCCESS);
     if conclude("options") == Status::SUCCESS {
         ABORTED
     } else {
         Status::DEVICE_ERROR
     }
+}
+
+/// Makes two options, of which the first is in the order.
+pub(crate) fn prepare_two(options: &Options) {
+    make(1, 1, &told(options, SAYS, 1), |path| {
+        path.file("\\first.efi");
+    });
+    make(2, 1, &told(options, SAYS, 2), |path| {
+        path.file("\\second.efi");
+    });
+    order(&[1]);
 }
 
 /// Makes an option whose program does not end.
@@ -239,7 +250,8 @@ pub(crate) fn say() -> Status {
         get::<2>("BootCurrent", &GLOBAL),
         (Status::SUCCESS, BOTH, 2, number)
     );
-    same!(get::<2>("BootNext", &GLOBAL).0, Status::NOT_FOUND);
+    // The next one is told once. It is still there only if it could not be taken away and was not started.
+    same!(get::<2>("BootNext", &GLOBAL).3 == number, false);
     let own = read::<LoadedImage>(protocol(handle(), &LOADED_IMAGE));
     same!(own.device != 0, true);
     let _ = conclude("a started option");

@@ -247,8 +247,11 @@ struct Ring {
 }
 
 impl Ring {
-    /// Sets up a queue of a device in one page of its area, which holds zeros.
-    fn start(bus: &mut impl Bus, number: u32, at: u32) -> Result<Self, Problem> {
+    /// Sets up a queue of a device in one page of its area, which holds zeros. The device is asked
+    /// for interrupts when it is done with a request, or for none.
+    fn start(bus: &mut impl Bus, number: u32, at: u32, interrupts: bool) -> Result<Self, Problem> {
+        /// `VIRTQ_AVAIL_F_NO_INTERRUPT`.
+        const NO_INTERRUPT: u16 = 1;
         bus.write(QUEUE, number);
         if bus.read(QUEUE_READY) != 0 {
             return Err(Problem::Queue);
@@ -265,6 +268,9 @@ impl Ring {
             bus.write(register, u32::from_le_bytes([a, b, c, d]));
             let high = u32::from_le_bytes([e, f, g, h]);
             bus.write(register.saturating_add(4), high);
+        }
+        if !interrupts {
+            bus.store16(at.saturating_add(AVAILABLE), NO_INTERRUPT);
         }
         bus.write(QUEUE_READY, 1);
         if bus.read(QUEUE_READY) != 1 {

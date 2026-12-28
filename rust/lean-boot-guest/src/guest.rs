@@ -10,7 +10,7 @@ use lean_boot_uefi::tables::{BootServices, RuntimeServices, SystemTable};
 use lean_boot_uefi::{Address, Handle, Status};
 
 use crate::{
-    child, devices, events, faults, files, handles, images, leave, memory, moved,
+    child, devices, events, faults, files, handles, images, lasting, leave, memory, moved,
     options as boot_options, packages, secure, tables, variables,
 };
 
@@ -211,6 +211,12 @@ extern "efiapi" fn efi_main(handle: Handle, table: Address) -> Status {
         41 => memory::set_aside(),
         42 => secure::test::<76>(&options, 0),
         43 => secure::test::<104>(&options, 28),
+        44 => lasting::prepare(&options),
+        45 => lasting::look(),
+        46 => lasting::silent(),
+        47 => lasting::without(&options),
+        48 => lasting::foreign(false),
+        49 => lasting::foreign(true),
         part @ 10..30 => faults::cause(part),
         part => child::run(part),
     }

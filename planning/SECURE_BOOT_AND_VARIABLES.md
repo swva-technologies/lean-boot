@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Design: Secure Boot and persistent variables
 
-**Status: decided on 26 December 2026. Rows 10.1 to 10.6 are built, in versions 0.11.0 to 0.13.0: the firmware starts only programs on the list in its image, if there is one, or on a list that the owner has signed. Of the variables that last, version 0.13.1 has the format of the disk with its proofs (row 11.1), and the firmware does not use it yet.** The maintainer made the choices in section 9. It is step 9 of the [plan](PLAN.md). The numbers marked "tried" come from a
+**Status: decided on 26 December 2026. Rows 10.1 to 10.6 are built, in versions 0.11.0 to 0.13.0: the firmware starts only programs on the list in its image, if there is one, or on a list that the owner has signed. Of the variables that last, version 0.13.1 has the format of the disk with its proofs (row 11.1). Since version 0.14.0 the firmware reads the disk at the start and saves to it before the operating system runs (row 11.2). Saving at run time is left (row 11.3).** The maintainer made the choices in section 9. It is step 9 of the [plan](PLAN.md). The numbers marked "tried" come from a
 prototype that was thrown away, on QEMU.
 
 ## 1. In short

@@ -7,6 +7,7 @@
 
 pub mod events;
 pub mod fault;
+pub mod lasting;
 pub mod memory;
 pub mod opens;
 pub mod order;

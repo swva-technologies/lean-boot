@@ -68,8 +68,8 @@ impl<B: Bus> Console<B> {
         negotiate(bus, Kind::Console)?;
         bus.clear(0, AREA);
         let mut rings = Rings {
-            receive: Ring::start(bus, RECEIVE.0, RECEIVE.1)?,
-            send: Ring::start(bus, SEND.0, SEND.1)?,
+            receive: Ring::start(bus, RECEIVE.0, RECEIVE.1, true)?,
+            send: Ring::start(bus, SEND.0, SEND.1, true)?,
             inputs: [0; INPUTS],
             outputs: [0; OUTPUTS],
         };

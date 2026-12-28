@@ -38,7 +38,7 @@ impl<B: Bus> Entropy<B> {
     fn begin(bus: &mut B) -> Result<Ring, Problem> {
         negotiate(bus, Kind::Entropy)?;
         bus.clear(0, AREA);
-        let ring = Ring::start(bus, 0, 0)?;
+        let ring = Ring::start(bus, 0, 0, true)?;
         begin(bus);
         Ok(ring)
     }

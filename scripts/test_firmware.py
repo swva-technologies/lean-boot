@@ -15,10 +15,12 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import device_tree
 import disk_images
+import kept_disk
 import linux
 import secure_boot
 import slh_dsa
@@ -42,6 +44,8 @@ MEBIBYTE = 1 << 20
 POOL = (0x5600_0000, (65 + 3 + 1) * 4096)
 # The same for a window, which is at the start of RAM, as Odo has it.
 WINDOW = (RAM, POOL[1])
+# The pool of the disk that keeps variables.
+OWN_POOL = (0x5700_0000, 2 << 16)
 # The disks of the tests: their size, the bytes of a block, and whether they can be written.
 DISKS = [(3 * MEBIBYTE, 512, True), (MEBIBYTE, 512, False), (MEBIBYTE, 4096, True)]
 # How many checks each part of the UEFI program makes.
@@ -50,16 +54,21 @@ CHECKS = [130, 84, 449, 190, 277, 404, 168, 134, 235, 24]
 
 def tree(hidden, console=4096, ram=((RAM, END - RAM),), interface=0x1_0000, timer=True,
          distributor=0x800_0000, devices=0, pool=None, link=None, interrupt=79,
-         trigger=1, window=None, seen=None, reserved=()):
+         trigger=1, window=None, seen=None, reserved=(), own=None):
     """A device tree of the board's RAM, console, interrupt controller, timer and PSCI, with one
     `no-map` range and one that is only reserved. The console and the controller's interface have
     this many bytes of registers. It has the board's last virtio devices, of which the last has
     this interrupt. The trigger is 1 for edges and 4 for levels. They name the pool and the
     window, or what has the number `link`. Devices see the window where it is, or else at `seen`. The
-    reservation block has the ranges in `reserved`."""
+    reservation block has the ranges in `reserved`. With `own`, the first of the devices is another one, for the
+    firmware's variables, with a pool in these places. It names it by the number 4, or has the properties in `own`."""
     two = {"#address-cells": cells(2), "#size-cells": cells(2)}
     kept = Node("reserved-memory", two, [Node("hidden", {"no-map": b"", "reg": wide(*hidden)}),
                                          Node("kept", {"reg": wide(KEPT, 1)})])
+    if own:
+        kept.children += [Node(f"own{i}", {
+            "compatible": b"restricted-dma-pool\0", "reg": wide(*place), "phandle": cells(4)})
+                          for i, place in enumerate(own.get("pools", [OWN_POOL]))]
     shared = {}
     if pool:
         kept.children.append(Node("pool", {
@@ -80,7 +89,12 @@ def tree(hidden, console=4096, ram=((RAM, END - RAM),), interface=0x1_0000, time
     children.append(kept)
     children += [Node(f"virtio{i}", {
         "compatible": b"virtio,mmio\0", "reg": wide(0xa00_3e00 - 512 * i, 512),
-        "interrupts": cells(0, interrupt - 32 - i, trigger), **shared}) for i in range(devices)]
+        "interrupts": cells(0, interrupt - 32 - i, trigger), **shared})
+                 for i in range(bool(own), devices + bool(own))]
+    if own:
+        children.append(Node("variables", {
+            "compatible": b"virtio,mmio\0", "reg": wide(0xa00_3e00, 512), "status": b"reserved\0",
+            **own.get("names", {"memory-region": cells(4)})}))
     if window:
         # It comes after the devices that name it.
         children.append(Node("window", {
@@ -573,6 +587,160 @@ def programs(planted, file):
         yield name, start(part), [said]
 
 
+# A machine with a disk for variables that lasts from one start to the next, and two disks with programs.
+OWN = {"own": {"pools": [OWN_POOL]}, "devices": 2, "pool": (POOL[0], 130 * 4096)}
+
+
+class Lasting:
+    """Starts of machines with the same disk for variables."""
+
+    def __init__(self, image, file, contents=bytes(kept_disk.SIZE)):
+        self.image, self.file, self.disk, self.steps = image, file, contents, []
+
+    def start(self, part=None, options=kept_disk.LOGGED, allowed=None, **more):
+        """Starts one with a tree like this, and the program from memory if there is a part of it to do."""
+        with tempfile.TemporaryDirectory() as directory:
+            here = pathlib.Path(directory)
+            (here / "kept").write_bytes(self.disk)
+            (here / "log").touch()
+            options = [word.replace("KEPT", f"{here}/kept").replace("LOG", f"{here}/log") for word in options]
+            asked = {} if part is None else {"asked": PROGRAM | 1, "guest": (self.file, part)}
+            said = boot(self.image, 0x4400_0000, at=OWN_TREE, own=tree((HIDDEN, 4096), **{**OWN, **more}),
+                        more=options, disks=bootable(self.file), allowed=allowed, **asked).replace("\r", "")
+            log = (here / "log").read_bytes()
+            before, self.disk = self.disk, (here / "kept").read_bytes()
+            steps = kept_disk.written(log) if log else []
+            for step in steps:
+                before = kept_disk.put(before, *step) if step else before
+            if log and before != self.disk:
+                said += "the log is not what was written\n"
+            self.steps += steps
+            return said
+
+
+def came(said):
+    """What the boot manager did: the options that ran, and whether it came to its end."""
+    return re.findall(r"option (\w+) started this|(the disk is not used|nothing to boot|FAILED|not used)", said)
+
+
+def lasting(planted, file):
+    """The tests of the disk for variables."""
+    ran = [("0002", ""), ("0001", ""), ("", "nothing to boot")]
+
+    def restarts():
+        machine = Lasting(planted, file)
+        said = machine.start(44)
+        saves = len(machine.steps) // 2
+        for part, wanted in [(None, ran), (45, ran[1:]), (None, ran[1:])]:
+            again = machine.start(part)
+            said += again + ("" if came(again) == wanted else f"{came(again)}, not {wanted}\n")
+        # Each start looks whether what comes from the disk is what it was, and saves only what is new.
+        return f"{said}{saves} and {len(machine.steps) // 2 - saves} saves\n"
+
+    yield "variables that last", restarts, [
+        "lasting variables: 11 checks, 0 failed", "variables at 0xa003e00, ", "what is left: 4 checks, 0 failed",
+        "6 and 1 saves"]
+
+    def cut():
+        machine = Lasting(planted, file)
+        machine.start(44)
+        machine.start()
+        steps, seen, count = machine.steps, {}, 0
+
+        def after(disk):
+            if disk not in seen:
+                said = Lasting(planted, file, disk).start()
+                good = "variables at 0xa003e00, " in said and came(said)[-1:] == ran[-1:]
+                seen[disk] = came(said) if good else said
+            return seen[disk]
+
+        said, ways = "", []
+        for old, new, torn in kept_disk.cuts(bytes(kept_disk.SIZE), steps):
+            ways += [after(old), after(new)]
+            for disk in torn:
+                count += 1
+                if after(disk) not in ways[-2:]:
+                    said += f"{after(disk)}, not one of {ways[-2:]}\n"
+        right = [ran[2:], ran[1:], ran, ran[1:]]
+        met = [way for i, way in enumerate(ways) if i == 0 or way != ways[i - 1]]
+        return said + (f"{count} cuts are right\n" if not said and met == right else f"{met}\n")
+
+    yield "a power cut in every write of variables", cut, ["14 cuts are right"]
+
+    # Disks that are not used, by what the tree or the disk says. Nothing is written to any.
+    full = disk_images.gpt([pattern(MEBIBYTE).tobytes()])
+    pools = lambda *places: {"own": {"pools": places}}
+    names = lambda **names: {"own": {"names": {key.replace("_", "-"): value for key, value in names.items()}}}
+    none, shared = "it has no pool", "another device has its pool too"
+    small = "its pool is too small, or not of whole frames"
+    window = names(interconnects=cells(3), interconnect_names=b"dma-mem\0")
+    for name, why, disk, options, more in [
+            ("without a pool", none, None, None, names()),
+            ("with a pool that is missing", none, None, None, names(memory_region=cells(9))),
+            ("with a window", none, None, None, {**window, "pool": None, "window": WINDOW}),
+            ("with a window that also has a pool's number", none, None, None, {
+                "own": {"names": {"memory-region": cells(3)}}, "pool": None, "window": WINDOW}),
+            ("with the pool of the others", shared, None, None, {**names(memory_region=cells(2)),
+                                                                 "pool": (POOL[0], 9 << 16)}),
+            ("with two pools of the same number", none, None, None, pools(OWN_POOL, (OWN_POOL[0] + OWN_POOL[1], OWN_POOL[1]))),
+            ("with a pool of one frame", small, None, None, pools((OWN_POOL[0], 1 << 16))),
+            ("with a pool between frames", small, None, None, pools((OWN_POOL[0] + 4096, 2 << 16))),
+            ("with a pool that is not in RAM", "its pool or window is not all in usable RAM", None, None,
+             pools((0x3000_0000, 2 << 16))),
+            ("that is somebody else's", "it holds something else", full, None, {}),
+            ("that is damaged at its start", "it holds something else", b"\1" + bytes(kept_disk.SIZE - 1), None, {}),
+            ("that is too small", "it is too small", bytes(kept_disk.SIZE - 4096), None, {}),
+            ("that cannot be written", "it cannot be written, or not flushed", None, kept_disk.READ_ONLY, {}),
+            ("that cannot be flushed", "it cannot be written, or not flushed", None, kept_disk.NO_FLUSH, {}),
+            ("that does not answer", "it cannot be read", None, kept_disk.SLOW, {})]:
+        def refused(disk=disk, options=options, more=more):
+            machine = Lasting(planted, file, disk or bytes(kept_disk.SIZE))
+            before = machine.disk
+            # The program saves nothing, and the variables are gone at the next start.
+            said = machine.start(47, options or kept_disk.LOGGED, **more)
+            return said + ("the disk is as it was\n" if machine.disk == before and not machine.steps else "CHANGED\n")
+        yield (f"a disk for variables {name}", refused,
+               [f"variables at 0xa003e00 not used: {why}\n", "\nwithout a disk: 3 checks, 0 failed",
+                "option 0001 started this", "nothing to boot", "the disk is as it was"])
+
+
+    def failing(options, part=None):
+        machine = Lasting(planted, file)
+        machine.start(44)
+        # The next option was saved, and it stays on the disk: so it must not be followed.
+        said = machine.start(part, options)
+        return said + ("only the order is followed\n" if came(said) == ran[1:] else "")
+
+    yield "a disk for variables that gets stuck", lambda: failing(kept_disk.STUCK, 46), [
+        "\na silent disk: 8 checks, 0 failed", "variables not saved: their disk has failed",
+        "BootNext is not followed", "only the order is followed"]
+    yield "a disk for variables that cannot be written any more", lambda: failing(kept_disk.FAILS), [
+        "variables not saved: their disk has failed", "BootNext is not followed", "only the order is followed"]
+
+    # What somebody else has put on the disk: variables that only the firmware may write, and some that weaken shim.
+    everywhere, lists, ours = (guid.bytes_le for guid in map(uuid.UUID, [
+        "8be4df61-93ca-11d2-aa0d-00e098032b8c", "d719b2cb-3d3a-4596-a3bc-dad00e67656f",
+        "00000001-0002-0003-0404-040404040404"]))
+    theirs = [(everywhere, "SecureBoot", 7, b"\0"), (everywhere, "SetupMode", 7, b"\1"), (everywhere, "PK", 7, b"key"),
+              (lists, "db", 7, b"a list"), (lists, "dbx", 3, b"a list"), (ours, "Early", 3, b"x"),
+              (ours, "Volatile", 6, b"x"), (ours, "Lasts", 7, b"one that is good")]
+    everything = secure_boot.listed([*(bytes([i]) * 32 for i in range(1, secure_boot.MOST)), secure_boot.hashed(file)])
+    for name, part, allowed in [("", 48, None), (" with Secure Boot", 49, allowing(everything))]:
+        yield (f"a disk with variables that are the firmware's own{name}", lambda part=part, allowed=allowed: Lasting(
+            planted, file, kept_disk.saved(kept_disk.copied(1, theirs))).start(part, allowed=allowed),
+            ["variables at 0xa003e00, ", "\nvariables of somebody else: 7 checks, 0 failed", "nothing to boot"])
+    # The older copy counts, since the checksum of the newer one is wrong.
+    older, newer = kept_disk.copied(5, theirs[-1:]), kept_disk.copied(6, theirs)
+    yield ("a disk with a copy that is damaged", lambda: Lasting(planted, file, kept_disk.saved(
+        older, changed(newer, 60))).start(), ["variables at 0xa003e00, 72 bytes", "nothing to boot"])
+    # They fit beside the firmware's own variables, but not beside a long list.
+    large = [(ours, f"Large{i}", 7, bytes([i]) * 16_000) for i in range(4)]
+    for name, allowed, said in [("", None, "variables at 0xa003e00, 64224 bytes"),
+                                (" and a long list", allowing(everything), "variables not kept: they leave no room")]:
+        yield (f"a disk with many variables{name}", lambda allowed=allowed: Lasting(
+            planted, file, kept_disk.saved(kept_disk.copied(1, large))).start(allowed=allowed), [said, "nothing to boot"])
+
+
 def cases(image, planted):
     """Each test: its name, what it runs, and what must be printed."""
     fine = ["page tables on", "nothing to boot"]
@@ -742,8 +910,8 @@ def cases(image, planted):
         done = subprocess.run(command, capture_output=True, text=True, timeout=120)
         return f"{done.stdout}{done.stderr}exit {done.returncode}\n"
 
-    yield ("the cores' answers", cores, ["device tree, compiled from Lean: 4004 answers agree",
-                                         "device tree, written in Rust: 4004 answers agree",
+    yield ("the cores' answers", cores, ["device tree, compiled from Lean: 4005 answers agree",
+                                         "device tree, written in Rust: 4005 answers agree",
                                          "compiled from Lean: 4003 answers agree",
                                          "written in Rust: 4003 answers agree",
                                          "compiled from Lean: 22406 answers agree",
@@ -754,8 +922,8 @@ def cases(image, planted):
                                          "written in Rust: 12362 answers agree",
                                          "compiled from Lean: 9360 answers agree",
                                          "written in Rust: 9360 answers agree",
-                                         "compiled from Lean: 12600 answers agree",
-                                         "written in Rust: 12600 answers agree",
+                                         "compiled from Lean: 13800 answers agree",
+                                         "written in Rust: 13800 answers agree",
                                          "partition tables, compiled from Lean: 4000 answers agree",
                                          "partition tables, written in Rust: 4000 answers agree",
                                          "FAT volumes, compiled from Lean: 4000 answers agree",
@@ -785,8 +953,8 @@ def cases(image, planted):
 
 def main():
     (_, image), (_, planted) = firmware(), firmware("planted-faults")
-    words = sys.argv[1:]
-    listed = [case for case in [*cases(image, planted), *programs(planted, program().read_bytes())]
+    words, file = sys.argv[1:], program().read_bytes()
+    listed = [case for case in [*cases(image, planted), *programs(planted, file), *lasting(planted, file)]
               if not words or any(word in case[0] for word in words)]
     failed = 0 if listed else 1
     with ThreadPoolExecutor(max_workers=4) as pool:

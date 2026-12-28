@@ -38,6 +38,7 @@ def questions : Make (List Ask) := do
   let sizes := #[0, 512, 4096, 1024]
   let addresses := #[0, 4096, 2 ^ 30, 2 ^ 30 + 4096, 2 ^ 30 + 2 ^ 16, 2 ^ 63, 2 ^ 64 - 4096]
   let lengths := #[0, 1, 4096, 2 ^ 16, 2 ^ 64 - 1, 2 ^ 63]
+  let frames := #[0, 65536, 131072, 2 ^ 30, 2 ^ 30 + 4096, 2 ^ 64 - 65536]
   let known := (← any) ||| 0x100000040
   let size ← near sizes
   let blocks ← near #[1, 100, 2 ^ 52]
@@ -64,7 +65,9 @@ def questions : Make (List Ask) := do
     .key (← any) (← any),
     .key (← below 5).toUInt64 (← below 160).toUInt64,
     .key state.toUInt64 (← below 160).toUInt64,
-    .quiet (← below 4).toUInt64]
+    .quiet (← below 4).toUInt64,
+    .framed (← near frames) (← near frames),
+    .framed ((← any) <<< 16) ((← any) <<< 16)]
 
 /-- A question as its numbers. -/
 def numbers : Ask → List UInt64
@@ -82,6 +85,7 @@ def numbers : Ask → List UInt64
   | .beside a b c d => [12, a, b, c, d]
   | .key a b => [13, a, b, 0, 0]
   | .quiet a => [14, a, 0, 0, 0]
+  | .framed a b => [15, a, b, 0, 0]
 
 /-- Prints the questions, each with its answer. -/
 def main : IO Unit := do

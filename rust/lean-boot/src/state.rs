@@ -20,6 +20,7 @@ use crate::devices::Devices;
 use crate::filesystems::{Buffers, Volumes};
 use crate::hii::Packages;
 use crate::images::Images;
+use crate::kept::Kept;
 use crate::pointers::Reach;
 use crate::processor;
 use crate::time::Clock;
@@ -65,6 +66,8 @@ pub(crate) struct State {
     pub(crate) loader: &'static mut [u64; LOADER_WORDS],
     /// What the runtime part keeps, the variables among it.
     pub(crate) own: &'static mut Own,
+    /// The disk that keeps them.
+    pub(crate) kept: Option<Kept>,
     /// The clock.
     pub(crate) dates: Dates,
     /// The address of the table of memory attributes.

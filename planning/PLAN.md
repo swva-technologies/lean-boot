@@ -1,13 +1,13 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Plan
 
-**Status (28 December 2026, version 0.13.1):** steps 1 to 8 are merged, with the page mapping
+**Status (28 December 2026, version 0.14.0):** steps 1 to 8 are merged, with the page mapping
 core, row 4.6, the move to Lean 4.37.1 (D38) and the core for HII packages, row 7.6. Odo pins
 `7222794c0ebe07feedf3882f55293d73aea39c95`, version 0.10.0. Step 9, the design for Secure
 Boot and persistent variables, is decided (D62 to D64), and steps 10 and 11 come from it. Of step 10, row 10.1 is merged as commit
 `374505d`, version 0.11.0, row 10.2 as `548df7a`, version 0.11.1, row 10.3 as
 `71ce73d`, version 0.11.2, row 10.4 as `16c25d8`, version 0.12.0, row 10.5 as `993f88c`, version 0.12.1, and row 10.6 as `c269b59`,
-version 0.13.0. Of step 11, row 11.1 comes with version 0.13.1.
+version 0.13.0. Of step 11, row 11.1 is merged as commit `2524789`, version 0.13.1, and row 11.2 comes with version 0.14.0.
 Version 0.10.0 adds what Odo asked for on 26 December 2026, row 8.5 (D65 to D68). Since then the Lean files
 moved to one layout (D69), in versions 0.10.1 to 0.10.5. The last of them is commit
 `0e0d47fdff60bbe57c62f50477b342cadd87d6fa`, whose image is that of 0.10.0 but for its version number.
@@ -148,7 +148,7 @@ it, and has no row for them yet. Section 11 of the [contract](../docs/PLATFORM_C
 | Row | Work | Done when |
 |---|---|---|
 | 11.1 | The format of the disk, with its two copies, and the platform contract for it (D76). The firmware does not use the disk before row 11.2. Done in version 0.13.1 | the promises are kept, and Odo has the final contract. Row 11.3 does not start before that |
-| 11.2 | Finding the disk, loading at the start, and saving before the system runs | `BootNext` works once; a power cut at any write leaves a guest that boots; a disk with other data on it is left alone; a disk whose node names a window or no pool, or shares its pool, is not used (D68) |
+| 11.2 | Finding the disk, loading at the start, and saving before the system runs (D77). Done in version 0.14.0 | `BootNext` works once; a power cut at any write leaves a guest that boots; a disk with other data on it is left alone; a disk whose node names a window or no pool, or shares its pool, is not used (D68) |
 | 11.3 | Saving at run time, with the store's changed promise | the three distributions change the boot order and it holds after a restart; a device that does not answer costs a caller no more than the time limit; hibernation loses no data; the runtime part gives the disk no address outside of its own pool |
 
 ## Conditions the promises carry

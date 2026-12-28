@@ -11,7 +11,7 @@ use crate::memory::pool;
 use crate::variables::{BOTH, GLOBAL, get, set};
 
 /// Whose the lists are.
-const DATABASE: Guid = Guid::new(
+pub(crate) const DATABASE: Guid = Guid::new(
     0xd719_b2cb,
     0x3d3a,
     0x4596,

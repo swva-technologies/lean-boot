@@ -151,7 +151,8 @@ def kindOf : Nat → Kind
   | 9 => .virtio
   | 10 => .uart
   | 11 => .clock
-  | _ => .window
+  | 12 => .window
+  | _ => .kept
 
 /-- Finding `i` in the words. -/
 noncomputable def findingAt (m : Mem w) (i : Nat) : Finding :=
