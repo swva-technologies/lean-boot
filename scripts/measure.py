@@ -37,8 +37,8 @@ CONSOLE = "pl011"
 # both (D61).
 MOST = (10_300_000, 360)
 # The same with Secure Boot, which has a signature checked and the boot loader hashed first, and with a second disk for
-# the signed list (D73, D75).
-MOST_SECURED = (113_000_000, 490)
+# the signed list (D75, D80).
+MOST_SECURED = (70_000_000, 490)
 
 
 def accesses(trace, ends):

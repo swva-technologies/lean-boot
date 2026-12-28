@@ -7,8 +7,8 @@ import LeanSha256.Hash.Refinement
 /-!
 # SHA-256: the core keeps its promises
 
-What the functions on pairs compute is proved in the library `LeanSha256` (decision D79). The loops around them,
-and messages in pieces, are proved here.
+What the rounds on a block compute is proved in the library `LeanSha256` (decision D79). Messages in pieces are
+proved here.
 
 `starter`, `adder` and `ender` are the linked calls beside their specifications.
 -/
@@ -59,15 +59,15 @@ end LeanBoot.Spec.Sha256
 namespace LeanBoot.Core.Sha256
 
 open LeanBoot.Spec.Sha256 (absorbed_congr absorbed_succ wordAt_congr progress both)
-open LeanSha256.Spec (State schedule schedule_word constants wordAt absorbed pad pad_length pad_getD lengthByte digest)
-open LeanSha256.Core (pair first second add output)
-open LeanSha256.Refinement (pair_toNat first_pair second_pair pair_wordAt split_bytes after)
+open LeanSha256.Spec (State wordAt absorbed pad pad_length pad_getD lengthByte digest)
+open LeanSha256.Core (pair output)
+open LeanSha256.Refinement (first_pair second_pair pair_wordAt split_bytes)
 open LeanBoot.Core.DeviceTree (bytes input input_view)
 open Mem (word put)
 
 variable {n w : UInt64}
 
-/-! ## Rounds and the schedule -/
+/-! ## Pairs of words -/
 
 /-- The pairs of a hash value, in the order in which the core keeps them. -/
 def pairs (s : State) : Nat → UInt64
@@ -75,24 +75,6 @@ def pairs (s : State) : Nat → UInt64
   | 1 => pair s.b s.f
   | 2 => pair s.c s.g
   | _ => pair s.d s.h
-
-/-- A round moves three pairs along. -/
-theorem moved (s : State) (k x : UInt32) :
-    pairs (LeanSha256.Spec.round s k x) 1 = pairs s 0 ∧ pairs (LeanSha256.Spec.round s k x) 2 = pairs s 1 ∧
-      pairs (LeanSha256.Spec.round s k x) 3 = pairs s 2 := ⟨rfl, rfl, rfl⟩
-
-/-- A round of the core is a round of the specification. -/
-theorem round_eq (s : State) {t : Nat} (ht : t < 64) (x y : UInt32) :
-    round (pairs s 0) (pairs s 1) (pairs s 2) (pairs s 3) (.ofNat t) (pair x y) =
-      pairs (LeanSha256.Spec.round s (constants.getD t 0) (if t % 2 = 0 then x else y)) 0 :=
-  congrArg LeanSha256.Refinement.Pairs.ae (LeanSha256.Refinement.round_eq_spec s ht x y)
-
-/-- The core's next pair of the schedule is the specification's next two words. -/
-theorem expand_eq_spec (blk : Nat → UInt32) {k : Nat} (hk : k + 8 < 32) :
-    let w := fun t => (schedule blk 64).getD t 0
-    let p := fun i => pair (w (2 * i)) (w (2 * i + 1))
-    expand (p k) (p (k + 1)) (p (k + 4)) (p (k + 5)) (p (k + 7)) = p (k + 8) :=
-  LeanSha256.Refinement.expand_eq_spec blk hk
 
 theorem output_eq (s : State) :
     output (pairs s 0) (pairs s 1) 0 = s.word 0 ∧ output (pairs s 2) (pairs s 3) 0 = s.word 1 ∧
@@ -114,200 +96,7 @@ theorem read_store (m : Mem w) (i v : UInt64) (h : i.toNat < 32) (j : Nat) :
   rw [Mem.read_put, UInt64.toNat_and, show (31 : UInt64).toNat = 2 ^ 5 - 1 from rfl,
     Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt h]
 
-theorem rounds_store (m : Mem w) (i v : UInt64) : (store m i v).rounds = m.rounds := rfl
-
 /-! ## One block -/
-
-theorem after_succ (blk : Nat → UInt32) (s : State) (n : Nat) : after blk s (n + 1) =
-    LeanSha256.Spec.round (after blk s n) (constants.getD n 0) ((schedule blk 64).getD n 0) := by
-  simp [after, List.range_succ]
-
-theorem compress_eq (blk : Nat → UInt32) (s : State) :
-    LeanSha256.Spec.compress s blk = (after blk s 64).add s := by
-  unfold LeanSha256.Spec.compress after
-  simp only
-
-theorem add_eq (s t : State) {i : Nat} (hi : i < 4) :
-    add (pairs t i) (pairs s i) = pairs (t.add s) i := by
-  have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
-  rcases this with e | e | e | e <;> subst e <;>
-    simp only [add, pairs, first_pair, second_pair, State.add]
-
-/-- Pair `i` of the schedule. -/
-noncomputable def pairOf (blk : Nat → UInt32) (i : Nat) : UInt64 :=
-  pair ((schedule blk 64).getD (2 * i) 0) ((schedule blk 64).getD (2 * i + 1) 0)
-
-/-- What the loop over the rounds holds before step `k`. -/
-structure Running (blk : Nat → UInt32) (s : State) (m₀ : Mem w) (k : Nat) (m : Mem w) : Prop where
-  /-- The working variables. -/
-  vars : ∀ i < 4, m.read (13 + (i + 2 * (k % 2)) % 4) = pairs (after blk s (2 * k)) i
-  /-- The pairs of the schedule that are still to come. -/
-  come : ∀ j < 8, k + j < 32 → m.read (4 + (k + j) % 8) = pairOf blk (k + j)
-  /-- Nothing else changed. -/
-  same : ∀ j, j < 4 ∨ j = 12 ∨ 17 ≤ j → m.read j = m₀.read j
-
-theorem step_did {blk : Nat → UInt32} {s : State} {m₀ m : Mem w} {k : UInt64} (hk : k.toNat < 32)
-    (h : Running blk s m₀ k.toNat m) :
-    Running blk s m₀ (k.toNat + 1) (step k m) ∧ (step k m).rounds = m.rounds := by
-  generalize hK : k.toNat = K at *
-  have k1 : (k &&& 1).toNat = K % 2 := by
-    rw [UInt64.toNat_and, hK]; exact Nat.and_two_pow_sub_one_eq_mod _ 1
-  have k7 : ∀ c : UInt64, c.toNat < 8 → (k + c &&& 7).toNat = (K + c.toNat) % 8 := by
-    intro c hc
-    rw [UInt64.toNat_and, UInt64.toNat_add, hK, Nat.mod_eq_of_lt (a := K + _) (by omega)]
-    exact Nat.and_two_pow_sub_one_eq_mod _ 3
-  have k70 : (k &&& 7).toNat = K % 8 := by
-    rw [UInt64.toNat_and, hK]; exact Nat.and_two_pow_sub_one_eq_mod _ 3
-  have near : ((13 : UInt64) + (k &&& 1) * 2).toNat = 13 + 2 * (K % 2) := by
-    rw [UInt64.toNat_add, UInt64.toNat_mul, k1]; simp only [UInt64.toNat_ofNat]; omega
-  have far : ((15 : UInt64) - (k &&& 1) * 2).toNat = 15 - 2 * (K % 2) := by
-    rw [UInt64.toNat_sub, UInt64.toNat_mul, k1]; simp only [UInt64.toNat_ofNat]; omega
-  have near1 : ((13 : UInt64) + (k &&& 1) * 2 + 1).toNat = 14 + 2 * (K % 2) := by
-    rw [UInt64.toNat_add, near]; simp only [UInt64.toNat_ofNat]; omega
-  have far1 : ((15 : UInt64) - (k &&& 1) * 2 + 1).toNat = 16 - 2 * (K % 2) := by
-    rw [UInt64.toNat_add, far]; simp only [UInt64.toNat_ofNat]; omega
-  have at0 : ((4 : UInt64) + (k &&& 7)).toNat = 4 + K % 8 := by
-    rw [UInt64.toNat_add, k70]; simp only [UInt64.toNat_ofNat]; omega
-  have at_ : ∀ c : UInt64, c.toNat < 8 → ((4 : UInt64) + (k + c &&& 7)).toNat = 4 + (K + c.toNat) % 8 := by
-    intro c hc
-    rw [UInt64.toNat_add, k7 c hc]; simp only [UInt64.toNat_ofNat]; omega
-  have t0 : 2 * k = UInt64.ofNat (2 * K) := by
-    rw [← UInt64.toNat_inj, UInt64.toNat_mul, hK, UInt64.toNat_ofNat']; rfl
-  have t1 : 2 * k + 1 = UInt64.ofNat (2 * K + 1) := by
-    rw [← UInt64.toNat_inj, UInt64.toNat_add, UInt64.toNat_mul, hK, UInt64.toNat_ofNat']
-    simp only [UInt64.toNat_ofNat]; omega
-  have ae : m.read (13 + 2 * (K % 2)) = pairs (after blk s (2 * K)) 0 := by
-    rw [← h.vars 0 (by decide)]; congr 1; omega
-  have bf : m.read (14 + 2 * (K % 2)) = pairs (after blk s (2 * K)) 1 := by
-    rw [← h.vars 1 (by decide)]; congr 1; omega
-  have cg : m.read (15 - 2 * (K % 2)) = pairs (after blk s (2 * K)) 2 := by
-    rw [← h.vars 2 (by decide)]; congr 1; omega
-  have dh : m.read (16 - 2 * (K % 2)) = pairs (after blk s (2 * K)) 3 := by
-    rw [← h.vars 3 (by decide)]; congr 1; omega
-  have p0 : m.read (4 + K % 8) = pairOf blk K := h.come 0 (by decide) (by omega)
-  have one : round (pairs (after blk s (2 * K)) 0) (pairs (after blk s (2 * K)) 1)
-      (pairs (after blk s (2 * K)) 2) (pairs (after blk s (2 * K)) 3) (.ofNat (2 * K)) (pairOf blk K) =
-      pairs (after blk s (2 * K + 1)) 0 := by
-    unfold pairOf
-    rw [round_eq _ (by omega), ite_eq_left (by omega), after_succ]
-  have two : round (pairs (after blk s (2 * K + 1)) 0) (pairs (after blk s (2 * K)) 0)
-      (pairs (after blk s (2 * K)) 1) (pairs (after blk s (2 * K)) 2) (.ofNat (2 * K + 1))
-      (pairOf blk K) = pairs (after blk s (2 * (K + 1))) 0 := by
-    have := round_eq (after blk s (2 * K + 1)) (t := 2 * K + 1) (by omega)
-      ((schedule blk 64).getD (2 * K) 0) ((schedule blk 64).getD (2 * K + 1) 0)
-    rw [ite_eq_right (by omega), ← after_succ] at this
-    rw [show 2 * (K + 1) = 2 * K + 1 + 1 by omega, ← this, after_succ blk s (2 * K), (moved _ _ _).1, (moved _ _ _).2.1,
-      (moved _ _ _).2.2]
-    unfold pairOf
-    rfl
-  have old : pairs (after blk s (2 * (K + 1))) 1 = pairs (after blk s (2 * K + 1)) 0 ∧
-      pairs (after blk s (2 * (K + 1))) 2 = pairs (after blk s (2 * K)) 0 ∧
-      pairs (after blk s (2 * (K + 1))) 3 = pairs (after blk s (2 * K)) 1 := by
-    rw [show 2 * (K + 1) = 2 * K + 1 + 1 by omega, after_succ]
-    refine ⟨(moved _ _ _).1, ?_, ?_⟩
-    · rw [(moved _ _ _).2.1, after_succ, (moved _ _ _).1]
-    · rw [(moved _ _ _).2.2, after_succ, (moved _ _ _).2.1]
-  unfold step
-  simp only
-  rw [load_eq m _ (by omega), load_eq m _ (by omega), load_eq m _ (by omega),
-    load_eq m _ (by omega), load_eq m _ (by omega), near, near1, far, far1, at0, ae, bf, cg, dh, p0, t1,
-    t0, one, two]
-  generalize hm1 : store (store m _ _) _ _ = m1
-  have r1 : ∀ j, m1.read j = if j = 16 - 2 * (K % 2) then pairs (after blk s (2 * K + 1)) 0
-      else if j = 15 - 2 * (K % 2) then pairs (after blk s (2 * (K + 1))) 0 else m.read j := by
-    intro j
-    rw [← hm1, read_store _ _ _ (by omega), read_store _ _ _ (by omega), far, far1]
-  have vars1 : ∀ i < 4, m1.read (13 + (i + 2 * ((K + 1) % 2)) % 4) =
-      pairs (after blk s (2 * (K + 1))) i := by
-    intro i hi
-    have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
-    rcases this with e | e | e | e <;> subst e
-    · rw [r1, ite_eq_right (by omega), ite_eq_left (by omega)]
-    · rw [r1, ite_eq_left (by omega), old.1]
-    · rw [r1, ite_eq_right (by omega), ite_eq_right (by omega), old.2.1, ← ae]; congr 1; omega
-    · rw [r1, ite_eq_right (by omega), ite_eq_right (by omega), old.2.2, ← bf]; congr 1; omega
-  have low : ∀ j < 13, m1.read j = m.read j := by
-    intro j hj
-    rw [r1, ite_eq_right (by omega), ite_eq_right (by omega)]
-  have high : ∀ j, 17 ≤ j → m1.read j = m.read j := by
-    intro j hj
-    rw [r1, ite_eq_right (by omega), ite_eq_right (by omega)]
-  have c24 : (k < 24) = (K < 24) := by
-    rw [UInt64.lt_iff_toNat_lt, hK]; rfl
-  simp only [c24]
-  by_cases hs : K < 24
-  · rw [ite_eq_left hs]
-    have e1 := at_ 1 (by decide)
-    have e4 := at_ 4 (by decide)
-    have e5 := at_ 5 (by decide)
-    have e7 := at_ 7 (by decide)
-    simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod] at e1 e4 e5 e7
-    rw [load_eq m1 _ (by omega), load_eq m1 _ (by omega), load_eq m1 _ (by omega),
-      load_eq m1 _ (by omega), e1, e4, e5, e7, low _ (by omega), low _ (by omega), low _ (by omega),
-      low _ (by omega), h.come 1 (by decide) (by omega), h.come 4 (by decide) (by omega),
-      h.come 5 (by decide) (by omega), h.come 7 (by decide) (by omega)]
-    have ex : expand (pairOf blk K) (pairOf blk (K + 1)) (pairOf blk (K + 4)) (pairOf blk (K + 5))
-        (pairOf blk (K + 7)) = pairOf blk (K + 8) := expand_eq_spec blk (by omega)
-    rw [ex]
-    refine ⟨⟨fun i hi => ?_, fun j hj hl => ?_, fun j hj => ?_⟩, by rw [rounds_store, ← hm1]; rfl⟩
-    · rw [read_store _ _ _ (by omega), at0, ite_eq_right (by omega)]; exact vars1 i hi
-    · rw [read_store _ _ _ (by omega), at0]
-      by_cases e : j = 7
-      · subst e; rw [ite_eq_left (by omega)]
-      · rw [ite_eq_right (by omega), low _ (by omega),
-          show K + 1 + j = K + (j + 1) by omega]
-        exact h.come (j + 1) (by omega) (by omega)
-    · rw [read_store _ _ _ (by omega), at0, ite_eq_right (by omega), ← h.same j hj]
-      by_cases c : j < 13
-      · exact low j c
-      · exact high j (by omega)
-  · rw [ite_eq_right hs]
-    refine ⟨⟨vars1, fun j hj hl => ?_, fun j hj => ?_⟩, by rw [← hm1]; rfl⟩
-    · rw [low _ (by omega), show K + 1 + j = K + (j + 1) by omega]
-      exact h.come (j + 1) (by omega) (by omega)
-    · rw [← h.same j hj]
-      by_cases c : j < 13
-      · exact low j c
-      · exact high j (by omega)
-
-theorem ready_read (m : Mem w) (j : Nat) : (ready m).read j =
-    if j = 16 then m.read 3 else if j = 15 then m.read 2 else if j = 14 then m.read 1
-      else if j = 13 then m.read 0 else m.read j := by
-  simp [ready]
-
-theorem turns_did {blk : Nat → UInt32} {s : State} {m₀ : Mem w} (h : Running blk s m₀ 0 m₀) :
-    (turns m₀).rounds = m₀.rounds + 32 ∧ Running blk s m₀ 32 (turns m₀) := by
-  unfold turns
-  exact loop_rule (w := w) (round := fun k m => .again (k + 1) (step k m))
-    (P := fun left k m' => k.toNat + left = 32 ∧ m'.rounds = m₀.rounds + k.toNat ∧
-      Running blk s m₀ k.toNat m')
-    (Q := fun m' => m'.rounds = m₀.rounds + 32 ∧ Running blk s m₀ 32 m')
-    (most := 32) (x := 0) (m := m₀)
-    (fun left k m' ⟨h1, h2, h3⟩ => by
-      have e : (k + 1).toNat = k.toNat + 1 := by
-        simp only [UInt64.toNat_add, UInt64.toNat_ofNat]; omega
-      have d := step_did (m := m'.tick) (k := k) (by omega) ⟨h3.vars, h3.come, h3.same⟩
-      refine ⟨by omega, ?_, ?_⟩
-      · rw [d.2, Mem.rounds_tick]; omega
-      · rw [e]; exact d.1)
-    (fun k m' ⟨h1, h2, h3⟩ => by
-      have e : k.toNat = 32 := h1
-      rw [e] at h2 h3
-      exact ⟨h2, h3⟩)
-    ⟨rfl, rfl, h⟩
-
-theorem settle_read (m : Mem w) (j : Nat) : (settle m).read j =
-    if 4 ≤ j ∧ j < 12 then 0 else if j < 4 then add (m.read (13 + j)) (m.read j) else m.read j := by
-  unfold settle
-  simp only [Mem.read_put, Mem.word_eq, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
-  by_cases h : j < 12
-  · have : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7 ∨ j = 8 ∨ j = 9 ∨ j = 10 ∨
-        j = 11 := by omega
-    rcases this with e | e | e | e | e | e | e | e | e | e | e | e <;> subst e <;> rfl
-  · iterate 12 rw [ite_eq_right (by omega)]
-    rw [ite_eq_right (by omega), ite_eq_right (by omega)]
-
-theorem settle_rounds (m : Mem w) : (settle m).rounds = m.rounds := rfl
 
 /-- A block, whatever its words are, gives the next hash value and leaves zeros. -/
 theorem compress_did {blk : Nat → UInt32} {s : State} {m : Mem w}
@@ -315,44 +104,26 @@ theorem compress_did {blk : Nat → UInt32} {s : State} {m : Mem w}
     (block : ∀ j < 8, m.read (4 + j) = pair (blk (2 * j)) (blk (2 * j + 1))) :
     (∀ i < 4, (compress m).read i = pairs (LeanSha256.Spec.compress s blk) i) ∧
       (∀ j < 8, (compress m).read (4 + j) = 0) ∧
-      (∀ j, j = 12 ∨ 17 ≤ j → (compress m).read j = m.read j) ∧
-      (compress m).rounds = m.rounds + 32 := by
-  have word0 : ∀ t < 16, (schedule blk 64).getD t 0 = blk t := fun t ht => by
-    rw [schedule_word blk (by omega), ite_eq_left ht]
-  have l := turns_did (blk := blk) (s := s) (m₀ := ready m) (by
-      refine ⟨fun i hi => ?_, fun j hj _ => ?_, fun j _ => rfl⟩
-      · have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
-        rcases this with e | e | e | e <;> subst e <;> rw [ready_read] <;>
-          simp only [Nat.reduceMod, Nat.reduceMul, Nat.reduceAdd, Nat.reduceEqDiff,
-            ite_true, ite_false] <;> exact hash _ (by decide)
-      · rw [Nat.zero_add, Nat.mod_eq_of_lt hj, ready_read, ite_eq_right (by omega),
-          ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), block j hj]
-        unfold pairOf
-        rw [word0 _ (by omega), word0 _ (by omega)])
-  have r0 := ready_read m
-  have c0 : (ready m).rounds = m.rounds := rfl
-  unfold compress
-  generalize ready m = m₀ at l r0 c0
-  generalize turns m₀ = m1 at l
-  obtain ⟨l1, l2⟩ := l
-  have v := l2.vars
-  rw [show 2 * 32 = 64 from rfl, show 2 * (32 % 2) = 0 from rfl] at v
-  generalize hf : after blk s 64 = f at v
-  have o : ∀ j < 4, m1.read j = pairs s j := fun j hj => by
-    rw [l2.same j (by omega), r0, ite_eq_right (by omega), ite_eq_right (by omega),
-      ite_eq_right (by omega), ite_eq_right (by omega), hash j hj]
-  have adds : ∀ i < 4, add (pairs f i) (pairs s i) =
-      pairs (LeanSha256.Spec.compress s blk) i := fun i hi => by rw [compress_eq, hf, add_eq s _ hi]
-  refine ⟨fun i hi => ?_, fun j hj => ?_, fun j hj => ?_, ?_⟩
-  · have x : m1.read (13 + i) = pairs f i := by
-      rw [← v i hi, Nat.add_zero, Nat.mod_eq_of_lt hi]
-    rw [settle_read, ite_eq_right (by omega), ite_eq_left hi, x, o i hi, adds i hi]
-  · rw [settle_read, ite_eq_left (by omega)]
-  · have h := l2.same j (by omega)
-    rw [r0, ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
-      ite_eq_right (by omega)] at h
-    rw [settle_read, ite_eq_right (by omega), ite_eq_right (by omega), h]
-  · rw [settle_rounds, l1, c0]
+      (∀ j, 12 ≤ j → (compress m).read j = m.read j) ∧
+      (compress m).rounds = m.rounds := by
+  have a0 := hash 0 (by decide); have a1 := hash 1 (by decide)
+  have a2 := hash 2 (by decide); have a3 := hash 3 (by decide)
+  have b0 := block 0 (by decide); have b1 := block 1 (by decide)
+  have b2 := block 2 (by decide); have b3 := block 3 (by decide)
+  have b4 := block 4 (by decide); have b5 := block 5 (by decide)
+  have b6 := block 6 (by decide); have b7 := block 7 (by decide)
+  simp only [Nat.reduceAdd, Nat.reduceMul, pairs] at a0 a1 a2 a3 b0 b1 b2 b3 b4 b5 b6 b7
+  rw [← LeanSha256.Refinement.compress_eq_spec]
+  unfold compress LeanSha256.Core.compressPairs
+  simp only [Mem.word_eq, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, a0, a1, a2, a3, b0, b1, b2, b3, b4, b5, b6,
+    b7, first_pair, second_pair]
+  refine ⟨fun i hi => ?_, fun j hj => ?_, fun j hj => ?_, rfl⟩
+  · have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
+    rcases this with e | e | e | e <;> subst e <;> simp [Mem.read_put, pairs]
+  · have : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7 := by omega
+    rcases this with e | e | e | e | e | e | e | e <;> subst e <;> simp [Mem.read_put]
+  · simp only [Mem.read_put, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
+    iterate 12 rw [ite_eq_right (by omega)]
 
 /-! ## A message so far -/
 
@@ -396,8 +167,8 @@ theorem At.congr {l l' : List UInt8} {b : Nat} {m : Mem w} (h : At l b m)
 
 theorem At.next {l : List UInt8} {b : Nat} {m : Mem w} (h : At l b m)
     (e : l.length ≤ 64 * b + 64) : At l (b + 1) (compress m) ∧
-      (∀ j, j = 12 ∨ 17 ≤ j → (compress m).read j = m.read j) ∧
-      (compress m).rounds = m.rounds + 32 := by
+      (∀ j, 12 ≤ j → (compress m).read j = m.read j) ∧
+      (compress m).rounds = m.rounds := by
   have d := compress_did (blk := fun t => wordAt l (64 * b + 4 * t)) h.hash fun j hj => by
     rw [h.block j hj]
     unfold pairAt
@@ -564,7 +335,7 @@ theorem grown {l : List UInt8} {b : Nat} {m : Mem w} {c : Prop} [Decidable c] (h
     (full : c ↔ l.length = 64 * b + 64) :
     let m' := if c then compress m else m
     Held l m' ∧ (∀ j, 17 ≤ j → m'.read j = m.read j) ∧
-      m'.rounds = m.rounds + if c then 32 else 0 := by
+      m'.rounds = m.rounds := by
   by_cases hc : c
   · have d := h.next hi
     have e := full.mp hc
@@ -574,7 +345,7 @@ theorem grown {l : List UInt8} {b : Nat} {m : Mem w} {c : Prop} [Decidable c] (h
     exact d.1
   · have e := mt full.mpr hc
     simp only [hc, ite_false]
-    refine ⟨⟨?_, len⟩, fun j _ => trivial, rfl⟩
+    refine ⟨⟨?_, len⟩, fun j _ => trivial, trivial⟩
     rw [show l.length / 64 = b by omega]
     exact h
 
@@ -584,7 +355,7 @@ theorem ofNat_add (x y : Nat) : UInt64.ofNat x + UInt64.ofNat y = UInt64.ofNat (
   omega
 
 /-- What the loop over the input holds after `i` bytes, with so many rounds left. Each byte has a round
-at most, and each block has 32. -/
+at most, and a block has none of its own. -/
 structure Going (a : List UInt8) (v : Bytes) (n : Nat) (m₀ : Mem w) (left i : Nat) (m : Mem w) :
     Prop where
   /-- The message is that much longer. -/
@@ -592,7 +363,7 @@ structure Going (a : List UInt8) (v : Bytes) (n : Nat) (m₀ : Mem w) (left i : 
   /-- Nothing else changed. -/
   same : ∀ j, 17 ≤ j → m.read j = m₀.read j
   /-- The rounds so far, and those that are left. -/
-  work : m.rounds + left ≤ m₀.rounds + n + 32 * ((a.length % 64 + i) / 64)
+  work : m.rounds + left ≤ m₀.rounds + n
 
 /-- A round that takes `k` bytes. -/
 theorem Going.on {a : List UInt8} {v : Bytes} {n left i k b : Nat} {m₀ m m' : Mem w} {c : Prop}
@@ -619,12 +390,7 @@ theorem Going.on {a : List UInt8} {v : Bytes} {n left i k b : Nat} {m₀ m m' : 
   · rw [d.2.2]
     have w := g.work
     have w₁ : m₁.rounds = m'.rounds := rfl
-    rw [w₁, work]
-    by_cases hc : c
-    · have := full.mp hc
-      simp only [hc, ite_true]; omega
-    · have := mt full.mpr hc
-      simp only [hc, ite_false]; omega
+    omega
 
 theorem update_did {a : List UInt8} (t : Input n) {m : Mem w} (h : Held a m) :
     Going a t.view n.toNat m 0 n.toNat (update t m) := by
@@ -701,7 +467,7 @@ theorem update_did {a : List UInt8} (t : Input n) {m : Mem w} (h : Held a m) :
     rw [e] at g ⊢
     exact g
   · refine ⟨by simpa [Bytes.slice] using h, fun j _ => rfl, ?_⟩
-    exact Nat.le_add_right _ _
+    exact Nat.le_refl _
 
 /-! ## The end of a message -/
 
@@ -721,7 +487,7 @@ theorem Held.progress {l : List UInt8} {m : Mem w} (h : Held l m) :
 
 theorem finish_did {l : List UInt8} {m : Mem w} (h : Held l m) :
     (∀ i < 4, (finish m).read i = (digest l).word i) ∧
-      (∀ j, 17 ≤ j → (finish m).read j = m.read j) ∧ (finish m).rounds = m.rounds + if 56 ≤ l.length % 64 then 64 else 32 := by
+      (∀ j, 17 ≤ j → (finish m).read j = m.read j) ∧ (finish m).rounds = m.rounds := by
   have lw : m.word 12 = .ofNat l.length := by rw [Mem.word_eq]; exact h.length
   have lp : (UInt64.ofNat l.length &&& 63).toNat = l.length % 64 := by
     rw [UInt64.toNat_and]
@@ -741,7 +507,7 @@ theorem finish_did {l : List UInt8} {m : Mem w} (h : Held l m) :
       (pad l).length = 64 * c + 64 ∧ l.length + 1 ≤ 64 * c + 56 ∧
       (∀ j, 17 ≤ j → (if 56 ≤ p then compress (place m p 0x80) else place m p 0x80).read j = m.read j) ∧
       (if 56 ≤ p then compress (place m p 0x80) else place m p 0x80).rounds =
-        m.rounds + if 56 ≤ l.length % 64 then 32 else 0 := by
+        m.rounds := by
     by_cases c : 56 ≤ p
     · have c' := p56.mp c
       have e := d.1.next (by rw [len]; omega)
@@ -749,13 +515,13 @@ theorem finish_did {l : List UInt8} {m : Mem w} (h : Held l m) :
       refine ⟨l.length / 64 + 1, ?_, by omega, by omega, fun j hj => ?_, ?_⟩
       · rw [ite_eq_left c]; exact e.1
       · rw [ite_eq_left c, e.2.1 j (by omega), d.2.1 j (by omega)]
-      · rw [ite_eq_left c, e.2.2, d.2.2, ite_eq_left c']
+      · rw [ite_eq_left c, e.2.2, d.2.2]
     · have c' := mt p56.mpr c
       rw [ite_eq_left (by omega)] at pl
       refine ⟨l.length / 64, ?_, by omega, by omega, fun j hj => ?_, ?_⟩
       · rw [ite_eq_right c]; exact d.1
       · rw [ite_eq_right c, d.2.1 j (by omega)]
-      · rw [ite_eq_right c, d.2.2, ite_eq_right c']; rfl
+      · rw [ite_eq_right c, d.2.2]
   generalize (if 56 ≤ p then compress (place m p 0x80) else place m p 0x80) = m₁ at two ⊢
   obtain ⟨c, at₁, total, room, same, work⟩ := two
   -- What is padded is this message, zeros and the length.
@@ -818,7 +584,7 @@ theorem finish_did {l : List UInt8} {m : Mem w} (h : Held l m) :
     iterate 4 rw [ite_eq_right (by omega)]
     rw [f.2.1 j (by omega), same₂ j hj]
   · simp only [Mem.rounds_put]
-    rw [f.2.2, work₂, work]; split <;> rfl
+    rw [f.2.2, work₂, work]
 
 /-! ## The linked calls -/
 
@@ -880,7 +646,7 @@ noncomputable def adder :
     (updateCall s.bytes s.words (input s.bytes i.2.1) (s.mem (holding i.1 i.2.2))).read
   rounds s i :=
     (updateCall s.bytes s.words (input s.bytes i.2.1) (s.mem (holding i.1 i.2.2))).rounds
-  budget s := s.bytes.toNat + 32 * ((s.bytes.toNat + 63) / 64)
+  budget s := s.bytes.toNat
 
 theorem adder_kept : adder.Promise where
   equal s i := by
@@ -891,16 +657,16 @@ theorem adder_kept : adder.Promise where
     have g := (update_did (input s.bytes i.2.1) (holding_held s i.1 i.2.2)).work
     have z : (s.mem (holding i.1 i.2.2)).rounds = 0 := rfl
     rw [z] at g
-    show (update _ _).rounds ≤ s.bytes.toNat + 32 * ((s.bytes.toNat + 63) / 64)
+    show (update _ _).rounds ≤ s.bytes.toNat
     omega
 
 theorem finish_kept {l : List UInt8} {m : Mem w} (h : Held l m) (z : m.rounds = 0) :
     (List.range 4).map (finishCall w m).read = (List.range 4).map (digest l).word ∧
-      (finishCall w m).rounds ≤ 64 := by
+      (finishCall w m).rounds = 0 := by
   have d := finish_did h
-  rw [z, Nat.zero_add] at d
+  rw [z] at d
   unfold finishCall
-  exact ⟨List.map_congr_left fun j hj => d.1 j (List.mem_range.mp hj), by rw [d.2.2]; split <;> decide⟩
+  exact ⟨List.map_congr_left fun j hj => d.1 j (List.mem_range.mp hj), d.2.2⟩
 
 /-- The linked call `lean_boot_sha256_finish` beside its specification. Its input is the message, which the
 words hold, and what the other words hold. -/
@@ -908,7 +674,7 @@ noncomputable def ender : LeanBoot.Core Sizes (List UInt8 × (Nat → UInt64)) (
   specification _ i := (List.range 4).map (digest i.1).word
   running s i := (List.range 4).map (finishCall s.words (s.mem (holding i.1 i.2))).read
   rounds s i := (finishCall s.words (s.mem (holding i.1 i.2))).rounds
-  budget _ := 64
+  budget _ := 0
 
 theorem ender_kept : ender.Promise where
   equal s i := by
@@ -918,6 +684,6 @@ theorem ender_kept : ender.Promise where
   bounded s i := by
     have k := finish_kept (holding_held s i.1 i.2) rfl
     simp only [ender]
-    exact k.2
+    exact Nat.le_of_eq k.2
 
 end LeanBoot.Core.Sha256

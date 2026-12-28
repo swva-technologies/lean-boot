@@ -151,7 +151,7 @@ Odo's SHA-256 takes 75 instructions a byte, by its own measurement. The three sh
 **73 to 78 million instructions, where a start until shim now has a budget of 10.3 million** (D61). It is 1 to 2.3 % of all
 instructions until boot services end. The signature adds about 2,100 short hashes on average and at most about 3,900, so some 10 to 19 million instructions. That is an estimate from the
 parameters and Odo's number, not a measurement. The core that was built since takes 79 instructions a byte, so 77 to 82 million for the shims, and 5,410 for a hash of one block,
-so 11 to 21 million for the signature. The core for signatures was measured with version 0.12.1: 10.9 million for one signature. The check by the list was measured with version 0.12.0: a start until shim takes 85 to 90 million, with a budget of 113 million (D73). With a signed list it was measured with version 0.13.0: 98 to 104 million.
+so 11 to 21 million for the signature. The core for signatures was measured with version 0.12.1: 10.9 million for one signature. The check by the list was measured with version 0.12.0: a start until shim takes 85 to 90 million, with a budget of 113 million (D73). With a signed list it was measured with version 0.13.0: 98 to 104 million, and with version 0.14.2, whose SHA-256 takes 38 instructions a byte: 53 to 56 million, with a budget of 70 million (D80).
 The processor's SHA-256 instructions would be faster, but they would be trusted assembly. That is not proposed.
 
 ## 5. What signatures as on a PC would need
