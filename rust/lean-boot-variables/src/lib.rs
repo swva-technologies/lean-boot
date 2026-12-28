@@ -170,6 +170,9 @@ impl<'s> Variable<'s> {
 // keeps no pointer, and nobody else can reach the words meanwhile.
 
 impl<const W: usize> Store<W> {
+    /// Does not compile unless there are enough words for the cores, and no more than the proofs allow.
+    const ENOUGH: () = assert!(OWN <= W && W < 1 << 56 && size_of::<usize>() == size_of::<u64>());
+
     /// Words that hold nothing yet. All of them are 0.
     #[must_use]
     pub const fn new() -> Self {
@@ -192,9 +195,7 @@ impl<const W: usize> Store<W> {
     /// How many words there are, and a pointer to them. There are always enough for the core, and
     /// fewer than the proof allows.
     fn give(&mut self) -> (u64, *mut u64) {
-        const {
-            assert!(OWN <= W && W < 1 << 56 && size_of::<usize>() == size_of::<u64>());
-        }
+        const { Self::ENOUGH }
         (W as u64, self.0.as_mut_ptr())
     }
 
@@ -208,7 +209,18 @@ impl<const W: usize> Store<W> {
     }
 
     /// The words, for the core that saves variables. Whatever they hold, no call touches any others.
+    ///
+    /// Like the calls of this crate, that one may rely on the number of words, so a store with too few has none to give:
+    ///
+    /// ```
+    /// lean_boot_variables::Store::<32>::new().words();
+    /// ```
+    ///
+    /// ```compile_fail
+    /// lean_boot_variables::Store::<31>::new().words();
+    /// ```
     pub const fn words(&mut self) -> &mut [u64; W] {
+        const { Self::ENOUGH }
         &mut self.0
     }
 
