@@ -7,6 +7,9 @@
 //! `lean-boot-device` for the rest. Each device has an area of whole pages for its queues and
 //! buffers, and is never told of any other address.
 
+#![no_std]
+#![forbid(unsafe_code)]
+
 pub mod console;
 pub mod disk;
 pub mod entropy;
@@ -23,7 +26,7 @@ extern crate std;
 use core::fmt;
 
 use lean_boot_device::{Features, Kind};
-use lean_boot_queue::{Buffer, Made, Queue, Received, Refusal};
+use lean_boot_queue::{Buffer, Made, Queue, REQUESTS, Received, Refusal, words};
 
 /// `MagicValue`.
 const MAGIC: u32 = 0;
@@ -80,31 +83,74 @@ const SPARE: u32 = 3072;
 
 /// A device as its driver reaches it: its registers, and the area of memory it shares.
 ///
-/// Offsets are in bytes and are aligned to the size of the value, but those of [`Self::get`]
-/// and [`Self::put`]. Outside the area a load gives 0 and a store does nothing.
+/// Offsets are in bytes and are aligned to the size of the value. Outside the area a load gives 0 and a store
+/// does nothing.
 pub trait Bus {
     /// Loads a register.
     fn read(&mut self, register: u32) -> u32;
     /// Stores to one.
     fn write(&mut self, register: u32, value: u32);
-    /// The address of the area.
+    /// The address of the area, as the device knows it.
     fn base(&self) -> u64;
     /// How many bytes it has.
     fn size(&self) -> u32;
-    /// Loads 16 bits of the area, once.
+    /// Loads 8 bits of the area, once.
+    fn load8(&mut self, at: u32) -> u8;
+    /// Loads 16 bits, once.
     fn load16(&mut self, at: u32) -> u16;
     /// Loads 32 bits, once.
     fn load32(&mut self, at: u32) -> u32;
+    /// Loads 64 bits, once.
+    fn load64(&mut self, at: u32) -> u64;
+    /// Stores 8 bits.
+    fn store8(&mut self, at: u32, value: u8);
     /// Stores 16 bits.
     fn store16(&mut self, at: u32, value: u16);
     /// Stores 64 bits.
     fn store64(&mut self, at: u32, value: u64);
-    /// Copies bytes out of the area, each loaded once.
-    fn get(&mut self, at: u32, to: &mut [u8]);
-    /// Copies bytes into the area.
-    fn put(&mut self, at: u32, from: &[u8]);
-    /// Sets bytes to zero.
-    fn clear(&mut self, at: u32, length: u32);
+
+    /// Copies bytes out of the area, each loaded once. The offset need not be aligned.
+    fn get(&mut self, mut at: u32, to: &mut [u8]) {
+        // Words where both sides allow it, and single bytes elsewhere.
+        let (words, rest) = if at.is_multiple_of(8) {
+            to.as_chunks_mut::<8>()
+        } else {
+            (&mut [][..], to)
+        };
+        for word in words {
+            *word = self.load64(at).to_ne_bytes();
+            at = at.saturating_add(8);
+        }
+        for byte in rest {
+            *byte = self.load8(at);
+            at = at.saturating_add(1);
+        }
+    }
+
+    /// Copies bytes into the area. The offset need not be aligned.
+    fn put(&mut self, mut at: u32, from: &[u8]) {
+        let (words, rest) = if at.is_multiple_of(8) {
+            from.as_chunks::<8>()
+        } else {
+            (&[][..], from)
+        };
+        for word in words {
+            self.store64(at, u64::from_ne_bytes(*word));
+            at = at.saturating_add(8);
+        }
+        for byte in rest {
+            self.store8(at, *byte);
+            at = at.saturating_add(1);
+        }
+    }
+
+    /// Sets bytes to zero, in whole words.
+    fn clear(&mut self, at: u32, length: u32) {
+        for word in 0..length >> 3 {
+            self.store64(at.saturating_add(word << 3), 0);
+        }
+    }
+
     /// Lets no load or store pass that comes before or after.
     fn barrier(&mut self);
     /// Waits a moment, for a device that is not done with its reset. `round` says how many
@@ -237,16 +283,16 @@ fn set_up<B: Bus, T>(
     done
 }
 
-/// A queue in the memory that a device shares.
-struct Ring {
-    queue: Queue,
+/// A queue in the memory that a device shares, with `W` words for the requests that it can have.
+struct Ring<const W: usize = { words(REQUESTS) }> {
+    queue: Queue<W>,
     /// Its number.
     number: u32,
     /// Where its page is in the area.
     at: u32,
 }
 
-impl Ring {
+impl<const W: usize> Ring<W> {
     /// Sets up a queue of a device in one page of its area, which holds zeros. The device is asked
     /// for interrupts when it is done with a request, or for none.
     fn start(bus: &mut impl Bus, number: u32, at: u32, interrupts: bool) -> Result<Self, Problem> {
@@ -293,10 +339,10 @@ impl Ring {
             length: length.into(),
         });
         let made = self.queue.submit(&buffers, writable.into())?;
-        let descriptors = self.at.saturating_add(u32::from(made.head) << 4);
-        let words = made.descriptors.as_flattened().iter().take(N << 1);
-        for (at, word) in (descriptors..).step_by(8).zip(words) {
+        let mut at = self.at.saturating_add(u32::from(made.head) << 4);
+        for word in made.descriptors.as_flattened().iter().take(N << 1) {
             bus.store64(at, *word);
+            at = at.saturating_add(8);
         }
         let available = self.at.saturating_add(AVAILABLE);
         let place = entry(available, made.place, 1);

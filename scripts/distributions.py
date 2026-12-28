@@ -3,10 +3,13 @@
 """Boots the disk images of distributions, as they were released, up to a login prompt. With words,
 it boots only those whose names hold one of them. With `--confined`, it boots them on a machine that is
 closer to Odo's: its devices reach one area of RAM and nothing else, the device tree says so, and the
-interrupts of the devices are by level. The firmware there has Secure Boot, with a list of one hash."""
+interrupts of the devices are by level. The firmware there has Secure Boot, with a list of one hash.
+Without `--confined`, there is a disk for variables. The distribution makes a boot option of its own and puts it first,
+as an administrator does, and is started again, and then the firmware has to follow that order."""
 
 import dataclasses
 import hashlib
+import json
 import os
 import pathlib
 import re
@@ -19,6 +22,8 @@ import urllib.request
 
 import device_tree
 import disk_images
+import kept_disk
+import qemu_tree
 import refusing_qemu
 import secure_boot
 from device_tree import Node, cells, wide
@@ -60,6 +65,35 @@ WANTED = (r"\\EFI\\BOOT\\BOOTAA64\.EFI starts", r"efi: EFI v2\.11 by lean-boot",
           r"command line: BOOT_IMAGE=", r" login: ")
 # What Linux says when it finds that Secure Boot is on.
 SECURED = r"[Ss]ecure boot enabled"
+# What a distribution does at every start, by its `cloud-init`: at the first it makes an option for its own boot loader
+# and puts it first, as `efibootmgr` does, which is not in all of them. Then it says what it reads.
+# Both consoles are told, since a distribution uses only one of them.
+OPTION = "0A0A"
+SCRIPT = f"""
+import glob, os, struct, subprocess, uuid
+def place(name): return f"/sys/firmware/efi/efivars/{{name}}-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+def value(name): return open(place(name), "rb").read()[4:] if os.path.exists(place(name)) else b""
+def order(): return ",".join("%04X" % number for number, in struct.iter_unpack("<H", value("BootOrder")))
+def put(name, data):
+    with open(place(name), "wb", buffering=0) as file: file.write(struct.pack("<I", 7) + data)
+said = ""
+if not value("Boot{OPTION}"):
+    names = subprocess.check_output(["lsblk", "-nro", "NAME,PARTTYPE,PARTUUID"], text=True).split("\\n")
+    [(name, _, own)] = [line.split() for line in names if "c12a7328-f81f-11d2-ba4b-00a0c93ec93b" in line]
+    number, start, size = (int(open(f"/sys/class/block/{{name}}/{{what}}").read()) for what in ("partition", "start", "size"))
+    file = glob.glob("/boot/efi/EFI/*/shimaa64.efi")[0].removeprefix("/boot/efi").replace("/", "\\\\")
+    text = file.encode("utf-16le") + bytes(2)
+    path = struct.pack("<BBHIQQ16sBB", 4, 1, 42, number, start, size, uuid.UUID(own).bytes_le, 2, 2)
+    path += struct.pack("<BBH", 4, 4, 4 + len(text)) + text + bytes([127, 255, 4, 0])
+    put("Boot{OPTION}", struct.pack("<IH", 1, len(path)) + "set by Linux".encode("utf-16le") + bytes(2) + path)
+    put("BootOrder", bytes.fromhex("{OPTION}") + value("BootOrder"))
+    said = f"option for {{file}} made, "
+current = value("BootCurrent")[::-1].hex().upper() or "the program for removable disks"
+for console in "/dev/ttyAMA0", "/dev/hvc0":
+    with open(console, "w") as file: print(f"\\n{{said}}started by {{current}}, the order is {{order()}}.", file=file)
+"""
+FIRST = rf"option for \\EFI\\\w+\\shimaa64\.efi made, started by [\w ]+, the order is {OPTION}[,.]"
+SECOND = rf"\nstarted by {OPTION}, the order is {OPTION}[,.]"
 # What is in these directories never changes, and they are kept for years.
 RELEASES = [
     Release("Debian 13", "https://cloud.debian.org/images/cloud/trixie/20261217-2695/"
@@ -139,25 +173,47 @@ def tree(machine, here, area):
 
 
 def confined(image, here, options, reach, area):
-    """The command for a machine whose devices reach one area and nothing else. The tree names an area, or
-    none. A stub jumps to the firmware, with the address of the tree in `x0`."""
+    """The command for a machine whose devices reach one area and nothing else. The tree names an area, or none."""
     machine = [str(refusing_qemu.program()), *MACHINE[1:], *options,
                "-global", f"virtio-mmio.dma-start={reach[0]}", "-global", f"virtio-mmio.dma-size={reach[1]}",
                "-global", "virtio-device.iommu_platform=on", "-d", "guest_errors"]
+    return started(machine, image, here, tree(machine, here, area))
+
+
+def started(machine, image, here, blob):
+    """The command for a machine with this tree. A stub jumps to the firmware, with the address of the tree in `x0`."""
     # ldr x0, 1f; ldr x1, 2f; ldr x4, 3f; br x4; 1: 2: 3:
     code = [0x58000080, 0x580000a1, 0x580000c4, 0xd61f0080]
     (here / "stub").write_bytes(struct.pack("<4I3Q", *code, TREE_AT, 0, BASE))
-    (here / "tree").write_bytes(tree(machine, here, area))
+    (here / "tree").write_bytes(blob)
     return [*machine, "-kernel", str(here / "stub"),
             "-device", f"loader,file={image},addr={BASE:#x},force-raw=on",
             "-device", f"loader,file={here}/tree,addr={TREE_AT:#x},force-raw=on"]
 
 
-def boot(image, disk, wanted, reach=None, area=None, program=None):
+def keeping(image, here, options, kept):
+    """The command for a machine whose first device is a disk for variables, in this file, and which has one with the
+    script for the distribution."""
+    user = "#cloud-config\n" + json.dumps({"bootcmd": [["python3", "-c", SCRIPT]]})
+    seed = disk_images.volume(12, 3000, {"meta-data": b"instance-id: lean-boot\n", "user-data": user.encode()},
+                              label=b"CIDATA     ")
+    (here / "seed").write_bytes(seed)
+    machine = [*MACHINE, "-drive", f"if=none,id=k,file={kept},format=raw", "-device", "virtio-blk-device,drive=k",
+               *options, "-drive", f"if=none,id=s,file={here}/seed,format=raw,read-only=on",
+               "-device", "virtio-blk-device,drive=s",
+               # A network that leads nowhere, since some wait two minutes for one.
+               "-netdev", "user,id=n,restrict=on", "-device", "virtio-net-device,netdev=n"]
+    root = qemu_tree.read(machine, here)
+    qemu_tree.keep(root, kept_disk.POOL)
+    return started(machine, image, here, device_tree.write(root))
+
+
+def boot(image, disk, wanted, reach=None, area=None, program=None, kept=None):
     """Boots a disk, whose file stays as it is, until all that is wanted was printed. Gives what is
     missing, what came out of both consoles and of QEMU itself, and the seconds it took. The devices
     reach all of RAM or what is given, and the tree names the area that is given. With the hash of a program,
-    the firmware starts no other, and learns of it from a signed list."""
+    the firmware starts no other, and learns of it from a signed list. With a file for variables, the
+    firmware keeps them there."""
     with tempfile.TemporaryDirectory() as directory:
         here = pathlib.Path(directory)
         options = ["-serial", f"file:{here}/serial", "-chardev", f"file,id=c,path={here}/console",
@@ -167,8 +223,12 @@ def boot(image, disk, wanted, reach=None, area=None, program=None):
         if program:
             image, more = allowing(image, program, here)
             options += more
-        command = ([*MACHINE, *options, "-kernel", str(image)] if reach is None
-                   else confined(image, here, options, reach, area))
+        if kept:
+            command = keeping(image, here, options, kept)
+        elif reach is None:
+            command = [*MACHINE, *options, "-kernel", str(image)]
+        else:
+            command = confined(image, here, options, reach, area)
         began = time.monotonic()
         with (here / "errors").open("w") as errors:
             machine = subprocess.Popen(command, stdin=subprocess.DEVNULL, stderr=errors)
@@ -201,20 +261,30 @@ def main():
         failed += not refused
         print("ok      the devices refuse other addresses" if refused else f"FAILED  nothing is refused: {said}")
     for release in listed:
-        area = release.area if confine else None
-        # The boot loader and Linux see Secure Boot in the variables.
-        wanted = [*release.wanted, *([SECURED] if confine else [])]
-        missing, said, seconds = boot(image, release.file(), wanted, area, area, release.program if confine else None)
-        # QEMU says nothing, unless a device was given an address that it cannot reach.
-        if said[2]:
-            missing = [*missing, "silence of QEMU"]
+        if confine:
+            # The boot loader and Linux see Secure Boot in the variables.
+            starts = [([*release.wanted, SECURED], (release.area, release.area, release.program))]
+        else:
+            starts = [([*release.wanted, FIRST], ()), ([r"\\shimaa64\.efi starts", *release.wanted[1:], SECOND], ())]
+        with tempfile.TemporaryDirectory() as directory:
+            kept = None if confine else pathlib.Path(directory) / "variables"
+            if kept:
+                kept.write_bytes(bytes(kept_disk.SIZE))
+            for wanted, how in starts:
+                missing, said, seconds = boot(image, release.file(), wanted, *how, kept=kept)
+                # QEMU says nothing, unless a device was given an address that it cannot reach.
+                if said[2]:
+                    missing = [*missing, "silence of QEMU"]
+                if missing:
+                    break
+                print(f"        {release.name} asks for a login after {seconds:.0f} seconds")
         failed += bool(missing)
         if missing:
             for name, text in zip(["debug console", "console", "QEMU"], said):
                 print(f"{release.name}, {name}:\n{text[:4000]}\n...\n{text[-4000:]}")
             print(f"FAILED  {release.name}: no {missing}")
         else:
-            print(f"ok      {release.name} asks for a login after {seconds:.0f} seconds")
+            print(f"ok      {release.name}" + ("" if confine else ", and it is started by the option that it made"))
     print(f"distributions: {tests - failed} of {tests} passed")
     return 1 if failed else 0
 

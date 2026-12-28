@@ -813,6 +813,8 @@ structure Value where
   data : List UInt8
   /-- Whether the operating system can still read it once boot services end. -/
   runtime : Bool
+  /-- Whether it is marked to stay over a restart. -/
+  lasts : Bool
   deriving DecidableEq, Repr
 
 /-- A call to the store. -/
@@ -834,6 +836,8 @@ structure Machine (Name : Type) where
   step : State → Call Name → State × Bool
   /-- What a read of a variable finds. -/
   read : State → Name → Option Value
+  /-- What the store holds for a name, also if nobody can read it any more. -/
+  holds : State → Name → Option Value
   /-- Whether boot services have ended. -/
   ended : State → Bool
   /-- The most bytes the variables can hold together, which the firmware chose. -/
@@ -873,9 +877,17 @@ structure Promise {Name : Type} (m : Machine Name) : Prop where
   exit_keeps_runtime : ∀ s name, Reachable m.start m.step s → m.ended s = false →
     m.ended (m.step s .exit).1 = true ∧
       m.read (m.step s .exit).1 name = (m.read s name).filter (·.runtime)
-  /-- From then on every call is refused, so nothing can be written. -/
-  read_only_after : ∀ s call, Reachable m.start m.step s → m.ended s = true →
-    (m.step s call).2 = false
+  /-- A read finds what the store holds. Once boot services have ended it finds only what is marked for run
+  time. -/
+  read_shows : ∀ s name, Reachable m.start m.step s →
+    m.read s name = if m.ended s then (m.holds s name).filter (·.runtime) else m.holds s name
+  /-- From then on only a variable that is marked both to last and for run time can change, be made or go away.
+  Every other one stays as it was, also one that nobody can read any more, and boot services do not end again. -/
+  only_lasting_after : ∀ s call, Reachable m.start m.step s → m.ended s = true →
+    (∀ name, m.holds (m.step s call).1 name ≠ m.holds s name →
+      ∀ value, m.holds s name = some value ∨ m.holds (m.step s call).1 name = some value →
+        value.runtime = true ∧ value.lasts = true) ∧
+    (m.step s .exit).2 = false
 
 end Variables
 

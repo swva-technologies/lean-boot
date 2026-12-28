@@ -7,7 +7,6 @@
 
 pub mod events;
 pub mod fault;
-pub mod lasting;
 pub mod memory;
 pub mod opens;
 pub mod order;
@@ -16,5 +15,4 @@ pub mod paths;
 pub mod plan;
 pub mod ring;
 pub mod text;
-pub mod virtio;
 pub mod volumes;

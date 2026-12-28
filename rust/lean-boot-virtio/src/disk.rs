@@ -5,7 +5,7 @@
 //! that it was done, and the device never sees the program's memory.
 
 use lean_boot_device::{Disk as Shape, Features, Kind, Refusal, whole};
-use lean_boot_queue::Received;
+use lean_boot_queue::{Received, words};
 
 use super::{
     Bus, PAGE, Problem, Progress, Ring, SPARE, begin, configuration, negotiate, reset, set_up,
@@ -29,6 +29,10 @@ const EACH: u32 = 32;
 const READ: u32 = 0;
 const WRITE: u32 = 1;
 const FLUSH: u32 = 4;
+
+/// A disk has failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Broken;
 
 /// What to do with a disk.
 #[derive(Debug)]
@@ -76,6 +80,10 @@ impl Transfer {
     }
 }
 
+/// A queue with no more words than these requests need. The runtime part has a disk on its stack, which
+/// is an operating system's and may be small.
+type Queue = Ring<{ words(AT_ONCE) }>;
+
 /// A request that the device has.
 #[derive(Clone, Copy, Debug)]
 struct Flight {
@@ -92,7 +100,7 @@ struct Flight {
 pub struct Disk<B> {
     bus: B,
     /// Gone after the device has failed, until it is started again.
-    ring: Option<Ring>,
+    ring: Option<Queue>,
     features: Features,
     shape: Shape,
     flights: [Option<Flight>; AT_ONCE],
@@ -121,7 +129,7 @@ impl<B: Bus> Disk<B> {
         })
     }
 
-    fn begin(bus: &mut B, interrupts: bool) -> Result<(Features, Shape, Ring), Problem> {
+    fn begin(bus: &mut B, interrupts: bool) -> Result<(Features, Shape, Queue), Problem> {
         let features = negotiate(bus, Kind::Disk)?;
         // The capacity, the largest buffer and the block size.
         let [low, high, most, block] = configuration(bus, [0, 4, 8, 20])?;
@@ -200,6 +208,39 @@ impl<B: Bus> Disk<B> {
     /// They cannot.
     pub fn check(&self, first: u64, length: u64) -> Result<(), Refusal> {
         self.shape.check(first, length)
+    }
+
+    /// Does some work from a block on, whether or not that is on the disk. `wait` waits a moment for the
+    /// device, and says whether to go on.
+    ///
+    /// # Errors
+    ///
+    /// The disk has failed, or was not done in time. Then it is reset, so that it uses none of the area's
+    /// memory for what comes later.
+    pub fn carry_out(
+        &mut self,
+        first: u64,
+        mut work: Work<'_>,
+        mut wait: impl FnMut() -> bool,
+    ) -> Result<(), Broken> {
+        let length = match &work {
+            Work::Read(to) => to.len(),
+            Work::Write(from) => from.len(),
+            Work::Flush => 0,
+        };
+        self.check(first, length as u64).map_err(|_| Broken)?;
+        let mut transfer = Transfer::new(first);
+        loop {
+            match self.advance(&mut transfer, &mut work) {
+                Progress::Done => return Ok(()),
+                Progress::Failed => return Err(Broken),
+                Progress::Waiting => {}
+            }
+            if !wait() {
+                self.stop();
+                return Err(Broken);
+            }
+        }
     }
 
     /// Goes on with some work, which is the same each time and the only one until it is done.

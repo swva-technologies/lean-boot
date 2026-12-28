@@ -217,6 +217,11 @@ extern "efiapi" fn efi_main(handle: Handle, table: Address) -> Status {
         47 => lasting::without(&options),
         48 => lasting::foreign(false),
         49 => lasting::foreign(true),
+        50 => lasting::later(&options),
+        51 => lasting::later_silent(),
+        52 => lasting::overtaken(),
+        53 => lasting::try_later(),
+        54 => moved::with_disk(),
         part @ 10..30 => faults::cause(part),
         part => child::run(part),
     }

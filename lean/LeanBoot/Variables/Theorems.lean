@@ -71,15 +71,21 @@ theorem find_none {l : List Entry} {q : Entry → Bool} {v : Id} {n : List UInt8
   simp only [List.find?_eq_none, Bool.and_eq_true, is_iff, not_and, Bool.not_eq_true]
 
 theorem write_ended (more : Bool) (new : Entry) : (write room s more new).1.ended = s.ended := by
-  rcases write_changes room s more new with ⟨e, -⟩ | ⟨-, -, ⟨-, -, e⟩ | ⟨-, -, whole, w, f, e⟩⟩ <;> rw [e]
+  rcases write_changes room s more new with ⟨e, -⟩ | ⟨-, -, ⟨-, e⟩ | ⟨-, -, whole, w, f, e⟩⟩ <;> rw [e]
 
 /-! ## As a machine -/
 
 /-- The promises' value of a variable. -/
-def Entry.value (e : Entry) : Value := ⟨e.data, e.runtime⟩
+def Entry.value (e : Entry) : Value := ⟨e.data, e.runtime, e.attributes.toNat % 2 = 1⟩
 
-/-- UEFI's attributes for a value: boot services can read it, and perhaps the operating system. -/
-def attributesOf (value : Value) : UInt64 := if value.runtime then 6 else 2
+/-- UEFI's attributes for a value: boot services can read it, and perhaps the operating system, and perhaps it
+lasts. -/
+def attributesOf (value : Value) : UInt64 :=
+  match value.runtime, value.lasts with
+  | false, false => 2
+  | false, true => 3
+  | true, false => 6
+  | true, true => 7
 
 /-- The variable that a call names. -/
 def entryOf (name : Name) (value : Value) : Entry := ⟨name.1, name.2, attributesOf value, value.data⟩
@@ -102,12 +108,17 @@ def step (room : Nat) (s : State) : Call Name → State × Answer
 /-- What a read finds. -/
 def State.read (s : State) (name : Name) : Option Value := (s.find name.1 name.2).map Entry.value
 
+/-- What there is, whether or not it can be read. -/
+def State.holds (s : State) (name : Name) : Option Value :=
+  (s.entries.find? (·.is name.1 name.2)).map Entry.value
+
 /-- The specification as a machine. -/
 def model (room : Nat) : Machine Name where
   State := State
   start s := s = fresh
   step s call := if Fits call then ((step room s call).1, (step room s call).2 = .done) else (s, false)
   read := State.read
+  holds := State.holds
   ended := State.ended
   capacity := 8 * capacity room
 
@@ -137,13 +148,13 @@ theorem reach_good (h : Reachable (model room).start (model room).step s) : Good
     · rw [e]; exact step_good ih c
 
 theorem runtime_of (name : Name) (value : Value) : (entryOf name value).value = value := by
-  obtain ⟨d, r⟩ := value
-  cases r <;> simp [entryOf, Entry.value, Entry.runtime, attributesOf]
+  obtain ⟨d, r, l⟩ := value
+  cases r <;> cases l <;> simp [entryOf, Entry.value, Entry.runtime, attributesOf]
 
 theorem attributes_of (name : Name) (value : Value) :
     ¬ (entryOf name value).attributes.toNat / 2 % 4 = 0 := by
-  obtain ⟨d, r⟩ := value
-  cases r <;> simp [entryOf, attributesOf]
+  obtain ⟨d, r, l⟩ := value
+  cases r <;> cases l <;> simp [entryOf, attributesOf]
 
 theorem find_plain (h : s.ended = false) (v : Id) (n : List UInt8) :
     s.find v n = s.entries.find? (·.is v n) := by
@@ -170,13 +181,70 @@ theorem read_other (g : Good room s) (more : Bool) (new : Entry) {name : Name} (
     · rintro ⟨h, k, q⟩
       exact ⟨.inl ⟨h, fun x => ne (k.symm.trans x)⟩, k, q⟩
   have g' := write_good g more new
-  rcases write_changes room s more new with ⟨e, -⟩ | ⟨-, -, ⟨-, -, e⟩ | ⟨-, -, whole, w, f, e⟩⟩
+  rcases write_changes room s more new with ⟨e, -⟩ | ⟨-, -, ⟨-, e⟩ | ⟨-, -, whole, w, f, e⟩⟩
   · rw [e]
   · rw [e] at g' ⊢
     have := key [] (by simp) (by simpa using g')
     simpa using this
   · rw [e] at g' ⊢
     exact key [whole] (by intro x hx; cases List.mem_singleton.mp hx; rw [w]; rfl) g'
+
+theorem holds_other (g : Good room s) (more : Bool) (new : Entry) {name : Name} (ne : name ≠ new.key) :
+    (write room s more new).1.holds name = s.holds name := by
+  have plain : ∀ {s : State}, Good room s → ∀ e, s.entries.find? (·.is name.1 name.2) = some e ↔
+      e ∈ s.entries ∧ e.key = (name.1, name.2) := fun g e => by
+    simpa using find_iff (q := fun _ => true) (v := name.1) (n := name.2) (e := e) g.once
+  have g' := write_good g more new
+  unfold State.holds
+  congr 1
+  refine Option.ext fun e => ?_
+  rw [plain g', plain g]
+  rcases write_changes room s more new with ⟨a, -⟩ | ⟨-, -, ⟨-, a⟩ | ⟨-, -, whole, w, f, a⟩⟩ <;> rw [a]
+  · simp only [mem_others]
+    exact ⟨fun h => ⟨h.1.1, h.2⟩, fun h => ⟨⟨h.1, fun x => ne (h.2.symm.trans x)⟩, h.2⟩⟩
+  · simp only [List.mem_append, mem_others, List.mem_singleton]
+    constructor
+    · rintro ⟨⟨h, -⟩ | h, k⟩
+      · exact ⟨h, k⟩
+      · exact absurd (k.symm.trans (by rw [h, w]; rfl)) ne
+    · exact fun h => ⟨.inl ⟨h.1, fun x => ne (h.2.symm.trans x)⟩, h.2⟩
+
+theorem lasting_value {e : Entry} (h : e.lasting = true) : e.value.runtime = true ∧ e.value.lasts = true := by
+  have h : e.attributes = 7 := by simpa [Entry.lasting] using h
+  simp [Entry.value, Entry.runtime, h]
+
+/-- Once boot services have ended, a write that changes a variable finds a lasting one or none, and leaves a
+lasting one or none. -/
+theorem write_lasting (g : Good room s) (h : s.ended = true) (more : Bool) (new : Entry)
+    (change : (write room s more new).1.holds new.key ≠ s.holds new.key) (value : Value)
+    (is : s.holds new.key = some value ∨ (write room s more new).1.holds new.key = some value) :
+    value.runtime = true ∧ value.lasts = true := by
+  have g' := write_good g more new
+  rcases write_changes room s more new with ⟨a, -⟩ | ⟨may, -, q⟩
+  · rw [a] at change; exact absurd rfl change
+  have may : (∀ e, s.entries.find? (·.is new.vendor new.name) = some e → e.lasting = true) ∧
+      (removes more new = false → new.lasting = true) := by
+    unfold State.forbids at may
+    rw [h] at may
+    simp only [true_and, decide_eq_false_iff_not, not_or, not_and, Bool.not_eq_true'] at may
+    refine ⟨fun e he => ?_, fun r => ?_⟩
+    · have := may.1; rw [he] at this; simpa using this
+    · simpa using may.2 r
+  rcases is with is | is
+  · unfold State.holds at is
+    obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp is
+    exact lasting_value (may.1 e he)
+  · unfold State.holds at is
+    obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp is
+    have k := List.find?_some he
+    have k : e.is new.vendor new.name = true := k
+    have m := List.mem_of_find?_eq_some he
+    rcases q with ⟨-, a⟩ | ⟨r, -, whole, w, -, a⟩ <;> rw [a] at m
+    · exact absurd (is_iff.mp k) (mem_others.mp m).2
+    · rcases List.mem_append.mp m with m | m
+      · exact absurd (is_iff.mp k) (mem_others.mp m).2
+      · rw [List.mem_singleton.mp m, w]
+        exact lasting_value (e := { new with data := _ }) (may.2 r)
 
 /-- The bytes that a read of any names finds are in different variables. -/
 theorem sum_le (q : Entry → Bool) : ∀ (l : List Entry) (names : List Name), names.Nodup →
@@ -236,6 +304,50 @@ theorem sum_le (q : Entry → Bool) : ∀ (l : List Entry) (names : List Name), 
     simp only [total, List.map_cons, List.sum_cons] at *
     omega
 
+/-- What a write that is not forbidden puts there can be seen. -/
+theorem shown {more : Bool} {new : Entry} (may : s.forbids more new = false)
+    (c : removes more new = false) : (!s.ended || new.runtime) = true := by
+  cases h : s.ended with
+  | false => rfl
+  | true =>
+    unfold State.forbids at may
+    rw [h, c] at may
+    simp [Entry.lasting] at may
+    simp [Entry.runtime, may.2]
+
+theorem read_shown {name : Name}
+    (h : ∀ e, s.entries.find? (·.is name.1 name.2) = some e → s.shows e = true) :
+    s.read name = s.holds name := by
+  unfold State.read State.holds State.find
+  congr 1
+  cases c : s.entries.find? (·.is name.1 name.2) with
+  | none => exact List.find?_eq_none.mpr fun x hx => by simp [List.find?_eq_none.mp c x hx]
+  | some e =>
+    obtain ⟨k, pre, post, l, no⟩ := List.find?_eq_some_iff_append.mp c
+    rw [l]
+    exact Core.Variables.find_eq (q := fun e => e.is name.1 name.2 && s.shows e) (by simp [k, h e c])
+      fun x hx => by have := no x hx; simp_all
+
+/-- Once boot services have ended, a read finds only what is marked for run time. -/
+theorem read_filter (g : Good room s) (h : s.ended = true) (name : Name) :
+    s.read name = (s.holds name).filter (·.runtime) := by
+  cases c : s.entries.find? (·.is name.1 name.2) with
+  | none =>
+    rw [read_shown fun e he => by rw [c] at he; cases he]
+    unfold State.holds; rw [c]; rfl
+  | some e =>
+    cases q : e.runtime with
+    | true =>
+      rw [read_shown fun x hx => by rw [c] at hx; cases hx; simp [State.shows, q]]
+      unfold State.holds; rw [c]; simp [Option.filter, Entry.value, q]
+    | false =>
+      have : s.find name.1 name.2 = none := by
+        refine find_none.mpr fun x hx k => ?_
+        have he := And.intro (List.mem_of_find?_eq_some c) (List.find?_some c)
+        rw [same_key g.once hx he.1 (k.trans (is_iff.mp (by simpa using he.2)).symm)]
+        simp [State.shows, h, q]
+      unfold State.read State.holds; rw [this, c]; simp [Option.filter, Entry.value, q]
+
 theorem model_kept (room : Nat) : Promise (model room) where
   reads_last_write s name value r done := by
     have g := reach_good r
@@ -246,26 +358,27 @@ theorem model_kept (room : Nat) : Promise (model room) where
       show (write room s false (entryOf name value)).1.read name = _
       have g' := write_good g false (entryOf name value)
       rcases write_changes room s false (entryOf name value) with
-        ⟨-, no⟩ | ⟨-, -, ⟨-, c, e⟩ | ⟨c, -, whole, w, f, e⟩⟩
+        ⟨-, no⟩ | ⟨may, -, ⟨c, e⟩ | ⟨c, -, whole, w, f, e⟩⟩
       · cases (no done).1
-      · have c : value.data = [] := c.resolve_right (attributes_of name value)
+      · have c : value.data = [] := by
+          simp only [removes, decide_eq_true_eq] at c
+          exact c.2.resolve_right (attributes_of name value)
         rw [ite_eq_left c, e]
         unfold State.read State.find
         rw [Option.map_eq_none_iff, find_none]
         intro x hx k
         exact absurd k (mem_others.mp hx).2
-      · have c : ¬ value.data = [] := fun h => c ⟨rfl, .inl h⟩
+      · have visible := shown may c
+        have c : ¬ value.data = [] := fun h => by
+          have h : (entryOf name value).data = [] := h
+          simp [removes, h] at c
         rw [ite_eq_right c]
         rw [e] at g' ⊢
         have w : whole = entryOf name value := w
         unfold State.read
         rw [show State.find _ name.1 name.2 = some whole from
-          (find_iff g'.once).mpr ⟨by simp, by rw [w]; rfl, ?_⟩, Option.map_some, w, runtime_of]
-        have : s.ended = false := by
-          cases h : s.ended
-          · rfl
-          · simp [write, h] at done
-        simp [State.shows, this]
+          (find_iff g'.once).mpr ⟨by simp, by rw [w]; rfl, by rw [w]; exact visible⟩, Option.map_some, w,
+          runtime_of]
   reads_append s name value r some_ done := by
     have g := reach_good r
     rcases model_step (room := room) (s := s) (.append name value) with e | e
@@ -275,12 +388,16 @@ theorem model_kept (room : Nat) : Promise (model room) where
       show (write room s true (entryOf name value)).1.read name = _
       have g' := write_good g true (entryOf name value)
       rcases write_changes room s true (entryOf name value) with
-        ⟨-, no⟩ | ⟨h, -, ⟨c, -, -⟩ | ⟨-, a, whole, w, f, e⟩⟩
+        ⟨-, no⟩ | ⟨may, -, ⟨c, -⟩ | ⟨c, a, whole, w, f, e⟩⟩
       · exact absurd (no done).2 some_
-      · cases c
-      · rw [e] at g' ⊢
+      · simp [removes] at c
+      · have visible := shown may c
+        rw [e] at g' ⊢
         have old : s.read name = (s.entries.find? (·.is name.1 name.2)).map Entry.value := by
-          unfold State.read; rw [find_plain h]
+          refine (read_shown fun x hx => ?_)
+          unfold State.shows
+          unfold Entry.runtime at visible ⊢
+          rw [a x hx]; exact visible
         have w : whole = { entryOf name value with data :=
           ((s.entries.find? (·.is name.1 name.2)).map (·.data)).getD [] ++ value.data } := w
         show State.read _ name = some { value with
@@ -288,12 +405,14 @@ theorem model_kept (room : Nat) : Promise (model room) where
         rw [old]
         unfold State.read
         rw [show State.find _ name.1 name.2 = some whole from
-          (find_iff g'.once).mpr ⟨by simp, by rw [w]; rfl, by simp [State.shows, h]⟩, Option.map_some, w,
+          (find_iff g'.once).mpr ⟨by simp, by rw [w]; rfl, by rw [w]; exact visible⟩, Option.map_some, w,
           Option.map_map]
-        have := congrArg Value.runtime (runtime_of name value)
-        unfold Entry.value at this ⊢
-        dsimp only at this ⊢
-        congr 2
+        have t := congrArg Value.runtime (runtime_of name value)
+        have l := congrArg Value.lasts (runtime_of name value)
+        unfold Entry.value at t l ⊢
+        dsimp only at t l ⊢
+        rw [l]
+        exact congrArg (fun r => some (Value.mk _ r _)) t
   others_unchanged s name other value r ne := by
     have g := reach_good r
     constructor
@@ -343,43 +462,35 @@ theorem model_kept (room : Nat) : Promise (model room) where
       simp [step, h]; rfl
     rw [e]
     refine ⟨rfl, ?_⟩
-    show (s.close.find name.1 name.2).map Entry.value =
-      ((s.find name.1 name.2).map Entry.value).filter (·.runtime)
-    rw [find_plain h]
-    have plain : ∀ e, s.entries.find? (·.is name.1 name.2) = some e ↔
-        e ∈ s.entries ∧ e.key = (name.1, name.2) := fun e => by
-      have := find_iff (q := fun _ => true) (v := name.1) (n := name.2) (e := e) g.once
-      simpa using this
-    have after : ∀ e, s.close.find name.1 name.2 = some e ↔
-        e ∈ s.entries ∧ e.key = (name.1, name.2) ∧ e.runtime = true := fun e => by
-      refine (find_iff (l := s.entries) g.once).trans ?_
-      simp [State.shows, State.close]
-    cases c : s.entries.find? (·.is name.1 name.2) with
-    | none =>
-      cases c' : s.close.find name.1 name.2 with
-      | none => rfl
-      | some e =>
-        have := (after e).mp c'
-        rw [(plain e).mpr ⟨this.1, this.2.1⟩] at c; cases c
-    | some e =>
-      have he := (plain e).mp c
-      cases q : e.runtime with
-      | true => rw [(after e).mpr ⟨he.1, he.2, q⟩]; simp [Option.filter, Entry.value, q]
-      | false =>
-        have : s.close.find name.1 name.2 = none := by
-          cases c' : s.close.find name.1 name.2 with
-          | none => rfl
-          | some e' =>
-            have h' := (after e').mp c'
-            rw [same_key g.once h'.1 he.1 (h'.2.1.trans he.2.symm), q] at h'
-            cases h'.2.2
-        rw [this]; simp [Option.filter, Entry.value, q]
-  read_only_after s call _ h := by
+    show s.close.read name = (s.read name).filter (·.runtime)
+    rw [read_filter (s := s.close) ⟨g.fits, g.once⟩ rfl, read_shown (s := s) fun _ _ => by simp [State.shows, h]]
+    rfl
+  read_shows s name r := by
+    have g := reach_good r
+    show s.read name = if s.ended then _ else _
+    cases h : s.ended with
+    | true => exact read_filter g h name
+    | false => exact read_shown fun _ _ => by simp [State.shows, h]
+  only_lasting_after s call r h := by
+    have g := reach_good r
     have h : s.ended = true := h
-    rcases model_step (room := room) (s := s) call with e | e
-    · rw [e]
-    · rw [e]
-      cases call <;> simp [step, write, h]
+    constructor
+    · intro name change value is
+      rcases model_step (room := room) (s := s) call with e | e
+      · rw [e] at change; exact absurd rfl change
+      rw [e] at change is
+      cases call with
+      | write other v =>
+        by_cases c : name = other
+        · subst c; exact write_lasting g h false (entryOf name v) change value is
+        · exact absurd (holds_other g false (entryOf other v) c) change
+      | append other v =>
+        by_cases c : name = other
+        · subst c; exact write_lasting g h true (entryOf name v) change value is
+        · exact absurd (holds_other g true (entryOf other v) c) change
+      | exit => simp only [step, h] at change; exact absurd rfl change
+    · rcases model_step (room := room) (s := s) .exit with e | e <;> rw [e]
+      simp [step, h]
 
 end LeanBoot.Spec.Variables
 
@@ -460,6 +571,7 @@ noncomputable def table (c : Sizes) : LeanBoot.Variables.Machine Name where
     if h : name.2.length < 2 ^ 64 then
       (found ((Ask.find (inputOf name.2 h) name.1.1 name.1.2).run (c.hold s))).map Entry.value
     else none
+  holds := State.holds
   ended := State.ended
   capacity := 8 * capacity (room c.words)
 
@@ -566,8 +678,10 @@ theorem table_kept (c : Sizes) : LeanBoot.Variables.Promise (table c) := by
       · rw [eq r, eq r]; exact (k.ends_at_exit s).2 name value (table_reach c r)
     exit_keeps_runtime := fun s name r h => by
       rw [rd' r, rd r, eq r]; exact k.exit_keeps_runtime s name (table_reach c r) h
-    read_only_after := fun s call r h => by
-      rw [eq r]; exact k.read_only_after s call (table_reach c r) h }
+    read_shows := fun s name r => by
+      rw [rd r]; exact k.read_shows s name (table_reach c r)
+    only_lasting_after := fun s call r h => by
+      rw [eq r, eq r]; exact k.only_lasting_after s call (table_reach c r) h }
 
 /-- The size that the firmware uses: 12,288 words for variables. All of them take at most 64 KiB, and
 one takes at most 32 KiB. -/

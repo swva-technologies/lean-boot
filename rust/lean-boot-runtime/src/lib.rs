@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 pub mod addresses;
+pub mod lasting;
 pub mod services;
 
 use lean_boot_uefi::Address;
@@ -62,6 +63,11 @@ impl Properties {
         length: 8,
         supported: 0x24b0,
     };
+    /// The same, and writing them.
+    pub const AFTER_WITH_DISK: Self = Self {
+        supported: 0x24f0,
+        ..Self::AFTER
+    };
 }
 
 /// The tables, at [`DATA`].
@@ -87,6 +93,30 @@ pub mod psci {
     pub const SMC: u64 = 2;
 }
 
+/// The disk that keeps variables, for the time after boot services. All of it is 0 if there is none.
+#[repr(C)]
+#[derive(Debug)]
+pub struct Kept {
+    /// The address of the device's registers.
+    pub registers: Address,
+    /// The address of the memory that it shares, of [`SMALL`](lean_boot_virtio::disk::SMALL) bytes.
+    pub area: Address,
+    /// The same as the device knows it. It stays when the operating system moves the other addresses.
+    pub base: u64,
+    /// The address of a [`Room`](lasting::Room).
+    pub room: Address,
+    /// What was found on it.
+    pub saved: lasting::Saved,
+    /// Whether it has failed. Then it is not used any more.
+    pub failed: bool,
+}
+
+impl AsRef<lasting::Saved> for Kept {
+    fn as_ref(&self) -> &lasting::Saved {
+        &self.saved
+    }
+}
+
 /// What the part remembers, [`OWN`] bytes after its tables. At first all of it is 0.
 #[repr(C)]
 #[derive(Debug)]
@@ -99,6 +129,8 @@ pub struct Own {
     pub ended: u64,
     /// Whether the addresses have changed.
     pub moved: u64,
+    /// The disk that keeps them.
+    pub kept: Kept,
     /// The variables.
     pub variables: Store<WORDS>,
 }

@@ -16,7 +16,8 @@ use lean_boot::opens::{Changes, Uses, Watches};
 use lean_boot::plan::{self, Problem};
 use lean_boot_blocks::HeapWords;
 use lean_boot_handles::Table;
-use lean_boot_mapping::{Firmware, Tables, Words};
+use lean_boot_mapping::{Firmware, PAGE, Tables, Words};
+use lean_boot_memory::{Kind as Use, Place};
 use lean_boot_tree::{Findings, Kind};
 use lean_boot_uefi::{Status, tpl};
 
@@ -409,12 +410,24 @@ fn boot(
         tables.used(),
         lean_boot_mapping::TABLES
     );
-    let mut map = memory::set_up(&mut memory.map, &findings, &place, &image)?;
+    let whole = image.whole();
+    let around = Around {
+        findings: &findings,
+        tree: &place,
+        image: &whole,
+    };
+    let own_pool = kept::pool_to_stay(&around);
+    let mut map = memory::set_up(&mut memory.map, &findings, &place, &image, own_pool)?;
     let _ = memory::describe(&mut map, &mut Console);
     processor::allow_floating_point();
     // SAFETY: both sets of registers were just mapped as those of a device.
     let interrupts = unsafe { Interrupts::new(&interrupts) };
     let mut memory_services = Services::new(map, &mut memory.heaps);
+    if let Some((start, length)) = own_pool {
+        let (place, pages) = (Place::exactly(start), length.div_ceil(PAGE));
+        let stays = memory_services.allocate_pages(place, Use::RUNTIME_DATA, pages);
+        stays.map_err(full)?;
+    }
     // The stack is not among what programs may not name, since they run on it.
     let mut reach = Reach::new(tables, image.data..image.stack);
     let (system, own) = runtime::load(&mut memory_services, &mut reach).map_err(full)?;
@@ -445,18 +458,13 @@ fn boot(
     });
     state::with(|s| {
         system::make(s, tree)?;
-        images::name_firmware(s, &image.whole())?;
+        images::name_firmware(s, &whole)?;
         path_services::make(s)?;
         collation::make(s)?;
         hii::make(s)?;
-        let around = Around {
-            findings: &findings,
-            tree: &place,
-            image: &image.whole(),
-        };
         devices::start(s, &around)?;
         secure_boot::find(s, &mut memory.signed)?;
-        kept::start(s, &around)
+        kept::start(s, &around, own_pool)
     })
     .map_err(full)?;
     time::return_to(tpl::APPLICATION);

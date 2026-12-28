@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Design: Secure Boot and persistent variables
 
-**Status: decided on 26 December 2026. Rows 10.1 to 10.6 are built, in versions 0.11.0 to 0.13.0: the firmware starts only programs on the list in its image, if there is one, or on a list that the owner has signed. Of the variables that last, version 0.13.1 has the format of the disk with its proofs (row 11.1). Since version 0.14.0 the firmware reads the disk at the start and saves to it before the operating system runs (row 11.2). Saving at run time is left (row 11.3).** The maintainer made the choices in section 9. It is step 9 of the [plan](PLAN.md). The numbers marked "tried" come from a
+**Status: decided on 26 December 2026. Rows 10.1 to 10.6 are built, in versions 0.11.0 to 0.13.0: the firmware starts only programs on the list in its image, if there is one, or on a list that the owner has signed. The variables that last are built too, in versions 0.13.1 to 0.15.0 (rows 11.1 to 11.3).** The maintainer made the choices in section 9. It is step 9 of the [plan](PLAN.md). The numbers marked "tried" come from a
 prototype that was thrown away, on QEMU.
 
 ## 1. In short
@@ -198,7 +198,7 @@ SHA-256, the ranges that are hashed and the check in `LoadImage` are needed here
 ## 6. Persistent variables
 
 **What they are for.** An installer, `efibootmgr`, or a "restart into this entry once" sets `BootOrder`, `Boot####` or
-`BootNext` from the running system. Today that fails, and the firmware always starts the
+`BootNext` from the running system. Without a disk for them that fails, and the firmware always starts the
 fallback program. All three distributions boot that way, so this is a convenience. Nearly all the writers are
 in the operating system, so **variables that only programs before it could write would be of little use.**
 
@@ -220,7 +220,7 @@ in the operating system, so **variables that only programs before it could write
 
 Odo has no row for this disk yet. The final contract is section 11 of [`PLATFORM_CONTRACT.md`](../docs/PLATFORM_CONTRACT.md).
 
-A guest without such a disk behaves as today: `SetVariable` fails once the operating system runs.
+A guest without such a disk behaves as before: `SetVariable` fails once the operating system runs.
 
 ### How it works
 
@@ -232,12 +232,12 @@ A guest without such a disk behaves as today: `SetVariable` fails once the opera
    variables, never a failed boot.
 3. Before the operating system runs, the firmware saves its own changes, above all that `BootNext` was used. If that
    cannot be saved, `BootNext` is not followed. Otherwise the guest could start the wrong entry for ever.
-4. `ExitBootServices` resets every device but this one. Its registers and pool are in the memory map as runtime memory, so the system gives the
+4. `ExitBootServices` resets this device like the others. Its registers and pool are in the memory map as runtime memory, so the system gives the
    runtime part addresses for them.
 5. In the running system `SetVariable` changes the store, saves it and then answers. If the save fails, the caller gets an error and the
    old value stays in memory. The disk may still hold the new one, if the device finished late.
 
-**The driver at run time is small.** It makes one request at a time and asks for no interrupts. A save rings the device's `QueueNotify` register for the write and for the flush, and touches no other.
+**The driver at run time is small.** It makes one request at a time and asks for no interrupts. A save starts the device, sees that the disk is as it was, writes, flushes, and resets the device (D78).
 Sleeping is not possible there, so it looks at the queue's memory until the answer is there or a time limit has passed. This is an exception to this
 project's rule never to wait by spinning. After the limit it does not use the device again.
 
@@ -250,8 +250,7 @@ A prototype on QEMU, with the reserved mark added to QEMU's device tree:
 - Debian 13 comes to its login prompt with that disk attached.
 
 The prototype kept one copy and no separate pool, and its queue code was written for the trial. Not tried: Odo, the Raspberry Pi 5, a power cut,
-a slow or lying device, `efibootmgr`, and a system that hibernates. The last needs care: hibernation puts the runtime part's old memory
-back while the device has started afresh. Row 11.3 has to find that out and either start the device again or refuse to write.
+a slow or lying device, `efibootmgr`, and a system that hibernates. Except for the first two, rows 11.2 and 11.3 have tried them since, with the boot order changed as `efibootmgr` does it.
 
 ### What would be proved
 
@@ -259,13 +258,13 @@ back while the device has started afresh. Row 11.3 has to find that out and eith
 |---|---|
 | Reading the disk | Inside its buffer, always stops. What is read from a copy that the firmware wrote is what the store held. Built in version 0.13.1: `saved_variables_safe` |
 | Which copy is taken and which is written | The newer good one is taken, and never the one that is written over. If the device keeps the order of a write and a flush, a cut at any point leaves the old store or the new one. Built in version 0.13.1: `saved_variables_safe`, as far as the checksum shows a cut copy |
-| The queue at run time | The queue core that the firmware has now, with its promises. Linking it into the runtime part is new |
-| The store, a **changed promise** | Today `read_only_after` says that every write fails once boot services end. It would say that only variables marked both non-volatile and for run time can change. This needs its own mention in the pull request that does it |
+| The queue at run time | The queue core that the firmware has now, with its promises. It is linked into the runtime part since version 0.15.0 |
+| The store, a **changed promise** | `read_only_after` said that every write fails once boot services end. Since version 0.15.0 `only_lasting_after` says that only variables marked both non-volatile and for run time can change (D78) |
 
 The order in which Rust calls these cores is checked by tests, as elsewhere. CRC-32 finds damage. It is no protection against someone who
 changes the disk on purpose.
 
-**What changes in the documents when it is built:** D13, by which the firmware itself writes nothing to a disk; the
+**What changed in the documents:** D13, by which the firmware itself writes nothing to a disk; the
 [contract](../docs/PLATFORM_CONTRACT.md), by which every device is reset in `ExitBootServices`; and gap G9 in it.
 
 ## 7. How the two meet

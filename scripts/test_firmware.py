@@ -6,6 +6,7 @@ only the tests whose names hold one of them."""
 import array
 import functools
 import json
+import os
 import pathlib
 import random
 import re
@@ -22,6 +23,7 @@ import device_tree
 import disk_images
 import kept_disk
 import linux
+import qemu_tree
 import secure_boot
 import slh_dsa
 from device_tree import Node, cells, wide
@@ -563,7 +565,7 @@ def programs(planted, file):
     yield "runtime services at new addresses", start(29), ["\nnew addresses: ", " checks, 0 failed"]
 
     def system():
-        files = {"linux.efi": linux.kernel(), "init.cpio": linux.first_files()}
+        files = linux.system(linux.UBUNTU)
         disk = disk_images.gpt([disk_images.volume(16, 55_000, files, each=4)])
         said = start(28, disks=[(disk, 512)])()
         return said + ("Linux complains" if "firmware bug" in said.lower() else "Linux has no complaints")
@@ -597,16 +599,17 @@ class Lasting:
     def __init__(self, image, file, contents=bytes(kept_disk.SIZE)):
         self.image, self.file, self.disk, self.steps = image, file, contents, []
 
-    def start(self, part=None, options=kept_disk.LOGGED, allowed=None, **more):
-        """Starts one with a tree like this, and the program from memory if there is a part of it to do."""
+    def start(self, part=None, options=kept_disk.LOGGED, allowed=None, disks=None, others=(), whole=None, **more):
+        """Starts one with a tree like this, or this whole one, and the program from memory if there is a part of it to do."""
         with tempfile.TemporaryDirectory() as directory:
             here = pathlib.Path(directory)
             (here / "kept").write_bytes(self.disk)
             (here / "log").touch()
             options = [word.replace("KEPT", f"{here}/kept").replace("LOG", f"{here}/log") for word in options]
             asked = {} if part is None else {"asked": PROGRAM | 1, "guest": (self.file, part)}
-            said = boot(self.image, 0x4400_0000, at=OWN_TREE, own=tree((HIDDEN, 4096), **{**OWN, **more}),
-                        more=options, disks=bootable(self.file), allowed=allowed, **asked).replace("\r", "")
+            said = boot(self.image, 0x4400_0000, at=OWN_TREE, own=whole or tree((HIDDEN, 4096), **{**OWN, **more}),
+                        more=[*options, *others], disks=bootable(self.file) if disks is None else disks,
+                        allowed=allowed, **asked).replace("\r", "")
             log = (here / "log").read_bytes()
             before, self.disk = self.disk, (here / "kept").read_bytes()
             steps = kept_disk.written(log) if log else []
@@ -641,11 +644,9 @@ def lasting(planted, file):
         "lasting variables: 11 checks, 0 failed", "variables at 0xa003e00, ", "what is left: 4 checks, 0 failed",
         "6 and 1 saves"]
 
-    def cut():
-        machine = Lasting(planted, file)
-        machine.start(44)
-        machine.start()
-        steps, seen, count = machine.steps, {}, 0
+    def cut_at(steps, right):
+        """Starts a machine after every cut, and compares what it does with what it must do in turn."""
+        seen, count = {}, 0
 
         def after(disk):
             if disk not in seen:
@@ -661,11 +662,80 @@ def lasting(planted, file):
                 count += 1
                 if after(disk) not in ways[-2:]:
                     said += f"{after(disk)}, not one of {ways[-2:]}\n"
-        right = [ran[2:], ran[1:], ran, ran[1:]]
         met = [way for i, way in enumerate(ways) if i == 0 or way != ways[i - 1]]
         return said + (f"{count} cuts are right\n" if not said and met == right else f"{met}\n")
 
+    def cut():
+        machine = Lasting(planted, file)
+        machine.start(44)
+        machine.start()
+        return cut_at(machine.steps, [ran[2:], ran[1:], ran, ran[1:]])
+
     yield "a power cut in every write of variables", cut, ["14 cuts are right"]
+
+    # The operating system saves, too.
+    def system():
+        machine = Lasting(planted, file)
+        said = machine.start(50)
+        again = machine.start()
+        return said + again + ("in the new order\n" if came(again) == ran else f"{came(again)}\n")
+
+    yield "variables that an operating system saves", system, [
+        "saved by the system: 30 checks, 0 failed", "bytes of stack", "in the new order"]
+
+    def moved():
+        machine = Lasting(planted, file)
+        said = machine.start(54)
+        _, last = [step for step in machine.steps if step][-1]
+        return said + ("the last one is on the disk\n" if b"the new place" in last else "")
+
+    yield "variables that are saved at new addresses", moved, [
+        "\nnew addresses: ", " checks, 0 failed", "the last one is on the disk"]
+
+    def cut_later():
+        machine = Lasting(planted, file)
+        machine.start(50)
+        return cut_at(machine.steps, [ran[2:], ran[1:2] + ran[2:], ran])
+
+    yield "a power cut in every write of an operating system", cut_later, ["cuts are right"]
+
+    def silent():
+        machine = Lasting(planted, file)
+        machine.start(44)
+        return machine.start(51, kept_disk.STUCK)
+
+    yield "a disk for variables that does not answer the operating system", silent, [
+        "\nsilent for the system: 9 checks, 0 failed"]
+
+    def overtaken():
+        machine = Lasting(planted, file)
+        said = machine.start(52, kept_disk.SHOWN, devices=3)
+        # The mark, one copy, and what somebody else has changed in it.
+        writes = [at for at, _ in filter(None, machine.steps)]
+        return said + ("nothing else is written\n" if writes == [0, 0x1_0000, 0x1_0000] else f"{writes}\n")
+
+    yield "a disk for variables that somebody else has written to", overtaken, [
+        "\novertaken: ", " checks, 0 failed", "nothing else is written"]
+
+    def hibernation():
+        files = linux.system(linux.DEBIAN)
+        disk = disk_images.gpt([disk_images.volume(16, 55_000, files, each=4)])
+        machine, said = Lasting(planted, file), ""
+        with tempfile.TemporaryDirectory() as directory:
+            memory = pathlib.Path(directory) / "memory"
+            memory.write_bytes(linux.empty_swap(768 * MEBIBYTE))
+            os.truncate(memory, 768 * MEBIBYTE)
+            root = qemu_tree.read(BOARD, pathlib.Path(directory))
+            qemu_tree.keep(root, OWN_POOL)
+            for _ in range(2):
+                said += machine.start(28, disks=[(disk, 512)], whole=device_tree.write(root), others=[
+                    "-drive", f"if=none,id=m,file={memory},format=raw", "-device", "virtio-blk-device,drive=m"])
+        names = [name for name in ["Before", "Between", "After"] if name.encode("utf-16le") in machine.disk]
+        return f"{said}{names} are on the disk\n"
+
+    yield "variables that Linux saves before and after hibernation", hibernation, [
+        "writing before: 00010", "writing in between: 00011", "slept: 00004", "writing after: 00009",
+        "['Before', 'Between', 'After'] are on the disk"]
 
     # Disks that are not used, by what the tree or the disk says. Nothing is written to any.
     full = disk_images.gpt([pattern(MEBIBYTE).tobytes()])

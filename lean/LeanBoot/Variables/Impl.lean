@@ -8,7 +8,7 @@ The store and what a call has to remember are in the caller's words:
 
 | Word | Holds |
 |---|---|
-| 0 | the status: 0 done, 1 missing, 2 other attributes, 3 full, 4 boot services have ended |
+| 0 | the status: 0 done, 1 missing, 2 other attributes, 3 full, 4 not since boot services have ended |
 | 1 | the place of the variable that was found, counted from word 32 on |
 | 2 | how many words the variables take |
 | 3 | 1 once boot services have ended, else 0 |
@@ -156,18 +156,33 @@ def change (t : @& Input n) (u : @& Input d) (a b attributes more found p : UInt
       let m := add t u a b attributes from_ old m
       put (if found = 1 then shut p m else m) 0 0
 
-/-- `SetVariable`. `more` is 1 to add to what is there, and otherwise 0. -/
+/-- `SetVariable` while word 3 is 0. `more` is 1 to add to what is there, and otherwise 0. -/
+def place (t : @& Input n) (u : @& Input d) (a b attributes more : UInt64) (m : Mem w) : Mem w :=
+  let m := seek t a b m
+  let found := word m 4
+  let p := word m 1
+  if more = 0 ∧ (d = 0 ∨ attributes / 2 % 4 = 0) then
+    if found = 1 then put (shut p m) 0 0 else put m 0 1
+  else if d = 0 then put m 0 0
+  else if found = 1 ∧ load m (p + 4) ≠ attributes then put m 0 2
+  else change t u a b attributes more found p m
+
+/-- `SetVariable`. Once boot services have ended, word 3 is 0 meanwhile, so that a variable is found that
+nobody can see any more. Then only one with the attributes 7 changes. -/
 def set (t : @& Input n) (u : @& Input d) (a b attributes more : UInt64) (m : Mem w) : Mem w :=
-  if word m 3 ≠ 0 then put m 0 4
+  let ended := word m 3
+  if ended = 0 then place t u a b attributes more m
   else
+    let m := put m 3 0
     let m := seek t a b m
     let found := word m 4
     let p := word m 1
-    if more = 0 ∧ (d = 0 ∨ attributes / 2 % 4 = 0) then
-      if found = 1 then put (shut p m) 0 0 else put m 0 1
-    else if d = 0 then put m 0 0
-    else if found = 1 ∧ load m (p + 4) ≠ attributes then put m 0 2
-    else change t u a b attributes more found p m
+    if (found = 1 ∧ load m (p + 4) ≠ 7) ∨ ¬ (more = 0 ∧ (d = 0 ∨ attributes / 2 % 4 = 0)) ∧ attributes ≠ 7 then
+      let m := put m 3 ended
+      put m 0 4
+    else
+      let m := place t u a b attributes more m
+      put m 3 ended
 
 /-- `SetVariable`, as it is linked. -/
 @[export lean_boot_variables_set]

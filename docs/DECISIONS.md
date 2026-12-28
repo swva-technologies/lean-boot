@@ -62,15 +62,15 @@ them by saying so. Numbers are never reused.
 | D53 | The HII database and string protocols are built in step 7 | Maintainer |
 | D54 | The test of a Linux kernel takes Ubuntu's 6.8.0-31 from its package, by URL and SHA-256. `zstd`, which the setup needs already, unpacks it | Default |
 | D55 | HII packages are read by a proved core, in a pull request of its own before step 8 | Maintainer |
-| D56 | CI runs each part of `scripts/check.sh` in a job of its own, and the planted faults in three | Default |
+| D56 | CI runs each part of `scripts/check.sh` in a job of its own, and the planted faults in four | Default |
 | D57 | The three distributions are pinned by URL and SHA-256 and boot in CI for every pull request, not only nightly | Default |
 | D58 | The disk that lies is a backend of our own, which QEMU reaches by its vhost-user protocol | Default |
 | D59 | `image.sha256` states the image's digest. A gate builds the image in two directories and compares all three | Default |
 | D60 | Instructions are counted by the processor's own counter, in a build with the feature `counted` that is never released | Default |
 | D61 | The image's size, its memory, and the instructions and device accesses until the first program have budgets, about 25 % above version 0.9.0. CI fails above them | Maintainer |
 | D62 | Secure Boot will allow programs by a list of hashes in the image, and by lists that the owner of the guest signs with a key of their own. Both are built (D73, D75); the design is in [`SECURE_BOOT_AND_VARIABLES.md`](../planning/SECURE_BOOT_AND_VARIABLES.md) | Maintainer |
-| D63 | Odo's proved SHA-256 (its specification, core and proof) may be used here. It is the only code taken from Odo, all of which is under MIT since its version 0.1.42. Since D76 it comes from a library, and nothing here is copied from Odo | Maintainer |
-| D64 | Variables that survive a restart will live on a small virtio disk of their own, which the device tree marks as reserved and the runtime part writes. Not built yet; the design is in the same document as D62 | Maintainer |
+| D63 | Odo's proved SHA-256 (its specification, core and proof) may be used here. It is the only code taken from Odo, all of which is under MIT since its version 0.1.42. Since D79 it comes from a library, and nothing here is copied from Odo | Maintainer |
+| D64 | Variables that survive a restart will live on a small virtio disk of their own, which the device tree marks as reserved and the runtime part writes. Built in versions 0.13.1 to 0.15.0; the design is in the same document as D62 | Maintainer |
 | D65 | A device whose node names a window for DMA has its queues and buffers there, or is not used. A `memory-region` goes first | Maintainer; which node goes first, and what is refused, is a default |
 | D66 | A device's area may lie in a window that one entry of the tree's reservation block covers whole. Nothing else is given out of the reservation block | Maintainer |
 | D67 | The three distributions also start on a QEMU 8.2.2 that is built here with a few lines more, whose virtio devices refuse addresses outside of one range. Its source is pinned by URL and SHA-256. Meson, Ninja, pkg-config and the headers of GLib and libfdt are allowed tools for it | Default |
@@ -84,6 +84,7 @@ them by saying so. Numbers are never reused.
 | D75 | A signed list is the file `\EFI\LEANBOOT\ALLOWED.DB`, on the first file system that has it, of at most 16 KiB. The page of the image gets the public key and the lowest number, so its own list starts at offset 64 and has at most 83 hashes. The budget with Secure Boot stays at 113 million instructions, now with a signed list, and it allows 490 accesses of device registers, about 25 % above what a start with a second disk takes | Default |
 | D76 | A disk for variables starts with a mark and has two copies of the lasting variables, at 64 KiB and 576 KiB, each with a CRC-32 and a number that goes round. A copy has the words of the store, and is made and read with its calls. The disk needs a pool of its own of 128 KiB, in frames of 64 KiB, and its driver never uses the interrupt | Default |
 | D77 | The firmware saves a changed lasting variable before `SetVariable` returns, and changes nothing if that fails. Reading at the start and each save have 5 seconds, and it looks at the disk every tenth of a millisecond and sleeps meanwhile. A `BootNext` that cannot be taken off the disk is not followed. A guest gets the 128 KiB for this work only if it has the disk | Default |
+| D78 | While the operating system runs, each save starts the disk's device afresh and resets it afterwards, and is refused if the disk is not as the firmware left it. Only variables with the attributes non-volatile, boot services and runtime can change then, which is a changed promise of the store | Default |
 | D79 | SHA-256 comes from Lean-sha256, a repository that Odo uses too. The loops for a message in pieces stay here | Maintainer, 28 December 2026; where it is cut is a default |
 
 ## D2 — How a core is linked
@@ -591,6 +592,20 @@ The file `\EFI\LEANBOOT\ALLOWED.DB` has a signature in front, and everything aft
 - **The disk is hidden from programs.** It has no handle and no protocol. Boot programs save variables by `SetVariable` only.
 - **Memory.** A copy of the store and room to build one take 128 KiB. They are allocated when a disk is found to be fit, so that the image does not grow (D61).
 - **The firmware now writes to a disk.** By D13 it never does so to a disk that a program can see, and that stays.
+
+## D78 — Saving while the operating system runs
+
+- **The store's promise has changed.** It said that nothing changes once boot services have ended. It says now that only a variable that lasts and is for run time can change: one that has exactly
+  those attributes before and after. Everything else gives `EFI_WRITE_PROTECTED`, and a variable that is hidden by then is not told of. Without a disk the call is unsupported, as before.
+- **The device is started for each save and reset afterwards.** Hibernation, or a second system started with `kexec`, leaves the runtime part with old memory and a device that knows nothing of it, or the
+  other way round. A device that is always off between saves has no state that could be wrong. The price is about 30 more accesses of registers for each save. Nobody saves often.
+- **The disk has to be as it was.** Before a save the part reads the mark and the first words of both copies. If they are not those that it knows, somebody else has saved, and writing would lose that. So
+  it refuses, and `SetVariable` fails until the next start.
+- **One try.** After a failed save the disk is not asked again until the next start. So a disk that does not answer costs an operating system 5 seconds once.
+- **It waits by looking,** as D76 says, with `YIELD` between two looks. This is the one exception to the rule to wait with `WFI`.
+- **The registers in the memory map.** The proved map covers RAM and nothing else. So Rust adds one entry, `EfiMemoryMappedIO`, for the frame of 64 KiB with the registers.
+- **Memory.** The pool and the 128 KiB for the work become `EfiRuntimeServicesData`. The operating system loses them for good, and only in a guest that has the disk.
+- **One driver.** The drivers for virtio devices are a crate of their own, `lean-boot-virtio`, which the firmware and the runtime part both use.
 
 ## D79 — SHA-256 from a repository of its own
 

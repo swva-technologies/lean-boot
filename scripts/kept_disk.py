@@ -12,12 +12,16 @@ MARK = b"lean-boot values" + struct.pack("<Q", 1)
 PLACES = [0x1_0000, 0x9_0000]
 
 
+# Where a test's tree has the pool of this disk.
+POOL = (0x4680_0000, 0x2_0000)
 # The options of QEMU for this disk, which has to be the first device. `KEPT` and `LOG` stand for the files of the disk
 # and of what is written to it.
 FILE = "file.driver=raw,file.file.driver=file,file.file.filename=KEPT"
 DEVICE = ["-device", "virtio-blk-device,drive=kept"]
 LOGGED = ["-blockdev", f"driver=blklogwrites,node-name=kept,log-sector-size=512,{FILE},log.driver=file,"
           "log.filename=LOG", *DEVICE]
+# The same, and it is the first disk that programs see as well.
+SHOWN = [*LOGGED[:-1], f"{LOGGED[-1]},share-rw=on", *LOGGED[2:-1], f"{LOGGED[-1]},share-rw=on"]
 READ_ONLY = ["-blockdev", "driver=raw,node-name=kept,read-only=on,file.driver=file,file.filename=KEPT", *DEVICE]
 NO_FLUSH = ["-blockdev", "driver=raw,node-name=kept,file.driver=file,file.filename=KEPT", "-device",
             "virtio-blk-device,drive=kept,write-cache=off,config-wce=off"]

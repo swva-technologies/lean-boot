@@ -11,14 +11,19 @@
 // The part runs on AArch64 alone, where an address has 64 bits.
 #![allow(clippy::cast_possible_truncation)]
 
+mod device;
+
 use core::arch::{asm, global_asm};
 use core::panic::PanicInfo;
 
 use lean_boot_runtime::addresses::{self, DESCRIPTOR};
-use lean_boot_runtime::services::{self, Get};
+use lean_boot_runtime::lasting;
+use lean_boot_runtime::services::{self, Get, Set};
 use lean_boot_runtime::{DATA, Memory, OWN, Own, SIZE, Tables, psci};
 use lean_boot_uefi::tables::{Header, SystemTable};
 use lean_boot_uefi::{Address, Status};
+use lean_boot_virtio::EXTENT;
+use lean_boot_virtio::disk::SMALL;
 
 // Where the services are, in the order of their table.
 global_asm!(
@@ -55,19 +60,53 @@ global_asm!(
     sym query_variable_info,
 );
 
-// The compiler calls this to copy. The one that comes with Rust uses the register x18, which an
-// operating system may need for its interrupts while a service runs.
+// The compiler calls these to copy, to fill and to compare. Those that come with Rust use the register
+// x18, which an operating system may need for its interrupts while a service runs.
 global_asm!(
     ".section .text.memcpy, \"ax\"",
     ".global memcpy",
     "memcpy:",
     "mov x3, x0",
+    // Words as long as there are any, if both sides are aligned.
+    "orr x4, x0, x1",
+    "tst x4, #7",
+    "b.ne 2f",
     "1:",
-    "cbz x2, 2f",
+    "subs x5, x2, #8",
+    "b.lo 2f",
+    "ldr x4, [x1], #8",
+    "str x4, [x3], #8",
+    "mov x2, x5",
+    "b 1b",
+    "2:",
+    "cbz x2, 3f",
     "ldrb w4, [x1], #1",
     "strb w4, [x3], #1",
     "sub x2, x2, #1",
+    "b 2b",
+    "3:",
+    "ret",
+    ".global memset",
+    "memset:",
+    "mov x3, x0",
+    "1:",
+    "cbz x2, 2f",
+    "strb w1, [x3], #1",
+    "sub x2, x2, #1",
     "b 1b",
+    "2:",
+    "ret",
+    ".global memcmp",
+    "memcmp:",
+    "mov x3, x0",
+    "mov w0, wzr",
+    "1:",
+    "cbz x2, 2f",
+    "ldrb w4, [x3], #1",
+    "ldrb w5, [x1], #1",
+    "sub x2, x2, #1",
+    "subs w0, w4, w5",
+    "b.eq 1b",
     "2:",
     "ret",
 );
@@ -129,7 +168,10 @@ service!(7, get_next_variable_name(size: Address, name: Address, vendor: Address
     services::next(&mut own.variables, &mut Caller, size, name, vendor)
 });
 service!(8, set_variable(name: Address, vendor: Address, attributes: u32, size: u64,
-    data: Address) |_, _, _, _, _, _, _| Err(Status::UNSUPPORTED));
+data: Address) |own, _, name, vendor, attributes, size, data| {
+    let ask = Set { name, vendor, attributes, size, data };
+    set(own, ask)
+});
 service!(9, get_next_high_monotonic_count(count: Address) |_, _, _| Err(Status::UNSUPPORTED));
 service!(11, update_capsule(headers: Address, count: u64, list: Address)
     |_, _, _, _, _| Err(Status::UNSUPPORTED));
@@ -201,6 +243,26 @@ impl Memory for Caller {
     }
 }
 
+/// `SetVariable`. It works if there is a disk to keep variables on. A disk that has failed once is not
+/// asked again, so it costs a caller its time limit only once.
+fn set(own: &mut Own, ask: Set) -> Result<(), Status> {
+    let Own {
+        kept: disk,
+        variables,
+        ..
+    } = own;
+    let room = device::room(disk).ok_or(Status::UNSUPPORTED)?;
+    if disk.failed {
+        return Err(Status::DEVICE_ERROR);
+    }
+    let work = |store: &mut _| services::set(store, &Caller, ask);
+    lasting::change(variables, room, disk, work, |disk, store, copy| {
+        let done = device::save(disk, store, copy);
+        disk.failed = done.is_err();
+        done
+    })
+}
+
 /// `SetVirtualAddressMap`. It works once, after boot services have ended, and is called at the
 /// old addresses.
 fn move_all(
@@ -220,6 +282,22 @@ fn move_all(
     let map = Caller.bytes(map, size)?;
     let start = (data().addr() as u64).wrapping_sub(DATA);
     let new = addresses::convert(map, each as usize, start, SIZE).ok_or(Status::NO_MAPPING)?;
+    let disk = &mut own.kept;
+    if disk.room != 0 {
+        let room = size_of::<lasting::Room>() as u64;
+        let places = [
+            (disk.registers, EXTENT),
+            (disk.area, SMALL.into()),
+            (disk.room, room),
+        ];
+        let [registers, area, room] =
+            places.map(|(at, length)| addresses::convert(map, each as usize, at, length));
+        let (Some(registers), Some(area), Some(room)) = (registers, area, room) else {
+            return Err(Status::NO_MAPPING);
+        };
+        // The device still knows the area by its old address.
+        (disk.registers, disk.area, disk.room) = (registers, area, room);
+    }
     // From here on nothing can fail.
     let moved = |address: Address| address.wrapping_sub(start).wrapping_add(new);
     own.moved = 1;

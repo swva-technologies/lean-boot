@@ -4,13 +4,13 @@
 use core::fmt::Write;
 
 use lean_boot::events::Events;
-use lean_boot::virtio::{self, Bus, console, disk, entropy};
 use lean_boot_device::Kind;
 use lean_boot_memory::Kind as Memory;
 use lean_boot_tree::{Finding, Kind as Found};
 use lean_boot_uefi::devices::{BLOCK_IO, RANDOM};
 use lean_boot_uefi::protocols::DEVICE_PATH;
 use lean_boot_uefi::{Address, Guid, Handle, Status};
+use lean_boot_virtio::{self as virtio, Bus, console, disk, entropy};
 
 use crate::block::{self, Shown};
 use crate::protocols::{install, protocol, take};

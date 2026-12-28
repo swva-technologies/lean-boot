@@ -20,7 +20,8 @@ pub const WORDS: usize = lean_boot_memory::words(ENTRIES);
 
 /// Builds the map a guest starts with. All its RAM is free but for what the firmware takes:
 /// what nobody may map, the firmware itself, the device tree, and what the tree reserves.
-/// Where two of these overlap, the first keeps its kind.
+/// Where two of these overlap, the first keeps its kind. The range of whole pages `apart`, if there is
+/// one, stays free, though the tree reserves it: the caller allocates it at once.
 ///
 /// # Errors
 ///
@@ -30,6 +31,7 @@ pub fn set_up<'w>(
     findings: &Findings<'_>,
     tree: &Range<u64>,
     image: &Firmware,
+    apart: Option<(u64, u64)>,
 ) -> Result<Map<'w, WORDS>, Problem> {
     let mut start = Start::new(words);
     for ram in findings.of(Found::Memory) {
@@ -46,7 +48,17 @@ pub fn set_up<'w>(
     let kept = findings
         .iter()
         .filter(|f| matches!(f.kind, Found::Reserved | Found::Pool));
-    let kept = kept.map(|f| (f.start, f.length, Kind::BOOT_DATA));
+    // What is before that range, and after it, in each that has all of it.
+    let kept = kept.flat_map(|f| {
+        let (start, end) = (f.start, f.start.saturating_add(f.length));
+        let (from, to) = apart
+            .map(|(at, length)| (at, at.saturating_add(length)))
+            .filter(|&(from, to)| start <= from && to <= end)
+            .unwrap_or((end, end));
+        [(start, from), (to, end)]
+    });
+    let kept = kept.map(|(start, end)| (start, end.saturating_sub(start), Kind::BOOT_DATA));
+    let kept = kept.filter(|&(_, length, _)| length != 0);
     for (first, length, kind) in hidden.chain(own).chain(kept) {
         start = start.take(first, length, kind).map_err(Problem::Memory)?;
     }
@@ -83,6 +95,11 @@ const fn status(refusal: Refusal) -> Status {
 /// The bytes of an `EFI_MEMORY_DESCRIPTOR`, version 1.
 pub const DESCRIPTOR: usize = 40;
 
+/// `EFI_MEMORY_RUNTIME`.
+const RUNTIME: u64 = 1 << 63;
+/// `EFI_MEMORY_UC`.
+const UNCACHED: u64 = 1;
+
 /// What `GetMemoryMap` tells besides the map.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MapInfo {
@@ -102,6 +119,8 @@ pub struct Services<'w, const W: usize> {
     memory: Memory<'w, W>,
     /// The most entries the map has had.
     most: u64,
+    /// The first address and the pages of the registers that the runtime part uses, if it uses some.
+    registers: Option<(u64, u64)>,
 }
 
 impl<'w, const W: usize> Services<'w, W> {
@@ -110,7 +129,11 @@ impl<'w, const W: usize> Services<'w, W> {
     pub fn new(map: Map<'w, W>, heaps: &'w mut HeapWords) -> Self {
         let most = map.count();
         let memory = Memory::new(map, heaps);
-        Self { memory, most }
+        Self {
+            memory,
+            most,
+            registers: None,
+        }
     }
 
     /// The most entries the map has had, which says how close it came to being full.
@@ -202,9 +225,16 @@ impl<'w, const W: usize> Services<'w, W> {
         self.done(answer)
     }
 
+    /// Adds registers of a device to what `GetMemoryMap` tells, so that an operating system gives the
+    /// runtime part addresses for them. They are no RAM, which is all that the map itself covers.
+    pub const fn add_registers(&mut self, start: u64, pages: u64) {
+        self.registers = Some((start, pages));
+    }
+
     /// `GetMemoryMap`. Writes the map if the buffer holds it all, and otherwise nothing.
     pub fn get_memory_map(&mut self, buffer: &mut [u8]) -> (Status, MapInfo) {
         let count = usize::try_from(self.memory.count()).unwrap_or(usize::MAX);
+        let count = count.saturating_add(self.registers.iter().len());
         let info = MapInfo {
             size: count.saturating_mul(DESCRIPTOR),
             key: self.memory.key(),
@@ -215,7 +245,14 @@ impl<'w, const W: usize> Services<'w, W> {
             return (Status::BUFFER_TOO_SMALL, info);
         };
         let (descriptors, _) = buffer.as_chunks_mut::<DESCRIPTOR>();
-        for (to, entry) in descriptors.iter_mut().zip(self.memory.entries()) {
+        let registers = self.registers.map(|(start, pages)| Entry {
+            kind: Kind::REGISTERS,
+            start,
+            pages,
+            attributes: RUNTIME | UNCACHED,
+        });
+        let entries = self.memory.entries().chain(registers);
+        for (to, entry) in descriptors.iter_mut().zip(entries) {
             // The virtual address is 0 until an operating system gives one.
             let words = [
                 u64::from(entry.kind.0),
@@ -331,6 +368,19 @@ mod tests {
                 [6, 0x400f_0000, 16, 1 << 63 | 8]
             ]
         );
+    }
+
+    #[test]
+    fn registers_come_last_and_change_nothing_else() {
+        let mut room = room();
+        let mut services = services(&mut room);
+        let (before, old) = read(&mut services);
+        services.add_registers(0x0a00_0000, 16);
+        let (mut entries, info) = read(&mut services);
+        assert_eq!((info.key, info.size), (old.key, old.size + 40));
+        assert_eq!(entries.pop(), Some([11, 0x0a00_0000, 16, 1 << 63 | 1]));
+        assert_eq!(entries, before);
+        assert_eq!(services.exit_boot_services(info.key), Ok(()));
     }
 
     #[test]

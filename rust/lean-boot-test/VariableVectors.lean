@@ -86,7 +86,7 @@ def numbers (name : List UInt8) : List Nat := name.length :: name.map (·.toNat)
 def life (room calls : Nat) : Make Unit := do
   print [0, room]
   let mut s := fresh
-  let close := calls - (← below 30)
+  let close := calls - (← below 60)
   for i in [0:calls] do
     let (vendor, name) ← someKey s
     let key := vendor.1.toNat :: vendor.2.toNat :: numbers name

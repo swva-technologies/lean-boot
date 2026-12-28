@@ -128,7 +128,7 @@ Virtio 1.2 over MMIO, register version 2. A device with version 1 is ignored.
 | Refusals | reads `FEATURES_OK` and `QueueReady` back, and gives up on a device that did not keep them |
 | Interrupts | needed: a device whose interrupt does not work is not used. Both bits are acknowledged without reading `InterruptStatus`, which saves an exit, and the queues are looked at after that. Works with level and edge triggers |
 | Time limit | after 10 seconds without any progress the device is reset and an error reported. After 1 second the console's text is given up |
-| End | resets every device in `ExitBootServices` and waits until its status reads 0 |
+| End | resets every device in `ExitBootServices` and waits until its status reads 0. Afterwards only the disk of section 11 is used, and only for a save |
 
 Every queue and buffer for a device with a pool or a window lies in it, and data is copied in
 and out. A program's own memory is never named to a device. Pool and window are mapped as normal write-back, inner-shareable memory. The firmware
@@ -252,10 +252,9 @@ The disk for variables of G9 is described in section 11.
 
 ## 11. The disk for variables
 
-This section is what a guest needs to keep its UEFI variables over a restart. It is final since version 0.13.1, so Odo can build
-it (row 11.1 of the [plan](../planning/PLAN.md)). **Since version 0.14.0 the firmware reads the disk at the start and saves to it until boot services end** (row 11.2). Until row 11.3 is built,
-`ExitBootServices` resets this disk like the others, its pool and registers are not marked as memory for run time, and `SetVariable` fails while the operating system runs.
-What Odo has to provide does not change with that row. A guest without the disk works as today, and its variables are lost at a restart.
+This section is what a guest needs to keep its UEFI variables over a restart. What Odo has to provide is final since version 0.13.1
+(row 11.1 of the [plan](../planning/PLAN.md)). **Since version 0.15.0 the firmware does all of it:** it reads the disk at the start, and saves to it both before and while the
+operating system runs. A guest without the disk works as before: its variables are lost at a restart, and `SetVariable` fails while the operating system runs.
 
 ### The device and its node
 
@@ -288,13 +287,18 @@ Both are in UEFI's memory map as memory for run time: the pool as `EfiRuntimeSer
 3. **Work without an interrupt and without an exit.** The firmware sets `NO_INTERRUPT` in the queue, never enables the interrupt of this
    device, and looks for the answer in memory, while the guest's processor runs. So the backend has to get processor time
    while the guest spins, also if both share one processor.
-4. **Stay on while the operating system runs.** `ExitBootServices` resets every device but this one. Afterwards a save normally writes
-   one register, `QueueNotify`, once for each request. The firmware may also reset the device and set it up again, for example after
-   the system slept, so the other registers have to work all the time.
+4. **Work while the operating system runs.** `ExitBootServices` resets this device like the others. For each save after that the firmware sets it up from
+   its reset, makes its requests and resets it again (D78). So all its registers have to work all the time, and a save is about 40 accesses of
+   them, 5 of which write `QueueNotify`.
 5. **Reset with the guest.** After a restart the device is reset, as section 2 says of all devices, and the disk holds what it held.
    The firmware makes the pool ready again by itself.
 6. **Answer in time.** A save, with its write and its flush, has 5 seconds, and then it counts as failed. While the operating system
    runs, the firmware then uses the disk no more until the next start, and `SetVariable` fails.
+7. **Give the disk to one guest.** Before each save at run time the firmware looks whether the disk is as it left it. If somebody else has saved there
+   meanwhile, it writes nothing, and `SetVariable` fails until the next start.
+
+**A guest that hibernates** can go on saving when it is back, also if another start of the guest has changed variables in between
+(`scripts/test_firmware.py` tries it with Debian's kernel). Its disk, pool and registers have to be where they were.
 
 ### What is on the disk
 
