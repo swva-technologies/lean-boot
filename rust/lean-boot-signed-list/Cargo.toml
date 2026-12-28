@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "lean-boot-signed-list"
+description = "Rust face of the proved check of what surrounds a signed list"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

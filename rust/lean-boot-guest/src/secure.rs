@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Secure Boot, with this program on the list: what a program sees of it, and what it cannot load.
+//! Secure Boot, with this program on a list: what a program sees of it, and what it cannot load.
 
 use lean_boot_uefi::protocols::LoadedImage;
 use lean_boot_uefi::{Guid, Status};
@@ -39,14 +39,21 @@ pub(crate) fn protected() {
     }
 }
 
-pub(crate) fn test(options: &Options) -> Status {
+/// The variable `db` has `N` bytes, and what lies before the list with this program is a list without programs.
+pub(crate) fn test<const N: usize>(options: &Options, before: usize) -> Status {
     protected();
     same!(get::<1>("SecureBoot", &GLOBAL), (DONE, BOTH, 1, [1]));
     same!(get::<1>("SetupMode", &GLOBAL), (DONE, BOTH, 1, [0]));
-    let (status, attributes, size, list) = get::<76>("db", &DATABASE);
-    same!((status, attributes, size), (DONE, BOTH, 76));
-    same!(&list[..4], &[0x26, 0x16, 0xc4, 0xc1]);
-    same!(&list[16..28], &[76, 0, 0, 0, 0, 0, 0, 0, 48, 0, 0, 0]);
+    let (status, attributes, size, lists) = get::<N>("db", &DATABASE);
+    same!((status, attributes, size), (DONE, BOTH, N as u64));
+    for at in [0, before] {
+        let length = if at == before { 76 } else { 28 };
+        same!(&lists[at..at + 4], &[0x26, 0x16, 0xc4, 0xc1]);
+        same!(
+            &lists[at + 16..at + 28],
+            &[length, 0, 0, 0, 0, 0, 0, 0, 48, 0, 0, 0]
+        );
+    }
     same!(get::<1>("dbx", &DATABASE).0, Status::NOT_FOUND);
 
     // What is hashed cannot change: the machine, the time, the entry, and the last bytes of the file.

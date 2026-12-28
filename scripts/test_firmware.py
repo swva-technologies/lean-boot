@@ -4,6 +4,7 @@
 only the tests whose names hold one of them."""
 
 import array
+import functools
 import json
 import pathlib
 import random
@@ -20,6 +21,7 @@ import device_tree
 import disk_images
 import linux
 import secure_boot
+import slh_dsa
 from device_tree import Node, cells, wide
 from rust_tools import build, firmware, program
 
@@ -156,9 +158,27 @@ def signed(file, number):
     return bytes(file)
 
 
-def allowing(contents):
-    """What fills the page of an image with a list."""
-    return lambda image: secure_boot.filled(image, contents)
+def allowing(contents, key=bytes(32), lowest=0):
+    """What fills the page of an image with a list, and a key for signed ones."""
+    return lambda image: secure_boot.filled(image, contents, key, lowest)
+
+
+# The secret half of a key for signed lists, whose other half is public, and one more.
+KEYS = [slh_dsa.key_from(bytes([i]) * 48) for i in (1, 2)]
+# Where the firmware looks for a signed list.
+ALLOWED = "EFI/LEANBOOT/ALLOWED.DB"
+
+
+@functools.lru_cache
+def allowed_later(number, *hashes, key=KEYS[0]):
+    """The file with a signed list. It is the same each time."""
+    message = secure_boot.message(number, hashes)
+    return slh_dsa.sign(key, message) + message
+
+
+def changed(file, at):
+    """A file with one bit changed."""
+    return file[:at] + bytes([file[at] ^ 1]) + file[at + 1:]
 
 
 def oversized(contents):
@@ -521,6 +541,11 @@ def programs(planted, file):
         "boot option 0003\n\\small.efi starts\nit came back with 0x0\n"]
     alone = secure_boot.listed([secure_boot.hashed(file)])
     yield "programs from memory with Secure Boot", start(42, allowed=allowing(alone)), ["\nSecure Boot: ", " checks, 0 failed"]
+    # The image allows nothing by itself, and `db` has its list and the signed one.
+    yield ("programs from memory with a signed list", lambda: start(
+        43, allowed=allowing(secure_boot.listed([]), KEYS[0][32:]), disks=[(disk_images.gpt([disk_images.volume(
+            12, 3000, {ALLOWED: allowed_later(1, secure_boot.hashed(file))}, 512, 2)]), 512)])(),
+        ["the signed list is good", "\nSecure Boot: ", " checks, 0 failed"])
     yield "runtime services at new addresses", start(29), ["\nnew addresses: ", " checks, 0 failed"]
 
     def system():
@@ -647,7 +672,7 @@ def cases(image, planted):
              for one in (bad, good)]
     hashes = [secure_boot.hashed(one) for one in (tiny(SMALL, 2), bad)]
     full = secure_boot.listed([*(bytes([i]) * 32 for i in range(1, secure_boot.MOST)), hashes[0]])
-    denied = f"the list does not have the program {hashes[1].hex()}\n"
+    denied = f"no list has the program {hashes[1].hex()}\n"
     # A list that is damaged, or that says it is larger, has no program on it.
     for name, change, starts in [
             ("a program on the list", allowing(secure_boot.listed(hashes[:1])), 1),
@@ -660,6 +685,49 @@ def cases(image, planted):
         yield (name, lambda change=change: started(boot(image, at, disks=disks, allowed=change)),
                [f"{starts} programs started", f"{2 - starts} programs were refused", "nothing to boot",
                 *([denied] if starts < 2 else [])])
+
+    # The image allows the second program and lists that are signed with the first key and have the number 5 or
+    # more. The first program is newer than the image.
+    here = allowing(secure_boot.listed(hashes[:1]), KEYS[0][32:], 5)
+    good_list, last = allowed_later, [bytes([i]) * 32 for i in range(1, secure_boot.MOST_SIGNED)]
+    for name, image_has, files, starts, said in [
+            ("a new program without a signed list", here, [lambda: None], 1, "no signed list"),
+            ("a new program after a list for it is signed", here,
+             [lambda: good_list(5, hashes[1])], 2, "the signed list is good"),
+            ("a signed list with a higher number", here, [lambda: good_list(6, hashes[1])], 2, "the signed list is good"),
+            ("a signed list that is full", here, [lambda: good_list(5, *last, hashes[1])], 2, "the signed list is good"),
+            ("a signed list that is too large", here,
+             [lambda: good_list(5, *last, hashes[1]) + bytes(48)], 1, "refused: it is too large"),
+            ("a signed list on the second disk", here, [lambda: None, lambda: good_list(5, hashes[1])], 2,
+             "the signed list is good"),
+            ("a signed list after one that is damaged", here,
+             [lambda: changed(good_list(5, hashes[1]), 0), lambda: good_list(5, hashes[1])], 1,
+             "refused: its signature is not right"),
+            ("a signed list with another hash", here, [lambda: changed(good_list(5, bytes(32)), -1)], 1,
+             "refused: its signature is not right"),
+            ("a signed list with a changed number", here,
+             [lambda: changed(good_list(4, hashes[1]), slh_dsa.SIGNATURE + 16)], 1,
+             "refused: its signature is not right"),
+            ("a signed list with a changed signature", here, [lambda: changed(good_list(5, hashes[1]), 7000)], 1,
+             "refused: its signature is not right"),
+            ("a signed list with a number that is too low", here, [lambda: good_list(4, hashes[1])], 1,
+             "or its number is too low"),
+            ("a signed list by another key", here, [lambda: good_list(5, hashes[1], key=KEYS[1])], 1,
+             "refused: its signature is not right"),
+            ("a signed list that is cut off", here, [lambda: good_list(5, hashes[1])[:7879]], 1,
+             "its form is not right"),
+            ("a signed list and an image without a key", allowing(secure_boot.listed(hashes[:1])),
+             [lambda: good_list(5, hashes[1])], 1, "nothing to boot"),
+            ("a signed list and an image without Secure Boot", None, [lambda: changed(good_list(5), 0)], 2,
+             "nothing to boot")]:
+        def later(files=files, change=image_has):
+            lists = [file() for file in files] + [None] * (2 - len(files))
+            disks = [(disk_images.gpt([disk_images.volume(12, 3000, {"EFI/BOOT/BOOTAA64.EFI": one, **(
+                {ALLOWED: file} if file else {})}, 512, 2)]), 512) for one, file in zip((good, bad), lists)]
+            # The board has its first disk at the last place.
+            return started(boot(image, at, disks=disks[::-1], allowed=change))
+        yield (name, later, [said, f"{starts} programs started", f"{2 - starts} programs were refused",
+                             *([denied] if starts < 2 else [])])
 
     # Registers the tree does not give the console are not touched, so nothing is printed.
     for size, said in [(0x33, "silent"), (0x34, "nothing to boot")]:

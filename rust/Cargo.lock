@@ -36,6 +36,8 @@ dependencies = [
  "lean-boot-queue",
  "lean-boot-runtime",
  "lean-boot-sha256",
+ "lean-boot-signature",
+ "lean-boot-signed-list",
  "lean-boot-tree",
  "lean-boot-uefi",
 ]
@@ -145,6 +147,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "lean-boot-signed-list"
+version = "0.12.1"
+
+[[package]]
 name = "lean-boot-test"
 version = "0.12.1"
 dependencies = [
@@ -167,6 +173,7 @@ dependencies = [
  "lean-boot-queue",
  "lean-boot-sha256",
  "lean-boot-signature",
+ "lean-boot-signed-list",
  "lean-boot-tree",
  "lean-boot-variables",
 ]
