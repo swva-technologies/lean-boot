@@ -12,6 +12,13 @@ name = "Cada"
 git = "https://github.com/swva-technologies/cada"
 rev = "e56ed31637769287cda3d63afda36a22d6c05664"
 
+# The proved SHA-256 that Odo uses too (D79), at the one commit that the same script allows. Its Lean functions are
+# inlined into the loops here, and none of its Rust is used.
+[[require]]
+name = "LeanSha256"
+git = "https://github.com/swva-technologies/lean-sha256"
+rev = "b7459e13b821a43fe927ce53b643c164b7ef1b73"
+
 # The promises, and each core's specification, code and proof.
 [[lean_lib]]
 name = "LeanBoot"
