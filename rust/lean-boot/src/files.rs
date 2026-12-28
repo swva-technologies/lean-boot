@@ -13,7 +13,7 @@ use lean_boot_uefi::files::{
 };
 use lean_boot_uefi::{Address, Guid, Status};
 
-use crate::filesystems::read;
+use crate::filesystems::{SYSTEMS, read};
 use crate::pointers::{PART, Reach};
 use crate::protocols::{LONGEST_PATH, locate_path, path_bytes, protocol};
 use crate::services::serve;
@@ -620,6 +620,31 @@ extern "efiapi" fn flush(this: Address) -> Status {
     serve(|s| {
         s.volumes.files.live(this)?;
         Err(Status::WRITE_PROTECTED)
+    })
+}
+
+/// Where a file begins, and its size.
+pub(crate) type Contents = (u64, u64);
+
+/// The first file system that has a file with this path, and what the file is.
+pub(crate) fn first(s: &mut State, path: &Path) -> Option<(usize, Contents)> {
+    (0..SYSTEMS).find_map(|system| {
+        let entry = locate(s, system, path).ok()?;
+        let cluster = entry.cluster.filter(|_| !entry.is_directory())?;
+        Some((system, (cluster, entry.size)))
+    })
+}
+
+/// Reads the first bytes of a file, as many as there is place for, into memory of the firmware.
+pub(crate) fn read_into(
+    s: &mut State,
+    system: usize,
+    file: Contents,
+    to: &mut [u8],
+) -> Result<(), Status> {
+    read(s, system, |r| {
+        let done = r.fat.read(&mut r.reader, file, None, 0, to);
+        done.map(|_| ()).map_err(status)
     })
 }
 

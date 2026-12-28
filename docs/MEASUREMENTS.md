@@ -520,3 +520,27 @@ them are one block of SHA-256. This signature took 2,059 blocks, and the limit a
 | Proofs, lines | 1,379 in 91 theorems |
 
 Both versions give the specification's answers to 16 questions about one signature, with a change in each of its parts, and NIST's answers to 82 more, of which 58 are yes.
+
+## A signed list (version 0.13.0)
+
+The image allows nothing by itself. A second disk has a signed list with one hash, that of the distribution's shim.
+
+| Until the first program | Debian 13 | Ubuntu 24.04 | Fedora 45 |
+|---|---|---|---|
+| Instructions, without Secure Boot | 8,421,481 | 8,225,318 | 8,357,469 |
+| Instructions, with a signed list | 103,860,435 | 98,346,962 | 103,401,318 |
+| Accesses of device registers without the debug console, without Secure Boot | 281 | 289 | 277 |
+| The same, with a signed list and its disk | 389 | 397 | 385 |
+
+The budget with Secure Boot stays at 113,000,000 instructions, and has 490 accesses, about 25 % above the most (D75).
+
+| Instructions | From Lean | in Rust |
+|---|---|---|
+| Look at what surrounds a signed list | 234 | 137 |
+
+| | Version 0.12.1 | Version 0.13.0 |
+|---|---|---|
+| Image file | 531,024 bytes | 543,328 bytes |
+| Memory, `image_size` | 1,716 KiB | 1,744 KiB |
+
+Of the memory, 16 KiB are for the file with the list. Both versions of the new core give the specification's answers to 262 questions about files with every kind of size, mark and number.

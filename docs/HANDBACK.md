@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Hand-back to Odo
 
-What Odo needs to use version 0.12.1, and everything that it takes on trust.
+What Odo needs to use version 0.13.0, and everything that it takes on trust.
 
 ## The commit to pin, and the image
 
-Pin the merge commit of the pull request that brought version 0.12.1. A file cannot name the commit
+Pin the merge commit of the pull request that brought version 0.13.0. A file cannot name the commit
 that holds it, so [`PLAN.md`](../planning/PLAN.md) names it from the next change on.
 
 One command builds the one file that Odo loads, and compares it with a build in a directory of
@@ -24,12 +24,24 @@ another machine for every pull request. Both are x86-64 Linux, and no other kind
 programs that are named, and prints the SHA-256 of the new file, which is the one to put into Odo's manifest:
 
 ```sh
-python3 scripts/secure_boot.py lean-boot.img guest.img BOOTAA64.EFI
+python3 scripts/secure_boot.py image lean-boot.img guest.img BOOTAA64.EFI
 ```
 
 A program is a file, or its hash as the firmware prints it when it refuses one. For a distribution, its shim is enough: the file
-`\EFI\BOOT\BOOTAA64.EFI` of its disk. If shim has a boot option of its own, it is usually the same program under another name. The page holds 84 hashes. A new shim needs a
-new image. Without this step every program starts.
+`\EFI\BOOT\BOOTAA64.EFI` of its disk. If shim has a boot option of its own, it is usually the same program under another name. The page holds 83 hashes. Without this step every program starts.
+
+**A new shim needs no new image if this one has the owner's public key.** Then a file on the guest's disk can allow more programs, once the owner has signed it. The
+private key stays on the owner's machine:
+
+```sh
+python3 scripts/slh_dsa.py key private.key public.key
+python3 scripts/secure_boot.py image --key public.key --lowest 1 lean-boot.img guest.img BOOTAA64.EFI
+python3 scripts/secure_boot.py list private.key 1 ALLOWED.DB old/BOOTAA64.EFI new/BOOTAA64.EFI
+```
+
+Put the signed list on the guest's disk as `\EFI\LEANBOOT\ALLOWED.DB`, on its EFI partition, before the new shim. Only the first file system that has the file
+counts. Give each list a higher number than the one before. **An old list stays good until a new image has a higher lowest number,** so that is how a program is
+withdrawn for certain. A list is good for every guest whose image has the same key.
 
 A UEFI program starts from a disk, never from this file. Odo loads the image as it loads a Linux
 kernel, with a device tree. [`PLATFORM_CONTRACT.md`](PLATFORM_CONTRACT.md) is all that it has to provide:
@@ -51,7 +63,7 @@ shim and GRUB, in `scripts/test_firmware.py`.
 
 CI also boots all three on a machine that confines devices as Odo plans to. They offer `ACCESS_PLATFORM`, interrupt
 by level, and refuse every address outside of one range: a window of 70 MiB for Debian and Fedora, whose kernels do not support
-restricted pools, and a pool of 64 MiB for Ubuntu. No access was refused. There the firmware has Secure Boot on, with each distribution's shim as the only program on the list, and Linux says that it is on. By hand, they also started with four
+restricted pools, and a pool of 64 MiB for Ubuntu. No access was refused. There the firmware has Secure Boot on, and one image that allows nothing by itself starts all three, each after a list for its shim was signed. Linux says that Secure Boot is on. By hand, they also started with four
 virtio slots and no PL011. **Nothing has run on Odo or on real hardware yet.**
 
 No program in them was refused for a section that is both writable and executable.
@@ -78,6 +90,7 @@ What the firmware may rely on, one theorem for each subject:
 | Handles and protocols | `handles_safe` |
 | Loading a program | `loader_safe` |
 | What is hashed of a program, and which hashes a list allows | `secure_boot_safe` |
+| Whether a program may start, by the list in the image and the signed one | `decision_safe` |
 | Page tables | `mapping_safe` |
 | The virtio queue | `queue_safe` |
 | What a device states | `devices_safe` |
@@ -93,7 +106,7 @@ That each linked call answers what its specification says, in a limited number o
 `tree_reader_core`, `tree_size_core`, `memory_setup_core`, `memory_calls_core`, `memory_entry_core`, `small_blocks_core`,
 `handles_start_core`, `handles_calls_core`, `loader_open_core`, `loader_next_core`,
 `mapping_start_core`, `mapping_calls_core`, `queue_start_core`, `queue_calls_core`, `devices_core`,
-`crc32_core`, `sha256_start_core`, `sha256_update_core`, `sha256_finish_core`, `authenticode_core`, `hash_list_core`, `signature_core`, `gpt_size_core`, `gpt_header_core`, `gpt_entries_core`, `mbr_core`, `fat_open_core`,
+`crc32_core`, `sha256_start_core`, `sha256_update_core`, `sha256_finish_core`, `authenticode_core`, `hash_list_core`, `signature_core`, `signed_list_core`, `gpt_size_core`, `gpt_header_core`, `gpt_entries_core`, `mbr_core`, `fat_open_core`,
 `fat_follow_core`, `names_next_core`, `names_same_core`, `variables_start_core`,
 `variables_calls_core`, `boot_attempt_core`, `load_option_core`, `clock_date_core`,
 `clock_count_core`, `packages_core`, `packages_string_core`.
@@ -104,7 +117,7 @@ that the brief for this project did not spell out.
 ## Measurements
 
 [`MEASUREMENTS.md`](MEASUREMENTS.md) has them all. The starts of the three distributions, the size of the
-image and its memory are under "version 0.9.0", and what changed since is under later versions. What Secure Boot costs is under "version 0.12.0". Its budgets are gates (D61).
+image and its memory are under "version 0.9.0", and what changed since is under later versions. What Secure Boot costs is under "version 0.12.0", and with a signed list under "version 0.13.0". Its budgets are gates (D61).
 
 ## What is trusted, or not proved
 
@@ -116,10 +129,11 @@ runs in. [`THREAT_MODEL.md`](THREAT_MODEL.md) says more about each point.
   `Core.SmallBlocks.gives`, `takes_back` and `started` say it for the regions here.
 - Lean's compiler to C, the C compiler and the linker of its toolchain, and Rust 1.94.1.
 - The load and the store that connect a core to memory.
+- That nobody finds two messages with one SHA-256 hash, and that nobody signs a list without the private key.
 - The processor, the interrupt controller and the timer, and that Odo builds the machine that the contract
   describes.
 - That the specifications say what UEFI, FAT, virtio and the device tree standard mean.
-- Every program after the firmware. It has the same privilege. Without Secure Boot nothing says which programs these are. With it, the list does, and what they start in turn is theirs to check.
+- Every program after the firmware. It has the same privilege. Without Secure Boot nothing says which programs these are. With it, the lists do, and what they start in turn is theirs to check.
 - All Rust and assembly of the firmware. That covers the order in which cores are called, that their answers
   are carried out, and the decisions that Rust still takes on data from outside, which the threat
   model lists file by file.
@@ -143,8 +157,8 @@ of uses, reads the compiler's own output, and fails if either changes.
 | `lean-boot/src/state.rs` | the one shared state |
 | `lean-boot-runtime/src/part.rs` | the runtime services, whose callers are trusted with their pointers |
 
-The twenty-one faces of the cores declare the linked functions and call them. They pass pointers to words that
+The twenty-two faces of the cores declare the linked functions and call them. They pass pointers to words that
 Rust owns, or to bytes that it borrowed: `lean-boot-authenticode`, `-blocks`, `-clock`, `-crc32`, `-device`, `-fat`, `-handles`, `-hash-list`, `-loader`,
-`-mapping`, `-memory`, `-names`, `-option`, `-order`, `-packages`, `-partition`, `-queue`, `-sha256`, `-signature`, `-tree` and
-`-variables`. The firmware does not use `-signature` yet. In each it is `src/lib.rs` and the declarations that the build writes; in `-device` it is
+`-mapping`, `-memory`, `-names`, `-option`, `-order`, `-packages`, `-partition`, `-queue`, `-sha256`, `-signature`,
+`-signed-list`, `-tree` and `-variables`. In each it is `src/lib.rs` and the declarations that the build writes; in `-device` it is
 `src/calls.rs`. The faces of the two cores of Cada that are linked, `cada-heap` and `cada-tree`, do the same.

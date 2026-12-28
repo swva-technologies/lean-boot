@@ -68,7 +68,7 @@ them by saying so. Numbers are never reused.
 | D59 | `image.sha256` states the image's digest. A gate builds the image in two directories and compares all three | Default |
 | D60 | Instructions are counted by the processor's own counter, in a build with the feature `counted` that is never released | Default |
 | D61 | The image's size, its memory, and the instructions and device accesses until the first program have budgets, about 25 % above version 0.9.0. CI fails above them | Maintainer |
-| D62 | Secure Boot will allow programs by a list of hashes in the image, and by lists that the owner of the guest signs with a key of their own. The list in the image is built (D73), and the signed lists are not; the design is in [`SECURE_BOOT_AND_VARIABLES.md`](../planning/SECURE_BOOT_AND_VARIABLES.md) | Maintainer |
+| D62 | Secure Boot will allow programs by a list of hashes in the image, and by lists that the owner of the guest signs with a key of their own. Both are built (D73, D75); the design is in [`SECURE_BOOT_AND_VARIABLES.md`](../planning/SECURE_BOOT_AND_VARIABLES.md) | Maintainer |
 | D63 | Odo's proved SHA-256 (its specification, core and proof) may be used here. It is the only code taken from Odo, all of which is under MIT since its version 0.1.42 | Maintainer |
 | D64 | Variables that survive a restart will live on a small virtio disk of their own, which the device tree marks as reserved and the runtime part writes. Not built yet; the design is in the same document as D62 | Maintainer |
 | D65 | A device whose node names a window for DMA has its queues and buffers there, or is not used. A `memory-region` goes first | Maintainer; which node goes first, and what is refused, is a default |
@@ -81,6 +81,7 @@ them by saying so. Numbers are never reused.
 | D72 | A program's hash covers every byte of its file but the checksum, the entry for the signatures, and the signatures, which end the file. The loader gets zeros in the first two places and nothing of the third. The list of allowed hashes has the form of the variable `db` | Default |
 | D73 | The list is in a page of the image, and an empty page means no Secure Boot. A page that is damaged allows nothing. A start with Secure Boot has a budget of its own, 113 million instructions until the first program, about 25 % above what it takes | Default |
 | D74 | A signature is checked by one call, which takes the key, the signature and the message in the standard's inner form. It uses the linked functions of the core for SHA-256. NIST's test vectors come from the copy in Cloudflare's library for Go, by URL and SHA-256 | Default |
+| D75 | A signed list is the file `\EFI\LEANBOOT\ALLOWED.DB`, on the first file system that has it, of at most 16 KiB. The page of the image gets the public key and the lowest number, so its own list starts at offset 64 and has at most 83 hashes. The budget with Secure Boot stays at 113 million instructions, now with a signed list, and it allows 490 accesses of device registers, about 25 % above what a start with a second disk takes | Default |
 
 ## D2 — How a core is linked
 
@@ -493,8 +494,9 @@ One page of the image holds the list. It starts at a multiple of 4,096 bytes of 
 |---|---|---|
 | 0 | 16 | `lean-boot allows`, by which the script finds the page |
 | 16 | 8 | the size of the list in bytes, little-endian, or 0 for no Secure Boot |
-| 24 | 8 | 0 |
-| 32 | up to 4,064 | the list, as D72 describes it, with at most 84 hashes |
+| 24 | 8 | the lowest number of a signed list, or 0 (D75) |
+| 32 | 32 | the public key for signed lists, or 0 for none (D75) |
+| 64 | up to 4,032 | the list, as D72 describes it, with at most 83 hashes |
 
 - **The released image has an empty page,** and starts every program. `check_image.py` holds that.
 - **A page that makes no sense allows nothing.** That is a size that does not fit, or a list in another form.
@@ -527,6 +529,31 @@ give their numbers.
   have a signature of another size, which only the script can be asked about.
 
 That nobody can sign without the key is an assumption about SLH-DSA, and no theorem.
+
+## D75 — The signed list
+
+The file `\EFI\LEANBOOT\ALLOWED.DB` has a signature in front, and everything after it is the message that is signed:
+
+| Offset | Size | What |
+|---|---|---|
+| 0 | 7,856 | the signature (D74) |
+| 7,856 | 2 | zeros, by which FIPS 205 says that a message is signed as it is and without a context |
+| 7,858 | 14 | `lean-boot list`, so that a signature for something else is not one for a list |
+| 7,872 | 8 | the number of the list, little-endian |
+| 7,880 | up to 8,504 | the list in UEFI's format, as D72 describes it, with at most 176 hashes |
+
+- **The promise is about the whole decision.** `SecureBoot.DecisionPromise` says that a program may start exactly if the image's list has its hash, or a file that counts has it, and what
+  counting means: the size, the signature over every byte after it, the mark and the number. `decision_safe` proves it of the three linked calls that the firmware makes. A new
+  core looks at the size, the mark and the number.
+- **The firmware looks once,** after it has found the disks and before anything starts. It takes the first file system that has the file. If that one does not count, no other is
+  tried, so there is one signature to check at most. The debug console says what came of it.
+- **The file is read into memory of the firmware's own,** which no program can name to a service, and is checked and used there. A disk that changes it later changes nothing.
+- **The form is looked at first,** since that is cheap and a signature takes 11 million instructions. A list with too low a number is refused before its signature is looked at.
+- **An image without a key does not look for the file,** and neither does one without Secure Boot. The key is 32 zeros then.
+- **An image can allow nothing by itself.** With a key and an empty list, only signed lists say what starts. The test of the three distributions has one such image for all of them.
+- **`db` holds both lists,** one after the other, as UEFI has it.
+- **`secure_boot.py` has two commands now,** `image` and `list`. The second checks its own signature before it writes the file.
+- **The budget.** The test with Secure Boot has its list on a second disk. Finding that disk and reading it takes 108 of the accesses. Without Secure Boot the budget is as it was (D61).
 
 ## Open points that need no answer now
 

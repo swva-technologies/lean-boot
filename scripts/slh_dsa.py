@@ -166,6 +166,14 @@ def inner(message, context=b""):
     return bytes([0, len(context)]) + context + message
 
 
+def signed(key, message):
+    """A message with its signature in front, which was checked."""
+    signature = sign(key, message, secrets.token_bytes(16))
+    if not good(key[32:], signature, message):
+        raise ValueError("this private key is damaged")
+    return signature + message
+
+
 def main():
     match sys.argv[1:]:
         case ["key", private, public]:
@@ -178,11 +186,10 @@ def main():
             key = pathlib.Path(private).read_bytes()
             if len(key) != 64:
                 sys.exit(f"{private}: this is no private key")
-            message = inner(pathlib.Path(name).read_bytes())
-            signature = sign(key, message, secrets.token_bytes(16))
-            if not good(key[32:], signature, message):
-                sys.exit(f"{private}: this key is damaged")
-            pathlib.Path(new).write_bytes(signature + message)
+            try:
+                pathlib.Path(new).write_bytes(signed(key, inner(pathlib.Path(name).read_bytes())))
+            except ValueError as problem:
+                sys.exit(f"{private}: {problem}")
         case _:
             sys.exit(__doc__)
     return 0

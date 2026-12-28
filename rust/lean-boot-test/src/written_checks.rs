@@ -69,3 +69,12 @@ pub(crate) fn allows(list: &[u8], hash: &[u8; 32]) -> bool {
         && left.is_empty()
         && entries.iter().any(|entry| entry.ends_with(hash))
 }
+
+/// Whether what surrounds a signed list is right, for the lowest number that counts.
+pub(crate) fn fits(file: &[u8], lowest: u64) -> bool {
+    let after = file.get(7856..).filter(|_| file.len() <= 16_384);
+    let number = after
+        .and_then(|message| message.strip_prefix(b"\0\0lean-boot list"))
+        .and_then(|rest| rest.first_chunk());
+    number.is_some_and(|number| lowest <= u64::from_le_bytes(*number))
+}

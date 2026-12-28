@@ -40,10 +40,11 @@ use crate::variables::{self, Calls as _, Stores, Value};
 use crate::volumes::{self, Asked};
 use crate::written_memory::Written;
 use crate::{
-    BOOT, DEVICES, DIVIDERS, HASHES, LISTS, LOADERS, MAPPERS, MAPS, NAMES, PACKAGES, PARTITIONS,
-    QUEUES, READERS, ROOM, SIGNATURES, STORES, TABLES, VOLUMES, devices, written, written_boot,
-    written_devices, written_handles, written_mapping, written_names, written_packages,
-    written_partitions, written_programs, written_queue, written_variables, written_volumes,
+    BOOT, DEVICES, DIVIDERS, FRAMES, HASHES, LISTS, LOADERS, MAPPERS, MAPS, NAMES, PACKAGES,
+    PARTITIONS, QUEUES, READERS, ROOM, SIGNATURES, STORES, TABLES, VOLUMES, devices, written,
+    written_boot, written_devices, written_handles, written_mapping, written_names,
+    written_packages, written_partitions, written_programs, written_queue, written_variables,
+    written_volumes,
 };
 
 global_asm!(
@@ -110,6 +111,9 @@ extern "C" fn run() -> ! {
     }
     for (name, allows) in LISTS {
         good &= says("hash lists", name, checks::replay_lists(allows));
+    }
+    for (name, fits) in FRAMES {
+        good &= says("signed lists", name, checks::replay_signed(fits));
     }
     good &= measure_checks().is_some();
     for (name, signed) in SIGNATURES {
@@ -474,13 +478,20 @@ fn measure_checks() -> Option<()> {
 #[inline(never)]
 fn measure_signatures() -> Option<()> {
     let (key, bytes) = signatures::right()?;
-    let mut counts = [[0; 1]; 2];
-    for ([one], (_, signed)) in counts.iter_mut().zip(SIGNATURES) {
+    let file = checks::framed();
+    let mut counts = [[0; 2]; 2];
+    let calls = SIGNATURES.iter().zip(FRAMES);
+    for ([one, frame], ((_, signed), (_, fits))) in counts.iter_mut().zip(calls) {
         count(one, || signed(black_box(key), black_box(bytes)))?;
+        count(frame, || fits(black_box(&file), 0)).then_some(())?;
     }
     let [linked, direct] = counts;
     writeln!(Console, "signatures, instructions:").ok()?;
-    compare(&["to check one of a short message"], &linked, &direct)
+    let names = [
+        "to check one of a short message",
+        "to look at what surrounds a signed list",
+    ];
+    compare(&names, &linked, &direct)
 }
 
 /// Counts the instructions of reading a volume, and of finding a file in its table.

@@ -284,6 +284,8 @@ struct Memory {
     loader: [u64; LOADER_WORDS],
     /// For the work with disks.
     buffers: Buffers,
+    /// For the file with the signed list.
+    signed: [u8; lean_boot_signed_list::MOST],
 }
 
 /// Where the parts of the running image are.
@@ -324,6 +326,7 @@ extern "C" fn begin(tree: *const u8, asked: u64) -> ! {
         handles: [0; _],
         loader: [0; _],
         buffers: Buffers::EMPTY,
+        signed: [0; _],
     };
     static mut VOLUMES: Volumes = Volumes::new();
     let (memory, volumes) = (&raw mut MEMORY, &raw mut VOLUMES);
@@ -430,6 +433,7 @@ fn boot(
         buffers: &mut memory.buffers,
         packages: Packages::new(),
         images: Images::new(),
+        signed: &[],
         loader: &mut memory.loader,
         own,
         dates,
@@ -449,7 +453,8 @@ fn boot(
             tree: &place,
             image: &image.whole(),
         };
-        devices::start(s, &around)
+        devices::start(s, &around)?;
+        secure_boot::find(s, &mut memory.signed)
     })
     .map_err(full)?;
     time::return_to(tpl::APPLICATION);

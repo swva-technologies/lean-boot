@@ -77,12 +77,13 @@ their sizes, setting the addresses and reset.
 work as UEFI says; `BootNext` is deleted before its option starts. `OsIndicationsSupported` is
 0, so `OsIndications` is accepted and has no effect. Authenticated writes are unsupported.
 
-**Secure Boot** is on if the image has a list of programs (D73). Then `SecureBoot` is 1, `SetupMode` is 0, and `db` holds the list, as SHA-256 hashes.
+**Secure Boot** is on if the image has a list of programs (D73). Then `SecureBoot` is 1, `SetupMode` is 0, and `db` holds the list, as SHA-256 hashes. If a signed list from a disk counts (D75), `db`
+holds it too, after the first.
 Otherwise the three are absent. `SetVariable` always gives `EFI_WRITE_PROTECTED` for them and for `PK`, `KEK`, `dbx`, `dbt` and `dbr`. It differs from the
 Secure Boot of UEFI, which EBBR wants whole if it is there:
 
-- Only hashes allow a program. No certificate and no signature is looked at.
-- `PK`, `KEK` and `dbx` are absent, and nobody can change the lists from inside of the guest. A new list is a new image.
+- Only hashes allow a program. No certificate and no signature of a program is looked at.
+- `PK`, `KEK` and `dbx` are absent, and nobody can change the lists with a variable. A new list is a new image, or a file that the owner has signed.
 - A refused program gets no handle: `LoadImage` gives `EFI_ACCESS_DENIED`, never `EFI_SECURITY_VIOLATION`. There is no `EFI_IMAGE_EXECUTION_INFO_TABLE`.
 - `AuditMode`, `DeployedMode`, `SignatureSupport`, `VendorKeys` and the variables with defaults are absent.
 
@@ -148,7 +149,7 @@ cloud images are loaded in every run of `scripts/distributions.py`, up to the lo
 3. `\EFI\BOOT\BOOTAA64.EFI` on each file system, in the order in which they were found.
 
 An option that is missing, damaged, not active or not of the category for booting is passed over, and
-so is one whose file is missing or no program, or not on the list of Secure Boot. A program that comes back is followed by the next thing
+so is one whose file is missing or no program, or not on a list of Secure Boot. A program that comes back is followed by the next thing
 to try. The debug console says each time what happened. When nothing is left, the firmware powers the
 guest off (D12). While a program of this list runs, `BootCurrent` holds its option's number, and the
 watchdog is set to five minutes.

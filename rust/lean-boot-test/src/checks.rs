@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! Replays the vectors that `AuthenticodeVectors.lean` and `ListVectors.lean` print: files and lists of hashes,
-//! and the specifications' answers.
+//! Replays the vectors that `AuthenticodeVectors.lean`, `ListVectors.lean` and `SignedListVectors.lean` print: files,
+//! lists of hashes and signed ones, and the specifications' answers.
 
 use lean_boot_authenticode::Places;
 
@@ -10,20 +10,26 @@ use crate::replay::{Failure, Numbers};
 const FILES: &str = include_str!(concat!(env!("OUT_DIR"), "/files.vectors"));
 /// The lists, in the same form.
 const LISTS: &str = include_str!(concat!(env!("OUT_DIR"), "/lists.vectors"));
+/// The files with signed lists, in the same form.
+const SIGNED: &str = include_str!(concat!(env!("OUT_DIR"), "/signed_lists.vectors"));
 /// The number that ends the vectors.
 const END: usize = 999;
 /// The most bytes of a file or a list.
 const BYTES: usize = 600;
+/// The most bytes of a file with a signed list.
+const SIGNED_BYTES: usize = 17_000;
 
 /// What divides a file, to replay.
 pub(crate) type Divide = fn(&[u8]) -> Option<Places>;
 /// What looks for a hash in a list, to replay.
 pub(crate) type Allows = fn(&[u8], &[u8; 32]) -> bool;
+/// What looks at what surrounds a signed list, to replay.
+pub(crate) type Fits = fn(&[u8], u64) -> bool;
 
 /// Reads the next file or list, or says that there is none.
-fn read<'a>(
+fn read<'a, const N: usize>(
     vectors: &mut Numbers,
-    memory: &'a mut [u8; BYTES],
+    memory: &'a mut [u8; N],
 ) -> Result<Option<&'a [u8]>, Failure> {
     let size = vectors.next()?;
     if size == END {
@@ -94,6 +100,27 @@ pub(crate) fn replay_lists(allows: Allows) -> Result<usize, Failure> {
     Ok(agreed)
 }
 
+/// Compares what is said of files with signed lists with the specification. Returns how many answers agreed.
+#[inline(never)]
+pub(crate) fn replay_signed(fits: Fits) -> Result<usize, Failure> {
+    let mut vectors = Numbers::of(SIGNED);
+    let mut memory = [0; SIGNED_BYTES];
+    let mut agreed: usize = 0;
+    while let Some(file) = read(&mut vectors, &mut memory)? {
+        let lowest = vectors.next()?;
+        let expected = match vectors.next()? {
+            0_u8 => false,
+            1 => true,
+            _ => return Err(Failure::Malformed),
+        };
+        if fits(file, lowest) != expected {
+            return Err(Failure::Differs(agreed));
+        }
+        agreed = agreed.saturating_add(1);
+    }
+    Ok(agreed)
+}
+
 /// The bytes of a list of 100 hashes.
 #[cfg(target_os = "none")]
 pub(crate) const LONG: usize = 28 + 48 * 100;
@@ -137,5 +164,19 @@ pub(crate) fn signed() -> [u8; 512] {
         (64 + 172, 8),
     ];
     write(&mut file, &numbers);
+    file
+}
+
+/// What surrounds an empty signed list with the number 0.
+#[cfg(target_os = "none")]
+pub(crate) fn framed() -> [u8; 7908] {
+    let mut file = [0; 7908];
+    let mark = [
+        (7856, 0x656c_0000),
+        (7860, 0x622d_6e61),
+        (7864, 0x2074_6f6f),
+        (7868, 0x7473_696c),
+    ];
+    write(&mut file, &mark);
     file
 }

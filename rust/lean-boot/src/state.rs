@@ -57,6 +57,8 @@ pub(crate) struct State {
     pub(crate) buffers: &'static mut Buffers,
     /// Programs.
     pub(crate) images: Images,
+    /// The signed list, once it is found to count. Without one, this has no bytes.
+    pub(crate) signed: &'static [u8],
     /// What programs show to a person.
     pub(crate) packages: Packages,
     /// Words for the program loader.

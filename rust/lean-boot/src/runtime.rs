@@ -107,9 +107,7 @@ pub(crate) fn load(
         write(own, variables::SETUP_MODE, &[0])?;
         // Without bytes there would be nothing to set.
         if !list.is_empty() {
-            let owner = variables::vendor_of(variables::SECURITY_DATABASE);
-            let (name, store) = (variables::ALLOWED, &mut own.variables);
-            variables::write(store, owner, name, ATTRIBUTES, list, false)?;
+            allowed(own, list)?;
         }
     }
     Ok((data, own))
@@ -119,6 +117,13 @@ pub(crate) fn load(
 pub(crate) fn write(own: &mut Own, name: &[u8], data: &[u8]) -> Result<(), Status> {
     let global = variables::vendor_of(variables::GLOBAL);
     variables::write(&mut own.variables, global, name, ATTRIBUTES, data, false)
+}
+
+/// Sets the variable `db`, which says to programs which ones may start.
+pub(crate) fn allowed(own: &mut Own, lists: &[u8]) -> Result<(), Status> {
+    let owner = variables::vendor_of(variables::SECURITY_DATABASE);
+    let (name, store) = (variables::ALLOWED, &mut own.variables);
+    variables::write(store, owner, name, ATTRIBUTES, lists, false)
 }
 
 /// The table of the runtime services, for tables at an address.

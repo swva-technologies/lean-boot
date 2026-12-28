@@ -194,6 +194,12 @@ const LISTS: [(&str, checks::Allows); 2] = [
     ("written in Rust", written_checks::allows),
 ];
 
+/// What looks at what surrounds a signed list.
+const FRAMES: [(&str, checks::Fits); 2] = [
+    ("compiled from Lean", lean_boot_signed_list::fits),
+    ("written in Rust", written_checks::fits),
+];
+
 /// What checks a signature: the linked call and one written in Rust.
 const SIGNATURES: [(&str, signatures::Signed); 2] = [
     ("compiled from Lean", lean_boot_signature::signed),
@@ -281,6 +287,11 @@ fn main() -> Result<(), String> {
     for (name, allows) in LISTS {
         let calls = checks::replay_lists(allows).map_err(|e| format!("hash lists, {name}: {e}"))?;
         println!("hash lists, {name}: {calls} answers agree with the specification");
+    }
+    for (name, fits) in FRAMES {
+        let calls =
+            checks::replay_signed(fits).map_err(|e| format!("signed lists, {name}: {e}"))?;
+        println!("signed lists, {name}: {calls} answers agree with the specification");
     }
     for (name, signed) in SIGNATURES {
         let calls = signatures::replay(signed).map_err(|e| format!("signatures, {name}: {e}"))?;

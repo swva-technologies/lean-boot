@@ -1600,6 +1600,13 @@ def Unhashed (file : Bytes) (i : Nat) : Prop :=
   let header := file.little 0x3c 4
   Span.Holds ⟨header + 88, 4⟩ i ∨ (4 < file.little (header + 132) 4 ∧ Span.Holds ⟨header + 168, 8⟩ i)
 
+/-- Whether a list has a hash. The list is in UEFI's format for SHA-256 hashes: 28 bytes of header, and 48 for each
+hash, the last 32 of them its own. -/
+def Listed (list : Bytes) (hash : List UInt8) : Prop :=
+  list.little 0 8 = 0x4092504cc1c41626 ∧ list.little 8 8 = 0x28439336f941a9ac ∧
+    list.little 16 4 = list.size ∧ list.little 20 4 = 0 ∧ list.little 24 4 = 48 ∧
+    ∃ count, list.size = 28 + 48 * count ∧ ∃ i < count, hash = list.slice (28 + 48 * i + 16) 32
+
 /-- What the checks before loading promise. `check` prepares a file or refuses it, and `allows` says whether
 a list has a hash. -/
 structure Promise (check : Bytes → Option Checked) (allows : (list : Bytes) → (hash : List UInt8) → Bool) :
@@ -1619,12 +1626,40 @@ structure Promise (check : Bytes → Option Checked) (allows : (list : Bytes) �
   message_right : ∀ file a, check file = some a → ∃ places : List Nat,
     a.message = places.map file.byte ∧ places.Pairwise (· < ·) ∧
       ∀ i, i ∈ places ↔ i < a.kept.size ∧ ¬ Unhashed file i
-  /-- A hash is allowed exactly if the list has it. The list is in UEFI's format for SHA-256 hashes: 28 bytes of
-  header, and 48 for each hash, the last 32 of them its own. -/
-  allows_right : ∀ list hash, allows list hash = true ↔
-    list.little 0 8 = 0x4092504cc1c41626 ∧ list.little 8 8 = 0x28439336f941a9ac ∧
-      list.little 16 4 = list.size ∧ list.little 20 4 = 0 ∧ list.little 24 4 = 48 ∧
-      ∃ count, list.size = 28 + 48 * count ∧ ∃ i < count, hash = list.slice (28 + 48 * i + 16) 32
+  /-- A hash is allowed exactly if the list has it. -/
+  allows_right : ∀ list hash, allows list hash = true ↔ Listed list hash
+
+/-! A file on a disk can hold more hashes. It begins with a signature of 7,856 bytes, and the rest is the message
+that is signed: 16 bytes that say what it is, a number of 8 bytes, and a list. Whether a signature is right is
+for `verify` to say, by FIPS 205. That nobody signs without the private key is an assumption, not a promise. -/
+
+/-- Whether a file is one that counts, for the public key and the lowest number that the image states. -/
+structure Counts (verify : (key signature message : List UInt8) → Bool) (key : List UInt8) (lowest : UInt64)
+    (file : Bytes) : Prop where
+  /-- It has room for what stands before the list, and at most 16 KiB. -/
+  size : 7880 ≤ file.size ∧ file.size ≤ 16384
+  /-- The signature is right for every byte that follows it. -/
+  signed : verify key (file.slice 0 7856) (file.slice 7856 (file.size - 7856)) = true
+  /-- The message begins with two zeros and the letters `lean-boot list`. -/
+  mark : file.little 7856 8 = 0x622d6e61656c0000 ∧ file.little 7864 8 = 0x7473696c20746f6f
+  /-- Its number is not too low. -/
+  number : lowest.toNat ≤ file.little 7872 8
+
+/-- The list in a file. -/
+def rest (file : Bytes) : Bytes := ⟨file.size - 7880, fun i => file.byte (7880 + i)⟩
+
+/-- What the decision about a program promises. `allows` says whether a program with this hash may start, from the list
+in the image, the key and the lowest number there, and the file, if there is one. -/
+structure DecisionPromise (verify : (key signature message : List UInt8) → Bool)
+    (allows : (image : Bytes) → (key : List UInt8) → (lowest : UInt64) → (file : Option Bytes) →
+      (hash : List UInt8) → Bool) : Prop where
+  /-- It may start exactly if the image's list has its hash, or a file that counts has it. -/
+  allows_right : ∀ image key lowest file hash, key.length = 32 → (allows image key lowest file hash = true ↔
+    Listed image hash ∨ ∃ f, file = some f ∧ Counts verify key lowest f ∧ Listed (rest f) hash)
+  /-- Every byte that is used is signed: two files that count and have the same message allow the same. -/
+  signed_right : ∀ image key lowest f f' hash, key.length = 32 → Counts verify key lowest f →
+    Counts verify key lowest f' → f.slice 7856 (f.size - 7856) = f'.slice 7856 (f'.size - 7856) →
+      allows image key lowest (some f) hash = allows image key lowest (some f') hash
 
 end SecureBoot
 

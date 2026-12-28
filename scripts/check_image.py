@@ -33,7 +33,8 @@ def problems(elf, image):
                  "lean_boot_fat_follow", "lean_boot_names_next", "lean_boot_variables_set",
                  "lean_boot_boot_attempt", "lean_boot_option_read", "lean_boot_clock_date",
                  "lean_boot_hii_string", "lean_boot_blocks_offset", "cada_heap_alloc",
-                 "lean_boot_authenticode_places", "lean_boot_sha256_update", "lean_boot_hashes_allow"]:
+                 "lean_boot_authenticode_places", "lean_boot_sha256_update", "lean_boot_hashes_allow",
+                 "lean_boot_signed_list_fits", "lean_boot_signature_verify"]:
         if not any(core in name for name in names):
             yield f"the firmware has no {core}: its symbols are missing, or a core is"
     for name in names:

@@ -15,6 +15,7 @@ import LeanBoot.MemoryMap.Theorems
 import LeanBoot.Names.Refinement
 import LeanBoot.Partition.Theorems
 import LeanBoot.Sha256.Theorems
+import LeanBoot.SignedList.Theorems
 import LeanBoot.SlhDsa.Refinement
 import LeanBoot.SmallBlocks.Theorems
 import LeanBoot.Variables.Theorems
@@ -139,6 +140,14 @@ theorem secure_boot_safe : SecureBoot.Promise (Core.Authenticode.prepare 32 (by 
 /-- The linked call that checks a signature, by FIPS 205 for SLH-DSA-SHA2-128s. Its input is the bytes of the
 signature with those of the message after them, and the words, with the key in the first four. -/
 theorem signature_core : Core.SlhDsa.verifier.Promise := Core.SlhDsa.verifier_kept
+
+/-- The linked call that looks at what surrounds the list in a signed file. -/
+theorem signed_list_core : Core.SignedList.fitter.Promise := Core.SignedList.fitter_kept
+
+/-- Whether a program may start, as the firmware finds out with that call, the one for signatures and the one
+that looks in a list. -/
+theorem decision_safe : SecureBoot.DecisionPromise Spec.SlhDsa.verify Core.SignedList.allows :=
+  Core.SignedList.allows_kept
 
 /-- The linked call that gives the size of a GPT header. -/
 theorem gpt_size_core : Core.Partition.sizer.Promise := Core.Partition.sizer_kept

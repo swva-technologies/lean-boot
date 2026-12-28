@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 """Starts the released firmware with device trees and disks that are damaged from fixed seeds, and
 with a disk whose backend lies. Whatever they hold, the firmware must come to an end without a
-fault of its own. With words, it runs only the kinds whose names hold one of them. With
-`--seed N`, only that seed."""
+fault of its own. Every other start has Secure Boot, with a signed list on the disks. With words, it
+runs only the kinds whose names hold one of them. With `--seed N`, only that seed."""
 
 import collections
 import json
@@ -20,9 +20,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import disk_images
+import secure_boot
 from hostile_disk import HostileDisk
 from rust_tools import firmware, llvm, run
-from test_firmware import (BOARD, HIDDEN, KEPT, OWN_TREE, POOL, RAM, SMALL, attach_volumes, tiny, tree)
+from test_firmware import (ALLOWED, BOARD, HIDDEN, KEPT, KEYS, OWN_TREE, POOL, RAM, SMALL, allowed_later, attach_volumes,
+                           tiny, tree)
 
 BASE = 0x4400_0000
 # How long the firmware may take, in seconds, with a disk that does not answer several times.
@@ -39,6 +41,11 @@ def program():
     file = bytearray(tiny(SMALL, 2))
     file[512:1024] = struct.pack("<2I", *SMALL) * 64
     return bytes(file) + bytes(300_000)
+
+
+def files():
+    """What the disks hold: the program, and a signed list that allows it."""
+    return {"EFI/BOOT/BOOTAA64.EFI": program(), ALLOWED: allowed_later(1, secure_boot.hashed(program()))}
 
 
 def damage(numbers, data, starts, most=4):
@@ -62,18 +69,18 @@ def damaged_tree(seed):
 
 def damaged_disks(seed):
     """Four disks with the program, damaged in what the firmware reads on the way to it: the
-    partition tables, the start of a volume, its allocation tables, its directories, or the headers
-    of the program."""
+    partition tables, the start of a volume, its allocation tables, its directories, the headers of the program,
+    or the signed list."""
     numbers, file = random.Random(seed), program()
     disks = []
     for bits, count in [(12, 3000), (16, 5000), (32, 66_000), (16, 5000)]:
-        files = {"EFI/BOOT/BOOTAA64.EFI": file, "a longer name.txt": b"text", "EFI/other/x.efi": b""}
-        volume = disk_images.volume(bits, count, files, seed=seed)
+        those = {**files(), "a longer name.txt": b"text", "EFI/other/x.efi": b""}
+        volume = disk_images.volume(bits, count, those, seed=seed)
         table = int.from_bytes(volume[14:16], "little") * 512
-        names = [found.start() & -512 for found in re.finditer(rb"EFI        |BOOT       |BOOTAA64EFI", volume)]
+        names = [found.start() & -512 for found in re.finditer(rb"EFI        |BOOT       |BOOTAA64EFI|LEANBOOT   |ALLOWED DB ", volume)]
         head = volume.index(file[:512])
         starts = [[(0, 90)], [(table, 1000 if bits == 12 else 1500)], [(at, 512) for at in names],
-                  [(head, 400)]]
+                  [(head, 400)], [(volume.index(those[ALLOWED][:512]), 512), (volume.index(those[ALLOWED][-276:]), 276)]]
         whole = disk_images.gpt([volume]) if len(disks) % 2 == 0 else disk_images.mbr([volume])
         first = whole.index(volume[:512])
         tables = [(0, 512), (512, 92), (1024, 256), (len(whole) - 512, 92)] if len(disks) % 2 == 0 else [(440, 72)]
@@ -193,7 +200,7 @@ def with_tree(image, size, seed):
     """A damaged tree."""
     with tempfile.TemporaryDirectory() as directory:
         here = pathlib.Path(directory)
-        disk = disk_images.gpt([disk_images.volume(12, 3000, {"EFI/BOOT/BOOTAA64.EFI": program()})])
+        disk = disk_images.gpt([disk_images.volume(12, 3000, files())])
         machine = Machine(image, here, damaged_tree(seed), attach_volumes(here, [(disk, 512)]), QUIET, True)
         return verdict(machine, size, True), outcome(machine), machine.said
 
@@ -209,7 +216,7 @@ def with_disks(image, size, seed):
 
 def with_backend(image, size, seed):
     """A disk that lies."""
-    contents = disk_images.gpt([disk_images.volume(16, 5000, {"EFI/BOOT/BOOTAA64.EFI": program()})])
+    contents = disk_images.gpt([disk_images.volume(16, 5000, files())])
     with tempfile.TemporaryDirectory() as directory:
         here = pathlib.Path(directory)
         disk = HostileDisk(here / "disk", contents, seed, POOL)
@@ -242,6 +249,10 @@ def main():
         only, words = int(words[1]), words[2:]
     elf, image = firmware()
     size = struct.unpack_from("<Q", image.read_bytes(), 16)[0]
+    # By itself this image starts nothing.
+    secured = image.with_name("image-secured")
+    secured.write_bytes(secure_boot.filled(image.read_bytes(), secure_boot.listed([]), KEYS[0][32:]))
+    images = [image, secured]
     failed = kinds = 0
     for name, test, count, wanted in KINDS:
         if words and not any(word in name for word in words):
@@ -250,7 +261,7 @@ def main():
         began, ways, wrong = time.monotonic(), collections.Counter(), 0
         seeds = range(count) if only is None else [only]
         with ThreadPoolExecutor(max_workers=4) as pool:
-            for seed, (problem, way, said) in zip(seeds, pool.map(lambda seed: test(image, size, seed), seeds)):
+            for seed, (problem, way, said) in zip(seeds, pool.map(lambda seed: test(images[seed % 2], size, seed), seeds)):
                 ways[way] += 1
                 if problem or only is not None:
                     wrong += bool(problem)
