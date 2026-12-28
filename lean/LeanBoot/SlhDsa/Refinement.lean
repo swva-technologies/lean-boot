@@ -57,15 +57,15 @@ theorem little_of {l : List UInt8} (h : l.length = 8) :
 
 /-! ## A message that grows -/
 
-/-- The memory holds the message `l`. The words from 17 on are `f`. A hash has made 32 rounds for each block, and `r`
-counts the one that is still to come. -/
+/-- The memory holds the message `l`. The words from 17 on are `f`. The loops have made `r` rounds,
+and a hash makes none of its own. -/
 structure Msg (l : List UInt8) (f : Nat → UInt64) (r : Nat) (m : Mem w) : Prop where
   /-- The message. -/
   held : Held l m
   /-- The other words. -/
   same : ∀ j, 17 ≤ j → m.read j = f j
   /-- The rounds. -/
-  work : m.rounds + 32 = r + 32 * (l.length / 64)
+  work : m.rounds = r
 
 variable {l : List UInt8} {f : Nat → UInt64} {r : Nat} {m : Mem w}
 
@@ -97,13 +97,7 @@ theorem byte_did (h : Msg l f r m) {b : UInt64} {y : UInt8} (e : b.toNat = y.toN
     (by rw [full]; omega)
   refine ⟨g.1, fun j hj => ?_, ?_⟩
   · rw [g.2.1 j hj, q, ite_eq_right (by omega), d.2.1 j (by omega), h.same j hj]
-  · rw [g.2.2, q', d.2.2, len]
-    have := h.work
-    by_cases c : p = 63
-    · have := full.mp c
-      rw [ite_eq_left c]; omega
-    · have := mt full.mpr c
-      rw [ite_eq_right c]; omega
+  · rw [g.2.2, q', d.2.2, h.work]
 
 theorem masked (v : UInt64) (i : Nat) {s : UInt64} (hs : s.toNat = 8 * i) (hi : i < 8) :
     (v >>> s &&& 255).toNat = (UInt8.ofNat (v.toNat / 256 ^ i)).toNat := by
@@ -162,7 +156,7 @@ theorem opened_did (h : Ready seed m) (m' : Mem w)
   · rw [len, e, ite_eq_right (by omega), ite_eq_left (by omega), Sha256.pairAt_past (by omega)]
   · rw [len, e]; rfl
   · rw [e, ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega)]
-  · rw [len, z]
+  · exact z
 
 theorem start_msg (h : Ready seed m) (layer tree kind pair second third : UInt64) :
     Msg (seed ++ List.replicate 48 0 ++
@@ -224,7 +218,7 @@ theorem word_bytes (s : LeanSha256.Spec.State) :
 
 theorem close_did (h : Msg l f r m) : node (close m) 23 = (digest l).bytes.take 16 ∧
     (∀ j, 17 ≤ j → j ≠ 23 → j ≠ 24 → (close m).read j = f j) ∧
-      (close m).rounds + 32 = r + 32 * ((l.length + 72) / 64) := by
+      (close m).rounds = r := by
   have d := finish_did h.held
   unfold close
   generalize finish m = m₁ at d ⊢
@@ -234,30 +228,23 @@ theorem close_did (h : Msg l f r m) : node (close m) 23 = (digest l).bytes.take 
     simp [node]
   · simp only [Mem.read_put, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
     rw [ite_eq_right c, ite_eq_right b, d.2.1 j a, h.same j a]
-  · have := h.work
-    simp only [Mem.rounds_put]
-    rw [d.2.2]
-    split <;> omega
-
-theorem address_length (x : Address) : x.bytes.length = 22 := by simp [Address.bytes, number]
+  · simp only [Mem.rounds_put]
+    rw [d.2.2, h.work]
 
 /-- A hash whose data have come after `start`. -/
-theorem hashed {x : Address} {data : List UInt8} (hs : seed.length = 16)
+theorem hashed {x : Address} {data : List UInt8}
     (h : Msg (seed ++ List.replicate 48 0 ++ x.bytes ++ data) f r m) :
     node (close m) 23 = short seed x data ∧
       (∀ j, 17 ≤ j → j ≠ 23 → j ≠ 24 → (close m).read j = f j) ∧
-        (close m).rounds = r + 32 * ((data.length + 94) / 64) := by
+        (close m).rounds = r := by
   have d := close_did h
-  refine ⟨by rw [d.1]; unfold short; rw [List.append_assoc _ x.bytes], d.2.1, ?_⟩
-  have := d.2.2
-  simp only [List.length_append, List.length_replicate, address_length, hs] at this
-  omega
+  exact ⟨by rw [d.1]; unfold short; rw [List.append_assoc _ x.bytes], d.2.1, d.2.2⟩
 
 theorem once_did (h : Ready seed m) (layer tree kind pair second third : UInt64) :
     node (once m layer tree kind pair second third) 23 =
       short seed ⟨layer.toNat, tree.toNat, kind.toNat, pair.toNat, second.toNat, third.toNat⟩ (node m 23) ∧
     Kept m (once m layer tree kind pair second third) ∧
-      (once m layer tree kind pair second third).rounds = m.rounds + 32 := by
+      (once m layer tree kind pair second third).rounds = m.rounds := by
   have s := start_msg h layer tree kind pair second third
   unfold once
   simp only
@@ -268,8 +255,7 @@ theorem once_did (h : Ready seed m) (layer tree kind pair second third : UInt64)
   have e : little (word m₁ 23) ++ little (word (feed m₁ (word m₁ 23)) 24) = node m 23 := by
     rw [Mem.word_eq, Mem.word_eq, (feed_did s _).same _ (by decide), s.same _ (by decide)]; rfl
   rw [e] at a
-  have d := hashed h.1 a
-  rw [node_length] at d
+  have d := hashed a
   exact d
 
 /-! ## The signature -/
@@ -316,14 +302,14 @@ theorem chain_did (h : Ready seed m) (layer tree leaf number : UInt64) {first : 
       Spec.SlhDsa.chain seed ⟨layer.toNat, tree.toNat, 0, leaf.toNat, number.toNat, 0⟩ first.toNat (node m 23)
         (15 - first.toNat) ∧
     Kept m (chain m layer tree leaf number first) ∧
-      (chain m layer tree leaf number first).rounds = m.rounds + 33 * (15 - first.toNat) := by
+      (chain m layer tree leaf number first).rounds = m.rounds + (15 - first.toNat) := by
   have most : (15 - first).toNat = 15 - first.toNat := by
     rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr hf)]; rfl
   unfold chain
   refine loop_rule (w := w)
     (P := fun left k m' => k.toNat + left = 15 ∧ first.toNat ≤ k.toNat ∧ node m' 23 =
       Spec.SlhDsa.chain seed ⟨layer.toNat, tree.toNat, 0, leaf.toNat, number.toNat, 0⟩ first.toNat (node m 23)
-        (k.toNat - first.toNat) ∧ Kept m m' ∧ m'.rounds = m.rounds + 33 * (k.toNat - first.toNat))
+        (k.toNat - first.toNat) ∧ Kept m m' ∧ m'.rounds = m.rounds + (k.toNat - first.toNat))
     (Q := fun m' => node m' 23 = _ ∧ Kept m m' ∧ m'.rounds = _) ?_ ?_ ?_
   · intro left k m' ⟨a, b, c, d, e⟩
     have o := once_did (m := m'.tick) (d.ready h) layer tree 0 leaf number k
@@ -373,7 +359,7 @@ theorem rise_did (h : Ready seed m) (t : Input n) (first layer tree kind pair in
         (if index.toNat / 2 ^ k.toNat % 2 = 0 then node m 23 ++ part (signature t) (first.toNat + k.toNat)
           else part (signature t) (first.toNat + k.toNat) ++ node m 23) ∧
     Kept m (rise t m first layer tree kind pair index k) ∧
-      (rise t m first layer tree kind pair index k).rounds = m.rounds + 32 := by
+      (rise t m first layer tree kind pair index k).rounds = m.rounds := by
   have k1 := next k (by omega)
   have fk : (first + k).toNat = first.toNat + k.toNat := by rw [UInt64.toNat_add]; omega
   have s := start_msg h layer tree kind pair (k + 1) (index >>> (k + 1))
@@ -396,8 +382,7 @@ theorem rise_did (h : Ready seed m) (t : Input n) (first layer tree kind pair in
       show little (word m₁ 23) ++ little (word (feed m₁ (word m₁ 23)) 24) = node m 23 by
         rw [Mem.word_eq, Mem.word_eq, (feed_did s _).same _ (by decide), s.same _ (by decide)]; rfl,
       List.append_assoc _ (node m 23)] at b
-    have d := hashed h.1 b
-    rw [List.length_append, node_length, len] at d
+    have d := hashed b
     exact d
   · rw [ite_eq_right (mt o.mp c), ite_eq_right c]
     have a := both_did s x y
@@ -407,8 +392,7 @@ theorem rise_did (h : Ready seed m) (t : Input n) (first layer tree kind pair in
       show little (word m₂ 23) ++ little (word (feed m₂ (word m₂ 23)) 24) = node m 23 by
         rw [Mem.word_eq, Mem.word_eq, (feed_did a _).same _ (by decide), a.same _ (by decide)]; rfl,
       p, List.append_assoc _ (part _ _)] at b
-    have d := hashed h.1 b
-    rw [List.length_append, node_length, len] at d
+    have d := hashed b
     exact d
 
 theorem climb_did (h : Ready seed m) (t : Input n) (height first layer tree kind pair index : UInt64)
@@ -417,7 +401,7 @@ theorem climb_did (h : Ready seed m) (t : Input n) (height first layer tree kind
       Spec.SlhDsa.climb seed ⟨layer.toNat, tree.toNat, kind.toNat, pair.toNat, b, c⟩ index.toNat
         (fun k => part (signature t) (first.toNat + k)) (node m 23) height.toNat ∧
     Kept m (climb t m height first layer tree kind pair index) ∧
-      (climb t m height first layer tree kind pair index).rounds = m.rounds + 33 * height.toNat := by
+      (climb t m height first layer tree kind pair index).rounds = m.rounds + height.toNat := by
   show node (loop height 0 m fun k m => .again (k + 1) (rise t m first layer tree kind pair index k)) 23 = _ ∧
     Kept m (loop height 0 m fun k m => .again (k + 1) (rise t m first layer tree kind pair index k)) ∧
       (loop height 0 m fun k m => .again (k + 1) (rise t m first layer tree kind pair index k)).rounds = _
@@ -425,7 +409,7 @@ theorem climb_did (h : Ready seed m) (t : Input n) (height first layer tree kind
     (P := fun left k m' => k.toNat + left = height.toNat ∧ node m' 23 =
       Spec.SlhDsa.climb seed ⟨layer.toNat, tree.toNat, kind.toNat, pair.toNat, b, c⟩ index.toNat
         (fun k => part (signature t) (first.toNat + k)) (node m 23) k.toNat ∧ Kept m m' ∧
-          m'.rounds = m.rounds + 33 * k.toNat)
+          m'.rounds = m.rounds + k.toNat)
     (Q := fun m' => node m' 23 = _ ∧ Kept m m' ∧ m'.rounds = _) ?_ ?_ ?_
   · intro left k m' ⟨a, c, d, e⟩
     have o := rise_did (m := m'.tick) (d.ready h) t first layer tree kind pair index k (by omega) (by omega)
@@ -810,7 +794,7 @@ theorem gather_did (h : Ready seed m) {count : UInt64} (layer tree kind pair : U
     node (gather m count layer tree kind pair) 23 =
       short seed ⟨layer.toNat, tree.toNat, kind.toNat, pair.toNat, 0, 0⟩ ((List.range c).flatMap e) ∧
     Kept m (gather m count layer tree kind pair) ∧
-      (gather m count layer tree kind pair).rounds = m.rounds + 2 * c + 32 * ((16 * c + 94) / 64) := by
+      (gather m count layer tree kind pair).rounds = m.rounds + 2 * c := by
   have s := start_msg h layer tree kind pair 0 0
   unfold gather
   simp only
@@ -844,15 +828,14 @@ theorem gather_did (h : Ready seed m) {count : UInt64} (layer tree kind pair : U
   rw [hc, flat_two, flat_congr (g' := e) fun i hi => by rw [← he i hi]; rfl] at L
   have len : ((List.range c).flatMap e).length = 16 * c := by
     rw [← flat_congr he, flat_length (fun i => node_length m _), Nat.mul_comm]
-  have d := hashed h.1 L
-  rw [len] at d
+  have d := hashed L
   exact d
 
 /-! ## The trees that sign the message, and the layers -/
 
 theorem forest_did (h : Ready seed m) (hw : 128 ≤ w.toNat) (t : Input n) :
     node (forest t m) 23 = Spec.SlhDsa.forest seed (chosen m) (signature t) ∧ Low 32 m (forest t m) ∧
-      (forest t m).rounds = m.rounds + 6162 := by
+      (forest t m).rounds = m.rounds + 210 := by
   have tr := lowest_did m
   have pr := leaf_did m (j := 0) (by decide)
   unfold forest
@@ -863,15 +846,15 @@ theorem forest_did (h : Ready seed m) (hw : 128 ≤ w.toNat) (t : Input n) :
         .again (i + 1) (remember (climb t (once (take t m (1 + 13 * i)) 0 tree 3 pair 0 (choice m i)) 12 (2 + 13 * i) 0
           tree 3 pair (choice m i)) i)) = m₂ →
       Low 32 m m₂ ∧ (∀ k < 14, node m₂ (32 + 2 * k) = Spec.SlhDsa.rootOf seed (chosen m) (signature t) k) ∧
-        m₂.rounds = m.rounds + 429 * 14 := by
+        m₂.rounds = m.rounds + 13 * 14 := by
     intro m₂ hm₂
     rw [← hm₂]
     refine loop_rule (w := w)
       (P := fun left i m' => i.toNat + left = 14 ∧ Low 32 m m' ∧
         (∀ k < i.toNat, node m' (32 + 2 * k) = Spec.SlhDsa.rootOf seed (chosen m) (signature t) k) ∧
-          m'.rounds = m.rounds + 429 * i.toNat)
+          m'.rounds = m.rounds + 13 * i.toNat)
       (Q := fun m' => Low 32 m m' ∧ (∀ k < 14, node m' (32 + 2 * k) = Spec.SlhDsa.rootOf seed (chosen m) (signature t) k) ∧
-        m'.rounds = m.rounds + 429 * 14) ?_ ?_ ?_
+        m'.rounds = m.rounds + 13 * 14) ?_ ?_ ?_
     · intro left i m' ⟨a, b, c, d⟩
       have i1 := next i (by omega)
       have b' : Low 32 m m'.tick := b
@@ -908,7 +891,7 @@ theorem forest_did (h : Ready seed m) (hw : 128 ≤ w.toNat) (t : Input n) :
           unfold node
           rw [u.2.1 _ (by omega) (by omega), u.2.1 _ (by omega) (by omega)]
       · rw [u.2.2, z.2.2, y.2.2, x.2.2, Mem.rounds_tick, d, i1]
-        show _ + 33 * 12 = _
+        show _ + 12 = _
         omega
     · intro i m' ⟨a, b, c, d⟩
       rw [show i.toNat = 14 by omega] at c d
@@ -925,7 +908,7 @@ theorem forest_did (h : Ready seed m) (hw : 128 ≤ w.toNat) (t : Input n) :
 
 theorem layerRoot_did (h : Ready seed m) (hw : 128 ≤ w.toNat) (t : Input n) {j : UInt64} (hj : j.toNat < 7) :
     node (layerRoot t m j) 23 = Spec.SlhDsa.layerRoot seed (chosen m) (signature t) j.toNat (node m 21) ∧
-      Low 31 m (layerRoot t m j) ∧ (layerRoot t m j).rounds ≤ m.rounds + 18079 := by
+      Low 31 m (layerRoot t m j) ∧ (layerRoot t m j).rounds ≤ m.rounds + 671 := by
   have tr := tree_did m hj
   have pr := leaf_did m hj
   have p0 : (183 + 44 * j).toNat = 183 + 44 * j.toNat := by
@@ -947,13 +930,13 @@ theorem layerRoot_did (h : Ready seed m) (hw : 128 ≤ w.toNat) (t : Input n) {j
       (part (signature t) (183 + 44 * j.toNat + i)) (15 - Spec.SlhDsa.digit (node m 21) i)
   have L : ∀ m₂ : Mem w, (loop 35 0 m₁ fun i m =>
         .again (i + 1) (remember (chain (take t m (first + i)) j tree pair i (digit m i)) i)) = m₂ →
-      Low 32 m₁ m₂ ∧ (∀ k < 35, node m₂ (32 + 2 * k) = e k) ∧ m₂.rounds ≤ m₁.rounds + 496 * 35 := by
+      Low 32 m₁ m₂ ∧ (∀ k < 35, node m₂ (32 + 2 * k) = e k) ∧ m₂.rounds ≤ m₁.rounds + 16 * 35 := by
     intro m₂ hm₂
     rw [← hm₂]
     refine loop_rule (w := w)
       (P := fun left i m' => i.toNat + left = 35 ∧ Low 32 m₁ m' ∧
-        (∀ k < i.toNat, node m' (32 + 2 * k) = e k) ∧ m'.rounds ≤ m₁.rounds + 496 * i.toNat)
-      (Q := fun m' => Low 32 m₁ m' ∧ (∀ k < 35, node m' (32 + 2 * k) = e k) ∧ m'.rounds ≤ m₁.rounds + 496 * 35) ?_ ?_ ?_
+        (∀ k < i.toNat, node m' (32 + 2 * k) = e k) ∧ m'.rounds ≤ m₁.rounds + 16 * i.toNat)
+      (Q := fun m' => Low 32 m₁ m' ∧ (∀ k < 35, node m' (32 + 2 * k) = e k) ∧ m'.rounds ≤ m₁.rounds + 16 * 35) ?_ ?_ ?_
     · intro left i m' ⟨a, b, c, d⟩
       have i1 := next i (by omega)
       have b' : Low 32 m₁ m'.tick := b
@@ -1013,15 +996,15 @@ theorem layerRoot_did (h : Ready seed m) (hw : 128 ≤ w.toNat) (t : Input n) {j
 
 /-! ## The whole -/
 
-theorem started (m : Mem w) : Msg [] m.read (m.rounds + 32) (startCall w m) := by
+theorem started (m : Mem w) : Msg [] m.read m.rounds (startCall w m) := by
   have s := start_did m
-  exact ⟨s.1, s.2.1, by rw [s.2.2]; rfl⟩
+  exact ⟨s.1, s.2.1, s.2.2⟩
 
 theorem Msg.word (h : Msg l f r m) (i : UInt64) {small : i.toNat < 32} (above : 17 ≤ i.toNat) :
     word m i small = f i.toNat := (Mem.word_eq m i small).trans (h.same _ above)
 
 theorem prepare_did (m : Mem w) : Ready (node m 0) (prepare m) ∧ node (prepare m) 21 = node m 0 ∧
-    node (prepare m) 29 = node m 2 ∧ (prepare m).rounds = m.rounds + 38 := by
+    node (prepare m) 29 = node m 2 ∧ (prepare m).rounds = m.rounds + 6 := by
   unfold prepare
   simp only
   generalize hm : (put _ 30 _ : Mem w) = m₁
@@ -1038,12 +1021,12 @@ theorem prepare_did (m : Mem w) : Ready (node m 0) (prepare m) ∧ node (prepare
   rw [show word m₃ 22 = m₁.read 22 from a.word 22 (by decide)] at b ⊢
   generalize feed m₃ (m₁.read 22) = m₄ at b ⊢
   rw [r.1, r.2.1, r.2.2.2.2] at b
-  have b : Msg (node m 0) m₁.read (m.rounds + 32) m₄ := b
-  have L : Msg (node m 0 ++ List.replicate 48 0) m₁.read (m.rounds + 32 + 6)
+  have b : Msg (node m 0) m₁.read m.rounds m₄ := b
+  have L : Msg (node m 0 ++ List.replicate 48 0) m₁.read (m.rounds + 6)
       (loop 6 0 m₄ fun i m => .again (i + 1) (feed m 0)) := by
     refine loop_rule (w := w)
       (P := fun left i m' => i.toNat + left = 6 ∧
-        Msg (node m 0 ++ List.replicate (8 * i.toNat) 0) m₁.read (m.rounds + 32 + i.toNat) m')
+        Msg (node m 0 ++ List.replicate (8 * i.toNat) 0) m₁.read (m.rounds + i.toNat) m')
       (Q := fun m' => Msg _ _ _ m') ?_ ?_ ?_
     · intro left i m' ⟨x, y⟩
       have i1 := next i (by omega)
@@ -1060,7 +1043,7 @@ theorem prepare_did (m : Mem w) : Ready (node m 0) (prepare m) ∧ node (prepare
   have len : (node m 0 ++ List.replicate 48 (0 : UInt8)).length = 64 := by simp [node_length]
   have ha := L.held.rest.hash
   have work := L.work
-  rw [len] at ha work
+  rw [len] at ha
   have h0 := ha 0 (by decide); have h1 := ha 1 (by decide); have h2 := ha 2 (by decide); have h3 := ha 3 (by decide)
   have s21 := L.same 21 (by decide); have s22 := L.same 22 (by decide)
   have s29 := L.same 29 (by decide); have s30 := L.same 30 (by decide)
@@ -1072,7 +1055,7 @@ theorem prepare_did (m : Mem w) : Ready (node m 0) (prepare m) ∧ node (prepare
   · simp only [Mem.rounds_put]; omega
 
 theorem opening_did (t : Input n) (m : Mem w) :
-    Msg (part (signature t) 0 ++ node m 21) m.read (m.rounds + 32) (opening t m) := by
+    Msg (part (signature t) 0 ++ node m 21) m.read m.rounds (opening t m) := by
   have s := started m
   unfold opening
   simp only
@@ -1091,7 +1074,7 @@ theorem opening_did (t : Input n) (m : Mem w) :
 
 theorem closeAll_did (h : Msg l f r m) : chosen (closeAll m) = (digest l).bytes ∧
     (∀ j, 17 ≤ j → j < 25 ∨ 28 < j → (closeAll m).read j = f j) ∧
-      (closeAll m).rounds + 32 = r + 32 * ((l.length + 72) / 64) := by
+      (closeAll m).rounds = r := by
   have d := finish_did h.held
   unfold closeAll
   generalize finish m = m₁ at d ⊢
@@ -1104,10 +1087,8 @@ theorem closeAll_did (h : Msg l f r m) : chosen (closeAll m) = (digest l).bytes 
   · simp only [Mem.read_put, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
     iterate 4 rw [ite_eq_right (by omega)]
     rw [d.2.1 j a, h.same j a]
-  · have := h.work
-    simp only [Mem.rounds_put]
-    rw [d.2.2]
-    split <;> omega
+  · simp only [Mem.rounds_put]
+    rw [d.2.2, h.work]
 
 /-- What a step on the whole leaves alone: the hash value to start from, and the root that the key has. -/
 def Holds (m m' : Mem w) : Prop := ∀ j, 17 ≤ j → j < 21 ∨ j = 29 ∨ j = 30 → m'.read j = m.read j
@@ -1131,8 +1112,7 @@ theorem choose_did (t : Input n) (m : Mem w) (hn : 7856 ≤ n.toNat) :
     chosen (choose t m) =
       Spec.SlhDsa.chosen (part (signature t) 0) (node m 21 ++ node m 29) (message t) ∧
     Holds m (choose t m) ∧ (choose t m).rounds =
-      m.rounds + (n.toNat - 7856) + 32 * ((n.toNat - 7856 + 120) / 64) + 64 := by
-  have plen : (part (signature t) 0).length = 16 := by simp [part, signature, Bytes.slice]
+      m.rounds + (n.toNat - 7856) := by
   unfold choose
   simp only
   have o := opening_did t m
@@ -1146,14 +1126,14 @@ theorem choose_did (t : Input n) (m : Mem w) (hn : 7856 ≤ n.toNat) :
   have most : (n - 7856).toNat = n.toNat - 7856 := by
     rw [UInt64.toNat_sub_of_le n 7856 (UInt64.le_iff_toNat_le.mpr hn)]; rfl
   have L : Msg (part (signature t) 0 ++ (node m 21 ++ node m 29) ++ message t) m.read
-      (m.rounds + 32 + (n.toNat - 7856))
+      (m.rounds + (n.toNat - 7856))
       (loop (n - 7856) 7856 m₃ fun i m => .again (i + 1) (byte m (t.at i))) := by
     refine loop_rule (w := w)
       (P := fun left i m' => i.toNat + left = n.toNat ∧ 7856 ≤ i.toNat ∧
         Msg (part (signature t) 0 ++ (node m 21 ++ node m 29) ++ t.view.slice 7856 (i.toNat - 7856)) m.read
-          (m.rounds + 32 + (i.toNat - 7856)) m')
+          (m.rounds + (i.toNat - 7856)) m')
       (Q := fun m' => Msg (part (signature t) 0 ++ (node m 21 ++ node m 29) ++ message t) m.read
-        (m.rounds + 32 + (n.toNat - 7856)) m') ?_ ?_ ?_
+        (m.rounds + (n.toNat - 7856)) m') ?_ ?_ ?_
     · intro left i m' ⟨x, x', y⟩
       have lt := n.toNat_lt
       have i1 : (i + 1).toNat = i.toNat + 1 := by
@@ -1162,7 +1142,7 @@ theorem choose_did (t : Input n) (m : Mem w) (hn : 7856 ≤ n.toNat) :
       refine ⟨by omega, by omega, ?_⟩
       rw [i1, show i.toNat + 1 - 7856 = (i.toNat - 7856) + 1 by omega, slice_next, ← List.append_assoc,
         show 7856 + (i.toNat - 7856) = i.toNat by omega]
-      rw [Nat.add_assoc (m.rounds + 32)] at d
+      rw [Nat.add_assoc m.rounds] at d
       exact d
     · intro i m' ⟨x, x', y⟩
       rw [show i.toNat = n.toNat by omega] at y; exact y
@@ -1174,9 +1154,6 @@ theorem choose_did (t : Input n) (m : Mem w) (hn : 7856 ≤ n.toNat) :
       exact b
   generalize (loop (n - 7856) 7856 m₃ _) = m₄ at L ⊢
   have c := closeAll_did L
-  have len : (part (signature t) 0 ++ (node m 21 ++ node m 29) ++ message t).length = 48 + (n.toNat - 7856) := by
-    simp only [List.length_append, plen, node_length, message, slice_length]
-  rw [len] at c
   generalize hi : digest (part (signature t) 0 ++ (node m 21 ++ node m 29) ++ message t) = inner at c
   generalize closeAll m₄ = m₅ at c ⊢
   have o := opening_did t m₅
@@ -1204,16 +1181,12 @@ theorem choose_did (t : Input n) (m : Mem w) (hn : 7856 ≤ n.toNat) :
     simp only [chosen, node, List.append_assoc]
   rw [e] at b
   have d := closeAll_did b
-  have il : inner.bytes.length = 32 := by rw [← c.1, chosen_length]
   refine ⟨?_, fun j x y => ?_, ?_⟩
   · rw [d.1]
     unfold Spec.SlhDsa.chosen
     rw [List.take_left' (node_length m 21), ← hi]
   · rw [d.2.1 j x (by omega), c.2.1 j x (by omega)]
-  · have p := d.2.2
-    have q := c.2.2
-    simp only [List.length_append, plen, node_length, il, List.length_replicate] at p
-    omega
+  · rw [d.2.2, c.2.2]
 
 theorem pass_did (m : Mem w) : node (pass m) 21 = node m 23 ∧
     (∀ j, j ≠ 21 → j ≠ 22 → (pass m).read j = m.read j) ∧ (pass m).rounds = m.rounds := by
@@ -1221,7 +1194,7 @@ theorem pass_did (m : Mem w) : node (pass m) 21 = node m 23 ∧
 
 theorem climbAll_did (h : Ready seed m) (hw : 128 ≤ w.toNat) (t : Input n) :
     node (climbAll t m) 21 = Spec.SlhDsa.top seed (chosen m) (signature t) 7 ∧ Holds m (climbAll t m) ∧
-      (climbAll t m).rounds ≤ m.rounds + 132722 := by
+      (climbAll t m).rounds ≤ m.rounds + 4914 := by
   have g := forest_did h hw t
   unfold climbAll
   generalize forest t m = m₁ at g ⊢
@@ -1233,9 +1206,9 @@ theorem climbAll_did (h : Ready seed m) (hw : 128 ≤ w.toNat) (t : Input n) :
     (P := fun left j m' => j.toNat + left = 7 ∧
       node m' 21 = Spec.SlhDsa.top seed (chosen m) (signature t) j.toNat ∧
       (∀ j, 17 ≤ j → j < 31 → j ≠ 21 → j ≠ 22 → j ≠ 23 → j ≠ 24 → m'.read j = m.read j) ∧
-        m'.rounds ≤ m.rounds + 6162 + 18080 * j.toNat)
+        m'.rounds ≤ m.rounds + 210 + 672 * j.toNat)
     (Q := fun m' => node m' 21 = Spec.SlhDsa.top seed (chosen m) (signature t) 7 ∧ Holds m m' ∧
-      m'.rounds ≤ m.rounds + 132722) ?_ ?_ ?_
+      m'.rounds ≤ m.rounds + 4914) ?_ ?_ ?_
   · intro left j m' ⟨a, b, c, d⟩
     have j1 := next j (by omega)
     have r : Ready seed m'.tick := ⟨h.1, fun i hi => (c (17 + i) (by omega) (by omega) (by omega) (by omega) (by omega)
@@ -1259,7 +1232,7 @@ theorem climbAll_did (h : Ready seed m) (hw : 128 ≤ w.toNat) (t : Input n) :
       have b := q.2.2
       omega
   · intro j m' ⟨a, b, c, d⟩
-    have work : m'.rounds ≤ m.rounds + 132722 := by omega
+    have work : m'.rounds ≤ m.rounds + 4914 := by omega
     rw [show j.toNat = 7 by omega] at b
     exact ⟨b, fun j x y => c j x (by omega) (by omega) (by omega) (by omega) (by omega), work⟩
   · exact ⟨rfl, by rw [p.1, g.1, UInt64.toNat_zero, Spec.SlhDsa.top], k₂, by
@@ -1275,7 +1248,7 @@ structure Says (m : Mem w) (yes : Bool) (most : Nat) : Prop where
   work : m.rounds ≤ most
 
 /-- The most rounds for `n` bytes, of which 7,856 are the signature. -/
-def most (n : Nat) : Nat := 132824 + (n - 7856) + 32 * ((n - 7856 + 120) / 64)
+def most (n : Nat) : Nat := 4920 + (n - 7856)
 
 theorem Says.no (m : Mem w) {k : Nat} (h : m.rounds ≤ k) : Says (put m 0 0) false k :=
   ⟨by rw [Mem.read_put, ite_eq_left (by decide)]; decide, h⟩

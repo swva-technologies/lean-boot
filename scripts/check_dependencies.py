@@ -13,7 +13,7 @@ from rust_tools import CADA, LAKE_PACKAGES, ROOT, RUST, run
 # The only packages from outside, which are ours too (D70, D79), and the one commit of each.
 PACKAGES = {
     "Cada": {"rev": "e56ed31637769287cda3d63afda36a22d6c05664", "url": "https://github.com/swva-technologies/cada"},
-    "LeanSha256": {"rev": "b7459e13b821a43fe927ce53b643c164b7ef1b73",
+    "LeanSha256": {"rev": "605911acb1f43183f86d6edebf260d7a529c5f29",
                    "url": "https://github.com/swva-technologies/lean-sha256"},
 }
 # Which of Cada's crates may be used, and what each may use. Of the other, only the Lean library is.

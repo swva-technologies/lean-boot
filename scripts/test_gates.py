@@ -337,7 +337,7 @@ CASES = [
      DEPENDENCIES, "lakefile.toml requires Cada otherwise"),
     ("Cada with a change of ours", append(f"{CADA}/crates/cada-heap/src/lib.rs", "// Planted.\n"),
      DEPENDENCIES, "Cada is changed: M crates/cada-heap/src/lib.rs"),
-    ("Lean-sha256 at another commit in the package", replace("lakefile.toml", 'rev = "b', 'rev = "a'),
+    ("Lean-sha256 at another commit in the package", replace("lakefile.toml", 'rev = "6', 'rev = "7'),
      DEPENDENCIES, "lakefile.toml requires LeanSha256 otherwise"),
     ("Lean-sha256 with a change of ours", append(f"{SHA256}/lean/LeanSha256/Hash/Impl.lean", "-- Planted.\n"),
      DEPENDENCIES, "LeanSha256 is changed: M lean/LeanSha256/Hash/Impl.lean"),

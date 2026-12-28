@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 name = "LeanBoot"
-version = "0.15.0"
+version = "0.15.1"
 defaultTargets = ["LeanBoot", "LeanBootAudit"]
 srcDir = "lean"
 
@@ -17,7 +17,7 @@ rev = "e56ed31637769287cda3d63afda36a22d6c05664"
 [[require]]
 name = "LeanSha256"
 git = "https://github.com/swva-technologies/lean-sha256"
-rev = "b7459e13b821a43fe927ce53b643c164b7ef1b73"
+rev = "605911acb1f43183f86d6edebf260d7a529c5f29"
 
 # The promises, and each core's specification, code and proof.
 [[lean_lib]]

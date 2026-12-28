@@ -427,6 +427,7 @@ Secure Boot on and off.
 ## SHA-256 (version 0.11.1)
 
 Since version 0.14.1 part of the specification, core and proofs counted here is in Lean-sha256 (D79). The linked code is the same.
+Version 0.15.1 replaced the core's inner loop (D80), and its numbers are [further down](#a-block-in-one-step-version-0151).
 
 The firmware does not use it yet, so its image differs from the one of 0.11.0 in the version number only.
 
@@ -522,6 +523,7 @@ them are one block of SHA-256. This signature took 2,059 blocks, and the limit a
 | Proofs, lines | 1,379 in 91 theorems |
 
 Both versions give the specification's answers to 16 questions about one signature, with a change in each of its parts, and NIST's answers to 82 more, of which 58 are yes.
+The numbers since version 0.15.1 are [further down](#a-block-in-one-step-version-0151).
 
 ## A signed list (version 0.13.0)
 
@@ -598,3 +600,30 @@ they are counted by a clock that has a tick for every 16.
 | Nothing: 29,000 bytes that are the same as before | 0 | 0 | 640,000 |
 
 A save takes 2,864 bytes of the caller's stack. UEFI promises a runtime service 8 KiB.
+
+## A block in one step (version 0.15.1)
+
+SHA-256 has its 64 rounds written out now (D80). The versions in Rust are as before, with a loop, and were counted again.
+
+| Instructions | Version 0.14.1 | Version 0.15.1 | in Rust |
+|---|---|---|---|
+| Hash 32 bytes | 5,410 | 2,837 | 5,442 |
+| Hash 1 MiB, in pieces of 4 KiB | 82,490,363 | 40,118,762 | 59,720,480 |
+| Check a signature of a message of 35 bytes | 10,901,619 | 5,583,378 | 11,247,921 |
+
+That is 38 for each byte, where it was 79. These are instructions, and nothing was timed on a Raspberry Pi 5.
+
+| Until the first program | Debian 13 | Ubuntu 24.04 | Fedora 45 |
+|---|---|---|---|
+| Instructions, without Secure Boot | 8,450,047 | 8,253,895 | 8,386,048 |
+| Instructions, with a signed list | 55,901,566 | 53,112,998 | 55,644,020 |
+
+With a signed list it was 98 to 104 million in version 0.13.0. The budget for it is 70,000,000 now, about 25 % above the most.
+
+| | SHA-256 | Signatures, beside that of SHA-256 |
+|---|---|---|
+| Machine code of the core | 8,480 bytes, with no constants apart | 5,744 bytes |
+| Rounds of all loops in one call, on any input, proved | none to start and to finish, one for each byte to go on | at most 4,920, and for a message of `n` bytes `n` more |
+
+The rounds are those of the shared loop function, and a block has none any more, so they cannot be compared with those of the older versions.
+The image file is 584,928 bytes, and takes 1,784 KiB of memory.

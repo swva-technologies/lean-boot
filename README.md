@@ -13,7 +13,7 @@ Raspberry Pi 5, seLe4n or Odo.
 
 | Attribute | Value |
 |-----------|-------|
-| Version | `0.15.0` |
+| Version | `0.15.1` |
 | Status | steps 1 to 9 and 11 are done. The [design](planning/SECURE_BOOT_AND_VARIABLES.md) of steps 10 and 11 is for Secure Boot and persistent variables. Of step 10, Secure Boot is built: `scripts/secure_boot.py` makes an image that starts only the programs that are named, and signs lists of more programs that the image then takes from the guest's disk. By step 11, variables last over a restart on a disk of their own, if the guest has one, also those that the operating system sets while it runs. Unmodified cloud images of Debian 13, Ubuntu 24.04 and Fedora 45 start through shim and GRUB to a login prompt, on QEMU, also with devices that are confined to a pool or a window. Not run on Odo or on hardware yet. A Linux kernel also starts by its EFI stub. The promises of every core are proved. [`HANDBACK.md`](docs/HANDBACK.md) has what Odo needs, and what is trusted |
 | Target | AArch64 at EL1, GICv2, virtio-mmio, described by a device tree |
 | Specifications | UEFI 2.11, reduced to EBBR 2.4.0; the differences are listed |
@@ -52,7 +52,7 @@ To know what a core does, its `Spec.lean` is enough. `Memory`, `Rows` and `Text`
 specification of their own. `lean/LeanBootAudit/` has the audits that hold the layout.
 
 The heap for small blocks of memory is [Cada](https://github.com/swva-technologies/cada)'s, which is proved there in the same way.
-SHA-256's specification and the functions of its rounds are from
+SHA-256's specification and the function that works on a block are from
 [Lean-sha256](https://github.com/swva-technologies/lean-sha256), which Odo uses too.
 Lake fetches the one commit of each that `lakefile.toml` names. Run `lake build` before Cargo by hand, since Cargo finds
 Cada's crates in what Lake fetched.

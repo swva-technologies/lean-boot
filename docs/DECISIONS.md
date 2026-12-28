@@ -77,7 +77,7 @@ them by saying so. Numbers are never reused.
 | D68 | The disk for variables needs a pool of its own. The runtime part never uses a window | Maintainer |
 | D69 | The Lean files are laid out as in every Lean project of the family: a directory for each unit, with `Spec`, `Impl`, `Refinement` and `Theorems` | Maintainer |
 | D70 | A block of at most 4 KiB of loader data, boot services data or reserved memory comes from a region of 256 KiB, which is one block of the map. Cada's proved region heap finds room in it. There are at most eight regions, and they stay until boot services end | Default |
-| D71 | SHA-256 is Odo's specification, round functions and proofs, in a unit of this project. The loops are in Lean here, and a message may come in pieces. D76 moves all but the loops into a library | Default |
+| D71 | SHA-256 is Odo's specification, round functions and proofs, in a unit of this project. The loops are in Lean here, and a message may come in pieces. D79 moves all but the loops into a library, and D80 leaves only the loop over the bytes | Default |
 | D72 | A program's hash covers every byte of its file but the checksum, the entry for the signatures, and the signatures, which end the file. The loader gets zeros in the first two places and nothing of the third. The list of allowed hashes has the form of the variable `db` | Default |
 | D73 | The list is in a page of the image, and an empty page means no Secure Boot. A page that is damaged allows nothing. A start with Secure Boot has a budget of its own, 113 million instructions until the first program, about 25 % above what it takes | Default |
 | D74 | A signature is checked by one call, which takes the key, the signature and the message in the standard's inner form. It uses the linked functions of the core for SHA-256. NIST's test vectors come from the copy in Cloudflare's library for Go, by URL and SHA-256 | Default |
@@ -86,6 +86,7 @@ them by saying so. Numbers are never reused.
 | D77 | The firmware saves a changed lasting variable before `SetVariable` returns, and changes nothing if that fails. Reading at the start and each save have 5 seconds, and it looks at the disk every tenth of a millisecond and sleeps meanwhile. A `BootNext` that cannot be taken off the disk is not followed. A guest gets the 128 KiB for this work only if it has the disk | Default |
 | D78 | While the operating system runs, each save starts the disk's device afresh and resets it afterwards, and is refused if the disk is not as the firmware left it. Only variables with the attributes non-volatile, boot services and runtime can change then, which is a changed promise of the store | Default |
 | D79 | SHA-256 comes from Lean-sha256, a repository that Odo uses too. The loops for a message in pieces stay here | Maintainer, 28 December 2026; where it is cut is a default |
+| D80 | SHA-256 works on a block in one step, with the 64 rounds written out, from Lean-sha256 0.3.0. The budget with Secure Boot goes from 113 to 70 million instructions, about 25 % above what it takes now | Maintainer, 28 December 2026; the budget is a default |
 
 ## D2 — How a core is linked
 
@@ -472,7 +473,7 @@ Odo hashes one message that lies in one piece, and there Rust has the loops. Two
 The core is three calls that work in 32 words of the caller, so several messages can be open at a time. The standard has no hash
 for 2^61 bytes or more, and the specification here gives one with the length modulo 2^64 bits. Nothing that is hashed can be so long.
 
-It takes 79 instructions a byte. Rounds written out eight at a time would probably take fewer, for more code and longer proofs. The whole check is measured now, and nobody has asked for less.
+It took 79 instructions a byte. D80 changes how a block is worked on, and it takes 38.
 
 ## D72 — What is hashed of a program, and the list of hashes
 
@@ -552,7 +553,7 @@ The file `\EFI\LEANBOOT\ALLOWED.DB` has a signature in front, and everything aft
 - **The firmware looks once,** after it has found the disks and before anything starts. It takes the first file system that has the file. If that one does not count, no other is
   tried, so there is one signature to check at most. The debug console says what came of it.
 - **The file is read into memory of the firmware's own,** which no program can name to a service, and is checked and used there. A disk that changes it later changes nothing.
-- **The form is looked at first,** since that is cheap and a signature takes 11 million instructions. A list with too low a number is refused before its signature is looked at.
+- **The form is looked at first,** since that is cheap and a signature takes 6 million instructions. A list with too low a number is refused before its signature is looked at.
 - **An image without a key does not look for the file,** and neither does one without Secure Boot. The key is 32 zeros then.
 - **An image can allow nothing by itself.** With a key and an empty list, only signed lists say what starts. The test of the three distributions has one such image for all of them.
 - **`db` holds both lists,** one after the other, as UEFI has it.
@@ -616,8 +617,23 @@ Odo and lean-boot each had a copy of the same specification, the same functions 
   So the unit `Sha256` still has all four files, with what `progress`, the loops and their proof are about.
 - **Lake fetches the library, and Lean inlines its functions** into the core here. None of its Rust or C is used, so the build links the same objects as before. The
   audit of the compiled code reads the inlined code.
-- **`round` and `expand` have a copy each that is not inlined,** one line that names the library's function. Without them the core would hold each several times over.
+- **`round` and `expand` had a copy each that was not inlined,** one line that names the library's function. Without them the core would have held each several times over. D80 took them out.
 - **No statement of a promise changed,** and neither did a byte of the image but its version number. Measured on 0.13.0, before row 11.1 was merged: with its version number put back, the image was the same.
+
+## D80 — A block in one step
+
+The maintainer asked for a faster SHA-256 that is still proved, without the processor's own instructions for it. Lean-sha256 0.3.0 has one: `Core.compress` takes the hash
+value and the 16 words of a block and gives the next hash value, with the 64 rounds written out. `Refinement.compress_eq_spec` there says that this is the standard's function.
+
+- **What was slow** was memory. Each of the 32 steps of the old loop read and wrote the working variables and the schedule in the caller's words, with an index to work out each
+  time. Now a block is read once, all the work is in registers and on the stack, and the hash value is written once. The C compiler finds the registers. No assembly is added.
+- **The unit has less in it.** The loop over the rounds is gone, with `step`, `ready`, `settle`, the copies of `round` and `expand`, and their proofs. Words 13 to 16 are not used any more. The three
+  calls keep the 32 words, so nothing changes for who calls them.
+- **The proved numbers of rounds are lower,** because they count the rounds of the shared loop function and a block has none now. That is no measure of how much faster it is. A round of the loop over a
+  message does one block at most, which is straight code of a fixed length.
+- **It costs code.** The core for SHA-256 is 8,480 bytes of machine code, where it was 2,036 with its constants.
+- **The budget with Secure Boot** (D73) had to follow. With 113 million, a firmware that hashes each program twice would have been within it, and the gate has to notice that. The other budgets stay.
+- **No statement of a promise changed.**
 
 ## Open points that need no answer now
 

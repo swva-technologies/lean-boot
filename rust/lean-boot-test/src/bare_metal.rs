@@ -837,7 +837,7 @@ fn measure_blocks(space: &mut blocks::Space) -> Option<()> {
 fn count<T>(instructions: &mut u64, work: impl FnOnce() -> T) -> T {
     let start = retired();
     let done = black_box(work());
-    *instructions = retired().wrapping_sub(start);
+    *instructions = between(start, retired());
     done
 }
 
@@ -854,12 +854,12 @@ fn measure() -> Option<()> {
     let middle = retired();
     let direct = written::read(tree, &mut found);
     let end = retired();
-    let (lean, rust) = (middle.wrapping_sub(start), end.wrapping_sub(middle));
-    let nothing = retired().wrapping_sub(end);
+    let (lean, rust) = (between(start, middle), between(middle, end));
+    let nothing = between(end, retired());
     let first = black_box(*tree.first_chunk()?);
     let start = retired();
     let stated = black_box(lean_boot_tree::size(first));
-    let sized = retired().wrapping_sub(start).saturating_sub(nothing);
+    let sized = between(start, retired()).saturating_sub(nothing);
 
     // A count of 0 means that nothing was counted.
     if linked != direct || linked.ok()? == 0 || stated != Some(size) || lean == 0 || rust == 0 {
@@ -874,7 +874,13 @@ fn measure() -> Option<()> {
     .ok()
 }
 
-/// Instructions retired so far, from performance counter 0.
+/// The instructions from one reading of the counter to a later one. The counter has 32 bits and starts
+/// again at 0 after them, so this is right for fewer than 2^32.
+const fn between(start: u64, end: u64) -> u64 {
+    end.wrapping_sub(start) & 0xffff_ffff
+}
+
+/// Instructions retired so far, from performance counter 0, which has 32 bits.
 fn retired() -> u64 {
     /// The architectural event "instruction architecturally executed".
     const INST_RETIRED: u64 = 8;
