@@ -17,7 +17,7 @@ rev = "e56ed31637769287cda3d63afda36a22d6c05664"
 [[require]]
 name = "LeanSha256"
 git = "https://github.com/swva-technologies/lean-sha256"
-rev = "cd7bb7e7c05af1cad6b9ce258654957c9d25e019"
+rev = "b7459e13b821a43fe927ce53b643c164b7ef1b73"
 
 # The promises, and each core's specification, code and proof.
 [[lean_lib]]
