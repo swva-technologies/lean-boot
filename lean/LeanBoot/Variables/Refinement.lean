@@ -17,11 +17,6 @@ open LeanBoot.Spec.Variables
 
 /-! ## Bytes and words -/
 
-/-- Eight digits of base 256 as a number. -/
-def digits (f : Nat → Nat) : Nat :=
-  f 0 + f 1 * 256 + f 2 * 65536 + f 3 * 16777216 + f 4 * 4294967296 + f 5 * 1099511627776 +
-    f 6 * 281474976710656 + f 7 * 72057594037927936
-
 theorem digits_lt {f : Nat → Nat} (h : ∀ k, f k < 256) : digits f < 2 ^ 64 := by
   have h0 := h 0; have h1 := h 1; have h2 := h 2; have h3 := h 3
   have h4 := h 4; have h5 := h 5; have h6 := h 6; have h7 := h 7
@@ -36,16 +31,7 @@ theorem digits_get {f : Nat → Nat} (h : ∀ k, f k < 256) {k : Nat} (hk : k < 
   | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ =>
     simp only [Nat.reduceMul, Nat.reducePow]; omega
 
-/-- Byte `i` of a list, or 0 after its end. -/
-def byteAt (l : List UInt8) (i : Nat) : Nat := (l.getD i 0).toNat
-
 theorem byteAt_lt (l : List UInt8) (i : Nat) : byteAt l i < 256 := (l.getD i 0).toNat_lt
-
-/-- Word `j` of some bytes. -/
-def packed (l : List UInt8) (j : Nat) : UInt64 := .ofNat (digits fun k => byteAt l (8 * j + k))
-
-/-- Some bytes as words. -/
-def pack (l : List UInt8) : List UInt64 := (List.range (wordsFor l.length)).map (packed l)
 
 /-- Byte `k` of a word. -/
 def byteOf (x : UInt64) (k : Nat) : Nat := x.toNat / 2 ^ (k * 8) % 256
@@ -100,16 +86,8 @@ theorem Holds.same {p : Nat} {l : List UInt64} (h : Holds m p l)
     (e : ∀ j, p ≤ j → j < p + l.length → m'.read (32 + j) = m.read (32 + j)) : Holds m' p l :=
   fun j hj => by rw [Nat.add_assoc, e (p + j) (by omega) (by omega), ← Nat.add_assoc, h j hj]
 
-/-- A variable as words. -/
-def encode (e : Entry) : List UInt64 :=
-  [e.vendor.1, e.vendor.2, .ofNat e.name.length, .ofNat e.data.length, e.attributes] ++
-    (pack e.name ++ pack e.data)
-
 @[simp] theorem encode_length (e : Entry) : (encode e).length = e.size := by
   simp [encode, Entry.size]; omega
-
-/-- All variables as words. -/
-def encodeAll (l : List Entry) : List UInt64 := l.flatMap encode
 
 @[simp] theorem encodeAll_length (l : List Entry) : (encodeAll l).length = total l := by
   simp only [encodeAll, List.length_flatMap, total]

@@ -151,6 +151,19 @@ example {Name : Type} (m : Variables.Machine Name) (s : m.State) (h : Variables.
     Option.map_some, Option.getD_some, List.sum_cons, List.sum_nil] at hw
   omega
 
+/-- A firmware that takes every copy for a whole one, and reads the damage. -/
+example {Name : Type} (m : SavedVariables.Machine Name) (d : SavedVariables.Disk) (s : m.Store)
+    (h : SavedVariables.Promise m) (copy : SavedVariables.Copy)
+    (hd : m.load (d.put (m.save (m.load d).2 s).1 copy) ≠ m.load d) : m.good copy = true := by
+  cases hg : m.good copy with
+  | true => rfl
+  | false => exact absurd (h.cut_keeps d s copy hg) hd
+
+/-- A firmware that writes to a disk with something else on it, as if the disk were blank. -/
+example {Name : Type} (m : SavedVariables.Machine Name) (h : SavedVariables.Promise m) :
+    m.kind (bytesOf [0, 1]) ≠ .blank := fun hk =>
+  absurd ((h.blank_right _).mp hk 1 (by decide)) (by decide)
+
 /-- A load option with nothing in it that is started all the same. -/
 example : ¬ LoadOption.Promise fun _ => some (⟨0, 0⟩, ⟨0, 0⟩) := fun h =>
   absurd (h.path_ends (bytesOf []) _ _ rfl).1 (by decide)

@@ -33,6 +33,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "VariableVectors.lean",
             "variables.vectors",
         ),
+        ("SavedVariables.Spec", "SavedVectors.lean", "saved.vectors"),
         ("BootOrder.Spec", "BootVectors.lean", "boot.vectors"),
         ("Sha256.Spec", "HashVectors.lean", "hashes.vectors"),
         (

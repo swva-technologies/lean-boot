@@ -23,6 +23,7 @@ mod partitions;
 mod programs;
 mod queue;
 mod replay;
+mod saved;
 mod signatures;
 mod variables;
 mod volumes;
@@ -39,6 +40,7 @@ mod written_packages;
 mod written_partitions;
 mod written_programs;
 mod written_queue;
+mod written_saved;
 mod written_signatures;
 mod written_variables;
 mod written_volumes;
@@ -218,6 +220,15 @@ const STORES: [(&str, Store); 2] = [
     ),
 ];
 
+/// What keeps variables on a disk, with where it may live.
+type Last = fn(&mut saved::Space) -> Result<usize, replay::Failure>;
+
+/// Variables on a disk: by the linked calls and written in Rust.
+const DISKS: [(&str, Last); 2] = [
+    ("compiled from Lean", saved::replay::<saved::Linked>),
+    ("written in Rust", saved::replay::<written_saved::Written>),
+];
+
 #[cfg(not(target_os = "none"))]
 fn main() -> Result<(), String> {
     // With a file of signatures, checks only those.
@@ -301,6 +312,11 @@ fn main() -> Result<(), String> {
     for (name, keep) in STORES {
         let calls = keep(&mut space).map_err(|e| format!("variables, {name}: {e}"))?;
         println!("variables, {name}: {calls} answers agree with the specification");
+    }
+    let mut space = saved::Space::new();
+    for (name, last) in DISKS {
+        let calls = last(&mut space).map_err(|e| format!("variables on a disk, {name}: {e}"))?;
+        println!("variables on a disk, {name}: {calls} answers agree with the specification");
     }
     Ok(())
 }

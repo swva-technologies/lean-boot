@@ -109,3 +109,37 @@ def State.next (s : State) (vendor : Id) (name : List UInt8) : Option (Option En
 def State.close (s : State) : State := { s with ended := true }
 
 end LeanBoot.Spec.Variables
+
+/-!
+# Variables as words
+
+How the store keeps its variables, and how they are on a disk (`LeanBoot.SavedVariables.Spec`).
+-/
+
+namespace LeanBoot.Core.Variables
+
+open LeanBoot.Spec.Variables
+
+/-- Eight digits of base 256 as a number. -/
+def digits (f : Nat → Nat) : Nat :=
+  f 0 + f 1 * 256 + f 2 * 65536 + f 3 * 16777216 + f 4 * 4294967296 + f 5 * 1099511627776 +
+    f 6 * 281474976710656 + f 7 * 72057594037927936
+
+/-- Byte `i` of a list, or 0 after its end. -/
+def byteAt (l : List UInt8) (i : Nat) : Nat := (l.getD i 0).toNat
+
+/-- Word `j` of some bytes. -/
+def packed (l : List UInt8) (j : Nat) : UInt64 := .ofNat (digits fun k => byteAt l (8 * j + k))
+
+/-- Some bytes as words. -/
+def pack (l : List UInt8) : List UInt64 := (List.range (wordsFor l.length)).map (packed l)
+
+/-- A variable as words. -/
+def encode (e : Entry) : List UInt64 :=
+  [e.vendor.1, e.vendor.2, .ofNat e.name.length, .ofNat e.data.length, e.attributes] ++
+    (pack e.name ++ pack e.data)
+
+/-- All variables as words. -/
+def encodeAll (l : List Entry) : List UInt64 := l.flatMap encode
+
+end LeanBoot.Core.Variables

@@ -544,3 +544,27 @@ The budget with Secure Boot stays at 113,000,000 instructions, and has 490 acces
 | Memory, `image_size` | 1,716 KiB | 1,744 KiB |
 
 Of the memory, 16 KiB are for the file with the list. Both versions of the new core give the specification's answers to 262 questions about files with every kind of size, mark and number.
+
+## Variables on a disk (version 0.13.1)
+
+The firmware does not use the core yet.
+
+| Instructions | From Lean | in Rust |
+|---|---|---|
+| Make a copy of 10 variables of 100 bytes | 83,178 | 66,895 |
+| Read it into an empty store | 153,892 | 112,810 |
+| Make a copy of 100 variables of 600 bytes, which is nearly the largest | 3,891,593 | 3,240,700 |
+| Read it into an empty store | 3,967,687 | 3,290,155 |
+
+Both use the linked store for the variables, and both work out the CRC-32 bit by bit. No disk is part of it.
+
+| | |
+|---|---|
+| Machine code of the core, beside that of CRC-32 | 3,276 bytes |
+| Rounds of all loops in one call, on any input, proved | at most 24,578, with the 12,288 words that the store has for variables. To look at the start of a disk, one for each byte |
+| Specification, lines | 116 |
+| Running core, lines | 156 |
+| Proofs, lines | 1,733 in 84 theorems |
+
+Both versions give the specification's answers to 3,495 questions: about starts of disks, numbers of copies, and 120 lives of a disk with 1,413 starts and 2,011 saves.
+A third of the saves are cut off at some word, and 1,660 times a word on the disk is changed, often with the right checksum for the change.
