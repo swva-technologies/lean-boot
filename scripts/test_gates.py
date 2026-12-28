@@ -28,6 +28,7 @@ FACE = [*CARGO, "build", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-
 SIGNATURES = [sys.executable, "scripts/signature_vectors.py", "--answers"]
 REPLAY = [*CARGO, "run", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-test"]
 DRIVERS = [*CARGO, "test", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot", "virtio"]
+LASTS = [*CARGO, "test", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot", "lasting"]
 TABLES = [*CARGO, "test", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-mapping"]
 PROMISES = "lean/LeanBoot/Promises/Spec.lean"
 KEPT = "lean/LeanBoot/Promises/Theorems.lean"
@@ -47,6 +48,8 @@ VIRTIO = "rust/lean-boot/src/virtio.rs"
 SYSTEMS = "rust/lean-boot/src/filesystems.rs"
 FILES = "rust/lean-boot/src/files.rs"
 MANAGER = "rust/lean-boot/src/manager.rs"
+KEEPER = "rust/lean-boot/src/kept.rs"
+LASTING = "rust/lean-boot/src/lasting.rs"
 PART = "rust/lean-boot-runtime/src/part.rs"
 HEADER = "-- SPDX-License-Identifier: MIT\n"
 DOC = "/-- Planted. -/\n"
@@ -519,8 +522,49 @@ CASES = [
      replace(SECURE, "        runtime::allowed(s.own, all)\n", "        let _ = all;\n        Ok(())\n"),
      firmware("programs from memory with a signed"), "secure.rs:"),
     ("a variable of Secure Boot that programs can write",
-     replace("rust/lean-boot-runtime/src/services.rs", "vendor == vendor_of(SECURITY_DATABASE) &&", "false &&"),
+     replace("rust/lean-boot-runtime/src/services.rs", "&& name == own)", "&& name == own && name != ALLOWED)"),
      firmware("with Secure Boot"), "secure.rs:"),
+    ("a disk for variables that is not reserved",
+     replace(CORE, 'v != 0 && is% t p (length v) "reserved"', 'v != 0 && is% t p (length v) "disabled"'),
+     LEAN, "DeviceTree/Refinement"),
+    ("a pool for variables of one frame",
+     replace(DEVICES, "131072 ≤ length", "65536 ≤ length"), LEAN, "Devices/Refinement"),
+    ("a pool for variables that another device has too",
+     replace(KEEPER, "if users.any(|user| user.start != device.start) {", "if users.any(|user| user.start == 0) {"),
+     firmware("the pool of the others"), "FAILED  a disk for variables with the pool of the others"),
+    ("a window for variables",
+     replace(KEEPER, "if pool.kind == Found::Pool =>", "if pool.length != 0 =>"),
+     firmware("variables with a window"), "FAILED  a disk for variables with a window"),
+    ("a disk for variables without its mark",
+     replace(LASTING, "            disk.write(0, first)?;\n", ""), LASTS, "lasting_variables_are_there_again"),
+    ("a mark that is not flushed before the copy",
+     replace(LASTING, "            disk.write(0, first)?;\n            disk.flush()?;\n", "            disk.write(0, first)?;\n"),
+     LASTS, "a_cut_leaves_the_old_variables_or_the_new"),
+    ("variables that are saved over the last good copy",
+     replace(LASTING, "            place(self.place.second),", "            place(!self.place.second),"),
+     LASTS, "a_cut_leaves_the_old_variables_or_the_new"),
+    ("variables that are not flushed",
+     replace(LASTING, "        )?;\n        disk.flush()?;\n", "        )?;\n"), LASTS, "lasting_variables_are_there_again"),
+    ("a disk of somebody else that is taken for variables",
+     replace(LASTING, "if lean_boot_saved::kind(part) != Kind::Blank {", "if lean_boot_saved::kind(part) == Kind::Ours {"),
+     LASTS, "what_belongs_to_somebody_else_is_left_alone"),
+    ("a variable that changed though it was not saved",
+     replace(KEEPER, "        store.words().copy_from_slice(before.words());\n", "        let _ = (store, before);\n"),
+     firmware("gets stuck"), "lasting.rs:"),
+    ("a save that waits for too long",
+     replace(KEEPER, "const PATIENCE: u64 = 5000;", "const PATIENCE: u64 = 7000;"), firmware("gets stuck"), "lasting.rs:"),
+    ("a next option that is followed though it is still on the disk",
+     replace(MANAGER, "        if taken.is_err() {", "        if taken.is_err() && order.0 == 1 {"),
+     firmware("written any more"), "FAILED  a disk for variables that cannot be written any more"),
+    ("a disk for variables that goes on after boot services",
+     replace("rust/lean-boot/src/system.rs", "            kept.stop();\n", "            let _ = kept;\n"),
+     firmware("variables that last"), "lasting.rs:"),
+    ("variables of the firmware that come from a disk",
+     replace("rust/lean-boot/src/kept.rs", "        runtime::forget_own(s.own);\n", ""),
+     firmware("firmware's own"), "FAILED  a disk with variables that are the firmware's own"),
+    ("settings that weaken shim and come from a disk",
+     replace(KEEPER, "secure_boot::list(&s.reach).is_none()", "s.signed.is_empty()"),
+     firmware("own with Secure Boot"), "lasting.rs:"),
     ("an image that comes with a list",
      replace(START, '    ".zero {rest}",\n', '    ".byte 1; .zero {rest} - 1",\n'), IMAGE, "comes with a list"),
     ("a file that is too large",

@@ -33,6 +33,7 @@ safe! {
     inside = lean_boot_area_inside(at, size, start, length);
     page_from = lean_boot_area_page_from(at);
     beside = lean_boot_area_beside(at, size, start, length);
+    framed = lean_boot_area_framed(start, length);
     key = lean_boot_key_take(state, byte);
     quiet = lean_boot_key_quiet(state);
 }

@@ -94,6 +94,34 @@ theorem value_span {x : UInt64} {v : Span} (hv : Packs n x (some v)) :
   have := hv.2.2.2
   exact ⟨by rw [span, hv.start, hv.length], by rw [hv.start]; omega⟩
 
+/-- The core sees a range of RAM as the specification does. -/
+theorem device_type_memory (s : Slots t h m node) :
+    (value m 5 != 0 && is% t (start (value m 5)) (length (value m 5)) "memory") =
+      (node.value? t.view h "device_type").any (is t.view · "memory") := by
+  have hv : Packs n (value m 5) (node.value? t.view h "device_type") :=
+    s.get 5 (by decide) (by decide)
+  generalize value m 5 _ = x at hv
+  generalize node.value? t.view h "device_type" = v at hv
+  match v with
+  | none => obtain rfl : x = 0 := hv; rfl
+  | some v =>
+    have e := value_span hv
+    rw [is_memory _ _ _ e.2, e.1]; simp [hv.ne_zero]
+
+/-- And a reserved node. -/
+theorem isKept_eq (s : Slots t h m node) : isKept t m = node.isKept t.view h := by
+  have hv : Packs n (value m 3) (node.value? t.view h "status") :=
+    s.get 3 (by decide) (by decide)
+  unfold isKept Node.isKept
+  dsimp only
+  generalize value m 3 _ = x at hv
+  generalize node.value? t.view h "status" = v at hv
+  match v with
+  | none => obtain rfl : x = 0 := hv; rfl
+  | some v =>
+    have e := value_span hv
+    rw [is_reserved _ _ _ e.2, e.1]; simp [hv.ne_zero]
+
 theorem halves {i : UInt64} {a : Nat} {b : Bool} (e : i.toNat = a * 2 + b.toNat) :
     (i / 2).toNat = a ∧ (i % 2).toNat = b.toNat := by
   have := Bool.toNat_le b
@@ -217,6 +245,57 @@ theorem windows_did {most : Nat} {found : List Finding} (k : Known t h m node mo
     exact ((q.mono (l' := [0, 1, 9, 10, 11, 12, 13]) (by simp) (Nat.le_refl _)).then
       (d.mono (by simp) (Nat.le_refl _))).mono (List.Subset.refl _) (by omega)
 
+/-- What the core adds for a reserved node. -/
+theorem describeKept_did {most : Nat} {found : List Finding} (k : Known t h m node most)
+    (hh : Holds m found) (h0 : m.read 0 = 1) {cells : Option (Nat × Nat)}
+    (hc : Cells (m.read 6) cells) :
+    Did [0, 1, 9, 10, 11, 12, 13] m (describeKept t m)
+      (node.describeKept t.view h cells (roomIn w) found) (2 * most + 1) := by
+  unfold describeKept Node.describeKept Node.device?
+  simp only [Mem.word_eq, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
+  rw [device_type_memory k.slots]
+  cases (node.value? t.view h "device_type").any (is t.view · "memory")
+  case true => exact nothing_did hh _ _ (by simp)
+  obtain ⟨q, hk⟩ := firstKnown_eq k.slots (kind := device t) (known := devices) device_eq
+    (k.short "compatible")
+  simp only [Bool.false_eq_true, ite_false]
+  generalize Option.bind (node.value? t.view h "compatible") _ = o at hk
+  generalize firstKnown t m (device t) = m1 at *
+  have q' := q.mono (l' := [0, 1, 9, 10, 11, 12, 13]) (by simp) (Nat.le_refl _)
+  have k1 := k.keeps q.keeps (by decide)
+  have hh1 := q.holds _ hh
+  have h01 : m1.read 0 = 1 := by rw [q.keeps 0 (by decide) (by decide)]; exact h0
+  have hc1 : Cells (m1.read 6) cells := by rw [q.keeps 6 (by decide) (by decide)]; exact hc
+  suffices d : Did [0, 1, 9, 10, 11, 12, 13] m1 _ _ (most + 1) from
+    (q'.then d).mono (List.Subset.refl _) (by omega)
+  obtain hk : m1.read 13 = UInt64.ofNat (codeOf o) := by
+    apply UInt64.toNat_inj.mp; rw [hk]
+    rcases o with _ | o
+    · rfl
+    · cases o <;> rfl
+  simp only [hk]
+  rcases o with _ | o
+  · exact nothing_did hh1 _ _ (by simp)
+  cases o
+  case virtio =>
+    have hp : Reads (shared t m1) (node.shared? t.view h) := shared_eq k1
+    show Did _ _ (if shared t m1 = 4294967296 then m1 else
+      placed t (finding m1 13 0 0 (shared t m1)) (m1.read 6)) _ _
+    simp only
+    generalize node.shared? t.view h = r at hp
+    generalize shared t m1 = y at hp
+    match r with
+    | none =>
+      obtain rfl : y = 4294967296 := hp
+      exact malformed_did h01 _ _
+    | some r =>
+      have ne : y ≠ 4294967296 := by
+        rintro rfl; have h1 := hp.1; have h2 := hp.2; simp at h1; omega
+      rw [ite_eq_right ne]
+      exact finding_placed k1 hh1 h01 (f := { kind := .kept, name := node.name, link := r })
+        rfl rfl rfl rfl hp.1 hc1
+  all_goals exact nothing_did hh1 _ _ (by simp)
+
 theorem describe_did {most : Nat} {found : List Finding} (k : Known t h m node most)
     (hh : Holds m found) (h0 : m.read 0 = 1) {cells : Option (Nat × Nat)}
     (hc : Cells (m.read 6) cells) (ho : Cells (m.read 7) (node.cells? t.view h)) :
@@ -225,21 +304,14 @@ theorem describe_did {most : Nat} {found : List Finding} (k : Known t h m node m
   unfold describe Node.describe
   rw [inUse_eq k.slots]
   cases node.inUse t.view h
-  case false => exact nothing_did hh _ _ (by simp)
+  case false =>
+    rw [isKept_eq k.slots]
+    cases node.isKept t.view h
+    · exact nothing_did hh _ _ (by simp)
+    · exact describeKept_did k hh h0 hc
   simp only [ite_true, Mem.word_eq, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
-  have hv := k.slots.get 5 (by decide) (by decide)
-  generalize value m 5 _ = x at hv
-  have hv' : Packs n x (node.value? t.view h "device_type") := hv
-  have mem : (x != 0 && is% t (start x) (length x) "memory") =
-      (node.value? t.view h "device_type").any (is t.view · "memory") := by
-    generalize node.value? t.view h "device_type" = v at hv'
-    match v with
-    | none => obtain rfl : x = 0 := hv'; rfl
-    | some v =>
-      have e := value_span hv'
-      rw [is_memory _ _ _ e.2, e.1]; simp [hv'.ne_zero]
   unfold Node.device?
-  rw [mem]
+  rw [device_type_memory k.slots]
   cases (node.value? t.view h "device_type").any (is t.view · "memory")
   case true =>
     simp only [ite_true]
@@ -260,7 +332,7 @@ theorem describe_did {most : Nat} {found : List Finding} (k : Known t h m node m
   clear q k hh h0 hc ho
   suffices d : Did [0, 1, 9, 10, 11, 12, 13] m1 _ _ (most + 1) from
     (q'.then d).mono (List.Subset.refl _) (by omega)
-  clear q' mem hv hv'
+  clear q'
   obtain hk : m1.read 13 = UInt64.ofNat (codeOf o) := by
     apply UInt64.toNat_inj.mp; rw [hk]
     rcases o with _ | o
@@ -285,6 +357,7 @@ theorem describe_did {most : Nat} {found : List Finding} (k : Known t h m node m
   case uart => exact plain .uart
   case clock => exact plain .clock
   case window => exact plain .window
+  case kept => exact plain .kept
   case timer =>
     have hi := interrupt_eq k1.slots 2 (by decide)
     have hi' : Interrupts (interrupt t m1 2) (node.interrupt? t.view h 2) := hi

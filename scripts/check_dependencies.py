@@ -23,7 +23,7 @@ MAY_USE = {
                   "lean-boot-clock", "lean-boot-option", "lean-boot-order", "lean-boot-packages",
                   "lean-boot-partition", "lean-boot-queue", "lean-boot-runtime", "lean-boot-tree", "lean-boot-uefi",
                   "lean-boot-authenticode", "lean-boot-hash-list", "lean-boot-sha256", "lean-boot-signature",
-                  "lean-boot-signed-list"},
+                  "lean-boot-signed-list", "lean-boot-saved", "lean-boot-variables"},
     "lean-boot-authenticode": set(),
     "lean-boot-blocks": {"cada-heap", "cada-tree", "lean-boot-memory"},
     "lean-boot-clock": set(),

@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Hand-back to Odo
 
-What Odo needs to use version 0.13.1, and everything that it takes on trust.
+What Odo needs to use version 0.14.0, and everything that it takes on trust.
 
 ## The commit to pin, and the image
 
-Pin the merge commit of the pull request that brought version 0.13.1. A file cannot name the commit
+Pin the merge commit of the pull request that brought version 0.14.0. A file cannot name the commit
 that holds it, so [`PLAN.md`](../planning/PLAN.md) names it from the next change on.
 
 One command builds the one file that Odo loads, and compares it with a build in a directory of
@@ -68,6 +68,9 @@ virtio slots and no PL011. **Nothing has run on Odo or on real hardware yet.**
 
 No program in them was refused for a section that is both writable and executable.
 
+**Variables over a restart** need a small disk of their own, by section 11 of the contract. Since version 0.14.0 the firmware reads it at the start and saves to it
+until boot services end. Without the disk nothing changes. While the operating system runs, `SetVariable` still fails, until row 11.3 of the plan.
+
 ## Services
 
 [`SERVICES.md`](SERVICES.md) lists every UEFI service and protocol, whether it is there, what is checked
@@ -97,7 +100,7 @@ What the firmware may rely on, one theorem for each subject:
 | Partition tables | `partitions_safe` |
 | Files and directories of FAT | `files_safe`, `directories_safe` |
 | Variables | `variables_safe` |
-| Variables on a disk of their own, which the firmware does not use yet | `saved_variables_safe`, `saved_variables_all_safe` |
+| Variables on a disk of their own | `saved_variables_safe`, `saved_variables_all_safe` |
 | What to boot | `boot_order_safe` |
 | Load options | `load_option_safe` |
 | HII packages | `packages_safe` |
@@ -154,7 +157,7 @@ of uses, reads the compiler's own output, and fails if either changes.
 | `lean-boot/src/shared.rs` | memory shared with a device |
 | `lean-boot/src/processor.rs` | the interrupt mask, the counter, caches and sleep |
 | `lean-boot/src/calls.rs` | calls into programs, and the ways back |
-| `lean-boot/src/pointers.rs` | every pointer that a program passes |
+| `lean-boot/src/pointers.rs` | every pointer that a program passes, and the memory that the firmware keeps for the runtime part and the disk for variables |
 | `lean-boot/src/state.rs` | the one shared state |
 | `lean-boot-runtime/src/part.rs` | the runtime services, whose callers are trusted with their pointers |
 

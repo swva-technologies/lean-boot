@@ -22,7 +22,7 @@ mod linked {
 /// The words that the core works in when it is not about a store.
 const OWN: usize = 32;
 /// Words of a store before those that are on a disk.
-const BEFORE: usize = 29;
+pub const BEFORE: usize = 29;
 
 /// What a disk for variables starts with: `lean-boot values` and the number 1. After it come zeros.
 pub const MARK: [u8; 24] = *b"lean-boot values\x01\0\0\0\0\0\0\0";
@@ -45,6 +45,18 @@ pub struct Place {
     pub second: bool,
     /// The number of the copy.
     pub number: u64,
+}
+
+/// The bytes of some words, as they lie in memory and on a disk.
+#[must_use]
+pub fn bytes_mut(words: &mut [u64]) -> &mut [u8] {
+    const {
+        assert!(cfg!(target_endian = "little"));
+    }
+    let length = size_of_val(words);
+    // SAFETY: so many bytes are in the words, any bytes make words, and the words are borrowed for
+    // as long as the bytes are.
+    unsafe { core::slice::from_raw_parts_mut(words.as_mut_ptr().cast(), length) }
 }
 
 /// The most words of a copy, for a store of `words` words.

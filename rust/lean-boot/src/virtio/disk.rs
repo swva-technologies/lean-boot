@@ -17,6 +17,8 @@ const AT_ONCE: usize = 4;
 const ROOM: u32 = 1 << 16;
 /// The bytes of the area: a page for the queue, and the room for the data.
 pub const AREA: u32 = PAGE + 4 * ROOM;
+/// The bytes of the least area, for one request at a time.
+pub const SMALL: u32 = PAGE + ROOM;
 const _: () = assert!(AT_ONCE == 4);
 
 /// The bytes of a request's header: its type, and the first sector.
@@ -94,17 +96,23 @@ pub struct Disk<B> {
     features: Features,
     shape: Shape,
     flights: [Option<Flight>; AT_ONCE],
+    /// Whether the device is asked for interrupts.
+    interrupts: bool,
 }
 
 impl<B: Bus> Disk<B> {
-    /// Starts a disk whose area has at least [`AREA`] bytes.
+    /// Starts a disk whose area has [`SMALL`] bytes or more. It works on several requests at a time if
+    /// there is room for their data, which there is with [`AREA`] bytes. Without `interrupts` it is
+    /// asked for none, and somebody has to look when it is done.
     ///
     /// # Errors
     ///
     /// The device cannot be used.
-    pub fn start(mut bus: B) -> Result<Self, Problem> {
-        let (features, shape, ring) = set_up(&mut bus, Self::begin)?;
+    pub fn start(mut bus: B, interrupts: bool) -> Result<Self, Problem> {
+        let work = |bus: &mut B| Self::begin(bus, interrupts);
+        let (features, shape, ring) = set_up(&mut bus, work)?;
         Ok(Self {
+            interrupts,
             bus,
             ring: Some(ring),
             features,
@@ -113,15 +121,18 @@ impl<B: Bus> Disk<B> {
         })
     }
 
-    fn begin(bus: &mut B) -> Result<(Features, Shape, Ring), Problem> {
+    fn begin(bus: &mut B, interrupts: bool) -> Result<(Features, Shape, Ring), Problem> {
         let features = negotiate(bus, Kind::Disk)?;
         // The capacity, the largest buffer and the block size.
         let [low, high, most, block] = configuration(bus, [0, 4, 8, 20])?;
         let sectors = u64::from(high) << 32 | u64::from(low);
         let shape = Shape::of(features, sectors, most, block, ROOM.into());
         let shape = shape.ok_or(Problem::Shape)?;
-        bus.clear(0, AREA);
-        let ring = Ring::start(bus, 0, 0)?;
+        if bus.size() < SMALL {
+            return Err(Problem::Shape);
+        }
+        bus.clear(0, bus.size().min(AREA));
+        let ring = Ring::start(bus, 0, 0, interrupts)?;
         begin(bus);
         Ok((features, shape, ring))
     }
@@ -134,8 +145,9 @@ impl<B: Bus> Disk<B> {
     pub fn restart(&mut self) -> Result<(), Problem> {
         self.ring = None;
         self.flights = [None; AT_ONCE];
+        let interrupts = self.interrupts;
         let (features, shape, ring) = set_up(&mut self.bus, |bus| {
-            let new = Self::begin(bus)?;
+            let new = Self::begin(bus, interrupts)?;
             if (new.0, new.1) != (self.features, self.shape) {
                 return Err(Problem::Shape);
             }
@@ -249,7 +261,9 @@ impl<B: Bus> Disk<B> {
         };
         let out = self.flights.iter().any(Option::is_some);
         let mut asked = false;
-        for (i, flight) in (0..).zip(&mut self.flights) {
+        let size = self.bus.size();
+        let fits = |i| data_at(i).saturating_add(ROOM) <= size;
+        for (i, flight) in (0..).zip(&mut self.flights).take_while(|(i, _)| fits(*i)) {
             if transfer.all || flight.is_some() {
                 continue;
             }

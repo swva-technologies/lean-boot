@@ -25,7 +25,7 @@ become one.
 | A compromised device backend | Every byte of the shared pool or window, at any time; the order, number and content of completions; the configuration registers; when interrupts come | Memory outside of it, or confusion between requests | All queues and buffers lie there. Each field is read once, copied out, then checked by the queue core, or by the core for what devices state. A completion counts only for a request that is pending, and data only if the device says that it wrote all of it |
 | A backend that does nothing | Its own silence | To hang the guest | A time limit on every request, after which the device is reset and reported as failed |
 | Whoever wrote the device tree | All of it | Memory outside the tree, or RAM and registers that overlap | Proved reader and memory map. Odo writes the tree and is trusted to describe the machine truthfully; the proofs make a malformed tree harmless to parse, not a lying one true |
-| Whoever set a variable | Names, values, `BootOrder`, load options, and with them whether shim believes that Secure Boot is on | A boot that never ends, or a full store that corrupts others | Proved store and boot order. Variables do not outlive the guest's power, so only a program in the same boot can set one. None can set those of Secure Boot. A disk that keeps variables is not used yet; its format is proved (D76) |
+| Whoever set a variable | Names, values, `BootOrder`, load options, and with them whether shim believes that Secure Boot is on | A boot that never ends, or a full store that corrupts others | Proved store and boot order. Without a disk for them, variables do not outlive the guest's power, so only a program in the same boot can set one. With one, whoever can write it can set any lasting variable for the next start. Nobody can set those of Secure Boot, and with it on, settings that only programs before the system can see do not come from the disk (D77) |
 | A UEFI program | The same privilege as the firmware | Anything | **None. See below** |
 
 ## Where the proofs stop
@@ -89,7 +89,7 @@ handled correctly. A program's own use of a device is its own concern.
   on a machine whose devices refuse all others.
 - **All Rust and assembly in the firmware.** It calls the cores in the right order with
   the right buffers, carries out exactly what they answer, and turns on the page tables and
-  exceptions. Tests and review cover it, not proofs. In thirteen places it also decides something on
+  exceptions. Tests and review cover it, not proofs. In fourteen places it also decides something on
   data from outside:
   - `plan.rs` takes the first console, interrupt controller and timer that the proved reader
     found, and refuses a timer whose interrupt is not one of a processor's own. Whether their
@@ -97,6 +97,9 @@ handled correctly. A program's own use of a device is its own concern.
   - `shared.rs` finds the pool or the window that a device names among what the proved reader found, and
     whether an entry of the reservation block sets it aside. Where the area lies in it, or whether an
     allocated one is inside, is the core's answer.
+  - `kept.rs` and `lasting.rs` find the disk for variables, and see that no other virtio device names its pool. They choose the order in which the disk is
+    read, written and flushed, and take the variables away that only the firmware may write. Whose the disk is, which copy counts, what
+    is in it, and whether the pool's size and place are right, are answers of cores.
   - `lean-boot-blocks` asks the regions of small blocks in turn, and takes a new one from the map when none has room. Which
     allocator a call is for, and whether an address is in a region, is the answer of a core (D70).
   - `pointers.rs` decides whether a program's pointer can be used.
@@ -143,20 +146,20 @@ that `Promises/Spec.lean` spells out. Outside the proof are:
   for the use that decision D8 names, and `services.rs` asks for that use only for memory that a
   program allocates as code.
 
-`unsafe` is in thirty-one files of the firmware, and in two of Cada's that are linked with it. `scripts/check_unsafe.py` lists them, each with its
+`unsafe` is in thirty-two files of the firmware, and in two of Cada's that are linked with it. `scripts/check_unsafe.py` lists them, each with its
 number of uses, and fails if either changes. They hold startup, turning on and
 changing the page tables, device registers, memory that devices share, the processor's own
 registers, calls into programs, pointers from programs, the one shared state, the services of the runtime part, and
-the faces of the twenty-two cores that the firmware uses. QEMU does not model
+the faces of the twenty-three cores that the firmware uses. QEMU does not model
 caches, so the cache maintenance at startup and after loading a program is held by review alone.
 
 [`HANDBACK.md`](HANDBACK.md) lists each Rust module that handles raw pointers.
 
 **Hostile input, end to end.** `scripts/test_hostile.py` starts the released image with 160 device trees and 160
-disks that are damaged from fixed seeds, and 400 times with a disk whose backend lies: it answers another request, twice,
+disks that are damaged from fixed seeds, and 400 times with a disk whose backend lies, and 200 times with such a disk for variables: it answers another request, twice,
 never or falsely, changes the queue and the data at any time, and states sizes that make no sense. The firmware
 has to come to an end each time without a fault of its own, and give the backend no address outside
-of the pool. That is evidence for the Rust between the cores, not a proof.
+of the pool. The disk for variables, whatever it does, must not keep the guest from booting. That is evidence for the Rust between the cores, not a proof.
 
 ## After boot services
 

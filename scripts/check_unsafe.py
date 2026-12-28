@@ -53,7 +53,7 @@ ALLOWED = {
     "lean-boot-partition: calls.rs": 1,
     "lean-boot-queue/src/lib.rs": 3,
     "lean-boot-queue: calls.rs": 1,
-    "lean-boot-saved/src/lib.rs": 5,
+    "lean-boot-saved/src/lib.rs": 6,
     "lean-boot-saved: calls.rs": 1,
     "lean-boot-sha256/src/lib.rs": 3,
     "lean-boot-sha256: calls.rs": 1,
@@ -78,7 +78,7 @@ ALLOWED = {
     "lean-boot/src/processor.rs": 9,
     # Its calls into programs, the pointers they give it, and its one shared state.
     "lean-boot/src/calls.rs": 19,
-    "lean-boot/src/pointers.rs": 19,
+    "lean-boot/src/pointers.rs": 22,
     "lean-boot/src/state.rs": 1,
     # The part that stays for the operating system, which gives it pointers too.
     "lean-boot-runtime/src/part.rs": 24,
@@ -86,7 +86,7 @@ ALLOWED = {
     "lean-boot-test/src/bare_metal.rs": None,
     "lean-boot-init/src/main.rs": None,
     **{f"lean-boot-guest/src/{name}.rs": None for name in (
-        "child", "devices", "drivers", "events", "faults", "files", "guest", "handles", "images", "leave",
+        "child", "devices", "drivers", "events", "faults", "files", "guest", "handles", "images", "lasting", "leave",
         "memory", "moved", "options", "packages", "paths", "secure", "tables", "variables")},
 }
 

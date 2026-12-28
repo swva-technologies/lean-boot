@@ -79,6 +79,11 @@ after the range. -/
 def beside (at_ size start length : Nat) : Nat :=
   if at_ + size ≤ start ∨ start + length ≤ at_ then at_ else pageFrom (start + length)
 
+/-- Whether a pool is one for the disk with the variables: whole frames of 64 KiB, and two of them at least.
+The operating system maps the pool for the firmware, and its pages may be as large as a frame. -/
+def framed (start length : Nat) : Nat :=
+  if start % 65536 = 0 ∧ length % 65536 = 0 ∧ 131072 ≤ length then 1 else 0
+
 /-! ## Keys -/
 
 /-- How far the bytes of a key have come. -/
@@ -217,6 +222,8 @@ inductive Ask where
   | key (state byte : UInt64)
   /-- See `quiet`. -/
   | quiet (state : UInt64)
+  /-- See `framed`. -/
+  | framed (start length : UInt64)
 
 /-- The answer. -/
 def Ask.answer : Ask → Nat
@@ -234,5 +241,6 @@ def Ask.answer : Ask → Nat
   | .beside a b c d => Devices.beside a.toNat b.toNat c.toNat d.toNat
   | .key a b => let next := Devices.key (.of a.toNat) b.toNat; pack next.1 next.2
   | .quiet a => pack .ground (Devices.quiet (.of a.toNat))
+  | .framed a b => Devices.framed a.toNat b.toNat
 
 end LeanBoot.Spec.Devices

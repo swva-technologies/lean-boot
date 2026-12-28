@@ -80,6 +80,11 @@ def beside (at_ size start length : UInt64) : UInt64 :=
   if (at_ ≤ start ∧ size ≤ start - at_) ∨ (start ≤ at_ ∧ length ≤ at_ - start) then at_
   else if length ≤ 18446744073709551615 - start then pageFrom (start + length) else 0
 
+/-- Whether a pool is one for the disk with the variables. -/
+@[export lean_boot_area_framed]
+def framed (start length : UInt64) : UInt64 :=
+  if start % 65536 = 0 ∧ length % 65536 = 0 ∧ 131072 ≤ length then 1 else 0
+
 /-! ## Keys
 
 A state and a key are one word: the state, the character from bit 16 on, and the scan code from

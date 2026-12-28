@@ -123,6 +123,10 @@ impl<'t> Tree<'t> {
         slots[STATUS].is_none_or(|v| matches!(self.bytes(v), b"okay\0" | b"ok\0"))
     }
 
+    fn is_kept(self, slots: &Slots) -> bool {
+        slots[STATUS].is_some_and(|v| self.bytes(v) == b"reserved\0")
+    }
+
     /// The first text of a list that `known` holds.
     fn first_known(self, list: Span, known: &[(&[u8], Kind)]) -> Option<Kind> {
         let mut rest = self.bytes(list);
@@ -246,7 +250,8 @@ impl<'t> Tree<'t> {
         cells: Option<(usize, usize)>,
         out: &mut Out<'_>,
     ) -> Result<(), Refusal> {
-        if !self.in_use(slots) {
+        let used = self.in_use(slots);
+        if !used && !self.is_kept(slots) {
             return Ok(());
         }
         let kind = if slots[DEVICE_TYPE].is_some_and(|v| self.bytes(v) == b"memory\0") {
@@ -255,9 +260,18 @@ impl<'t> Tree<'t> {
             let known = slots[COMPATIBLE].and_then(|list| self.first_known(list, &DEVICES));
             match known {
                 Some(kind) => kind,
-                None => return self.windows(name, slots, cells, out),
+                None if used => return self.windows(name, slots, cells, out),
+                None => return Ok(()),
             }
         };
+        if !used {
+            if kind != Kind::Virtio {
+                return Ok(());
+            }
+            let mut finding = blank(Kind::Kept, name);
+            finding.link = self.shared(slots)?.into();
+            return self.place_all(slots, cells, finding, out);
+        }
         let mut finding = blank(kind, name);
         match kind {
             Kind::Timer => {

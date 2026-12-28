@@ -44,6 +44,7 @@ pub(crate) fn written(question: u64, [a, b, c, d]: [u64; 4]) -> Option<u64> {
         13 => key(a, b),
         14 if a == 1 => 0x17 << 32,
         14 => 0,
+        15 => u64::from(a.is_multiple_of(0x1_0000) && b.is_multiple_of(0x1_0000) && b >= 0x2_0000),
         _ => return None,
     })
 }

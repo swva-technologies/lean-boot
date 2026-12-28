@@ -6,7 +6,7 @@ use std::vec::Vec;
 use lean_boot_device::Kind;
 
 use super::console::Console;
-use super::disk::{Disk, Transfer, Work};
+use super::disk::{Disk, SMALL, Transfer, Work};
 use super::entropy::Entropy;
 use super::simulated::{Simulated, Wrong};
 use super::*;
@@ -41,7 +41,7 @@ fn a_disk_is_read_and_written() {
     ] {
         let mut device = Simulated::disk(contents.clone(), block);
         (device.most, device.configuration[2]) = (most, largest);
-        let mut disk = Disk::start(device).ok().unwrap();
+        let mut disk = Disk::start(device, true).ok().unwrap();
         assert_eq!(
             (disk.block_size(), disk.blocks()),
             (block, (3 << 20) / u64::from(block))
@@ -78,7 +78,7 @@ fn a_disk_is_read_and_written() {
 fn several_requests_are_on_their_way_at_once() {
     let mut device = Simulated::disk(bytes(1 << 20), 512);
     device.slow = true;
-    let mut disk = Disk::start(device).ok().unwrap();
+    let mut disk = Disk::start(device, true).ok().unwrap();
     let mut data = std::vec![0; 1 << 20];
     assert_eq!(finish(&mut disk, 0, Work::Read(&mut data)), Progress::Done);
     assert_eq!(data, bytes(1 << 20));
@@ -87,9 +87,38 @@ fn several_requests_are_on_their_way_at_once() {
 }
 
 #[test]
+fn a_small_area_does_one_request_at_a_time_and_needs_no_interrupt() {
+    let mut device = Simulated::new(Kind::Disk, SMALL);
+    device.data = bytes(1 << 20);
+    device.configuration = [1 << 11, 0, u32::MAX, 0, 0, 512];
+    device.offered = !(1 << 5);
+    device.slow = true;
+    let mut disk = Disk::start(device, false).ok().unwrap();
+    let mut data = std::vec![0; 1 << 18];
+    assert_eq!(finish(&mut disk, 8, Work::Read(&mut data)), Progress::Done);
+    assert_eq!(data, bytes(1 << 20)[4096..][..1 << 18]);
+    // Four requests of 64 KiB, each told of by itself.
+    assert_eq!((disk.bus().requests, disk.bus().notified), (4, 4));
+    assert_eq!(finish(&mut disk, 0, Work::Write(&data)), Progress::Done);
+    assert_eq!(finish(&mut disk, 0, Work::Flush), Progress::Done);
+    assert_eq!(disk.bus().data[..1 << 18], data);
+    // The flags of the ring of requests, which only the driver writes.
+    assert_eq!(disk.bus().load16(1024), 1);
+    disk.restart().unwrap();
+    assert_eq!(disk.bus().load16(1024), 1);
+
+    let mut disk = Disk::start(Simulated::disk(bytes(1 << 16), 512), true)
+        .ok()
+        .unwrap();
+    assert_eq!(disk.bus().load16(1024), 0);
+    let less = Simulated::new(Kind::Disk, SMALL - 4096);
+    assert!(Disk::start(less, false).is_err());
+}
+
+#[test]
 fn a_disk_that_breaks_the_rules_is_reset() {
     for wrong in [Wrong::Stranger, Wrong::TooMuch, Wrong::Twice] {
-        let mut disk = Disk::start(Simulated::disk(bytes(1 << 20), 512))
+        let mut disk = Disk::start(Simulated::disk(bytes(1 << 20), 512), true)
             .ok()
             .unwrap();
         disk.bus().wrong = wrong;
@@ -116,7 +145,7 @@ fn a_disk_that_breaks_the_rules_is_reset() {
 #[test]
 fn an_error_ends_the_work_and_not_the_disk() {
     for wrong in [Wrong::Error, Wrong::TooLittle] {
-        let mut disk = Disk::start(Simulated::disk(bytes(1 << 20), 512))
+        let mut disk = Disk::start(Simulated::disk(bytes(1 << 20), 512), true)
             .ok()
             .unwrap();
         disk.bus().wrong = wrong;
@@ -138,7 +167,7 @@ fn a_device_that_does_not_fit_is_left_alone() {
     let fails = |change: fn(&mut Simulated)| {
         let mut device = Simulated::disk(bytes(1 << 16), 512);
         change(&mut device);
-        Disk::start(device).err()
+        Disk::start(device, true).err()
     };
     assert_eq!(
         fails(|d| d.offered = u64::MAX ^ 1 << 32),
@@ -158,7 +187,7 @@ fn a_device_that_does_not_fit_is_left_alone() {
 
 #[test]
 fn a_disk_that_changes_its_size_is_not_used_again() {
-    let mut disk = Disk::start(Simulated::disk(bytes(1 << 16), 512))
+    let mut disk = Disk::start(Simulated::disk(bytes(1 << 16), 512), true)
         .ok()
         .unwrap();
     disk.bus().configuration[0] += 1;
@@ -252,7 +281,7 @@ fn a_wild_device_does_no_harm() {
     for seed in 0..1000 {
         let mut device = Simulated::disk(bytes(1 << 15), 512);
         device.wrong = Wrong::Wild(seed);
-        let Ok(mut disk) = Disk::start(device) else {
+        let Ok(mut disk) = Disk::start(device, true) else {
             continue;
         };
         let mut data = std::vec![0; 5000 / 512 * 512];

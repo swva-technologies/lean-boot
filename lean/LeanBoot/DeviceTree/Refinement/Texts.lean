@@ -159,6 +159,11 @@ theorem is_smc :
       is t.view (span p len) "smc" := by
   same_is "smc"
 
+theorem is_reserved :
+    (is% t p len "reserved") =
+      is t.view (span p len) "reserved" := by
+  same_is "reserved"
+
 theorem is_reserved_memory :
     (is% t p len "reserved-memory") =
       is t.view (span p len) "reserved-memory" := by

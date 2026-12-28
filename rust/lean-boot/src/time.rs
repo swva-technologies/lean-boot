@@ -119,6 +119,19 @@ pub(crate) fn nap(events: &mut Events, clock: &mut Clock, devices: &mut Devices,
     true
 }
 
+/// The same for a device that gives no interrupt: it sleeps for a tenth of a millisecond at most, and
+/// then somebody looks at the device again.
+pub(crate) fn doze(
+    events: &mut Events,
+    clock: &mut Clock,
+    devices: &mut Devices,
+    end: u64,
+) -> bool {
+    let now = processor::now();
+    let soon = now.saturating_add(clock.ticks(1, 10_000));
+    now < end && (nap(events, clock, devices, soon.min(end)) || processor::now() < end)
+}
+
 /// Handles an interrupt. It is called with interrupts masked.
 pub(crate) extern "C" fn interrupted() {
     let level = with(|s| {

@@ -131,6 +131,12 @@ def inUse (t : @& Input n) (m : @& Mem w) : Bool :=
   let p := start v
   v == 0 || is% t p (length v) "okay" || is% t p (length v) "ok"
 
+/-- Whether the innermost node is reserved. -/
+def isKept (t : @& Input n) (m : @& Mem w) : Bool :=
+  let v := value m 3
+  let p := start v
+  v != 0 && is% t p (length v) "reserved"
+
 /-- Entry `i` of the innermost node's `interrupts`: twice its number, and 1 more if it is
 edge-triggered. 0 if it makes no sense. -/
 def interrupt (t : @& Input n) (m : @& Mem w) (i : UInt64) : UInt64 :=
@@ -239,6 +245,19 @@ def windows (t : @& Input n) (m : Mem w) : Mem w :=
   if v = 0 ∨ handle = 0 ∨ handle = 4294967296 ∨ own = 0 ∨ root = 0 then put m 0 0
   else ranged t (finding m 12 0 0 handle) v (own / 4) (root / 4 * 4 + own % 4)
 
+/-- Adds the registers of a reserved child of the root, if that is a virtio device. -/
+def describeKept (t : @& Input n) (m : Mem w) : Mem w :=
+  let v := value m 5
+  let p := start v
+  if v != 0 && is% t p (length v) "memory" then put m 0 0
+  else
+    let m := firstKnown t m (device t)
+    if word m 13 = 9 then
+      let c := word m 6
+      let link := shared t m
+      if link = 4294967296 then m else placed t (finding m 13 0 0 link) c
+    else put m 0 0
+
 /-- Adds what a child of the root describes. -/
 def describe (t : @& Input n) (m : Mem w) : Mem w :=
   if inUse t m then
@@ -268,6 +287,7 @@ def describe (t : @& Input n) (m : Mem w) : Mem w :=
           if i = 0 ∨ link = 4294967296 then m
           else placed t (finding m 9 (i / 2) (i % 2) link) c
         else placed t (finding m kind 0 0 0) c
+  else if isKept t m then describeKept t m
   else put m 0 0
 
 /-- Adds what a child of `/reserved-memory` describes. -/

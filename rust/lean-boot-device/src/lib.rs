@@ -208,6 +208,13 @@ pub fn holds(outer: (u64, u64), inner: (u64, u64)) -> bool {
     calls::inside(inner.0, inner.1, outer.0, outer.1) == 1
 }
 
+/// Whether a pool, given by its first address and its length, is one for the disk with the
+/// variables: whole frames of 64 KiB, and two of them at least.
+#[must_use]
+pub fn framed((start, length): (u64, u64)) -> bool {
+    calls::framed(start, length) == 1
+}
+
 /// Finds a place of whole pages for `size` bytes in a pool, that touches none of the ranges
 /// in `taken`. All are given by their first address and their length.
 #[must_use]

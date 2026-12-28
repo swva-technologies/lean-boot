@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Starts the released firmware with device trees and disks that are damaged from fixed seeds, and
-with a disk whose backend lies. Whatever they hold, the firmware must come to an end without a
+with a disk whose backend lies, for programs or for variables. Whatever they hold, the firmware must come to an end without a
 fault of its own. Every other start has Secure Boot, with a signed list on the disks. With words, it
 runs only the kinds whose names hold one of them. With `--seed N`, only that seed."""
 
@@ -17,13 +17,15 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 
 import disk_images
+import kept_disk
 import secure_boot
 from hostile_disk import HostileDisk
 from rust_tools import firmware, llvm, run
-from test_firmware import (ALLOWED, BOARD, HIDDEN, KEPT, KEYS, OWN_TREE, POOL, RAM, SMALL, allowed_later, attach_volumes,
+from test_firmware import (ALLOWED, BOARD, HIDDEN, KEPT, KEYS, OWN_POOL, OWN_TREE, POOL, RAM, SMALL, allowed_later, attach_volumes,
                            tiny, tree)
 
 BASE = 0x4400_0000
@@ -92,7 +94,7 @@ def damaged_disks(seed):
 class Machine:
     """A machine with the firmware, and what became of it."""
 
-    def __init__(self, image, here, tree, more, patience, may_sleep=False):
+    def __init__(self, image, here, tree, more, patience, may_sleep=False, first=()):
         (here / "stub").write_bytes(struct.pack("<4I3Q", 0x58000080, 0x580000A1, 0x580000C4, 0xD61F0080,
                                                 OWN_TREE, 0, BASE))
         (here / "tree").write_bytes(tree)
@@ -104,7 +106,7 @@ class Machine:
             [*board, "-kernel", str(here / "stub"), "-qmp", f"unix:{here}/control",
              "-device", f"loader,file={image},addr={BASE:#x},force-raw=on",
              "-device", f"loader,file={here}/tree,addr={OWN_TREE:#x},force-raw=on",
-             "-device", "virtio-rng-device", *more],
+             *first, "-device", "virtio-rng-device", *more],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         began, started = time.monotonic(), None
         self.asleep, self.stream = False, None
@@ -234,12 +236,62 @@ def with_backend(image, size, seed):
         return wrong, outcome(machine), said
 
 
+def odd_variables(seed):
+    """A disk for variables as somebody might make it who knows the format: with odd variables, or with odd numbers in the
+    copies, whose checksums are right. The mark is damaged only now and then."""
+    numbers = random.Random(seed)
+    everywhere = bytes.fromhex("61dfe48bca93d211aa0d00e098032b8c")
+    copies = []
+    for number in numbers.sample([0, 1, 2, (1 << 63) - 1, 1 << 63, (1 << 64) - 1], 2):
+        variables = [(everywhere, name, numbers.choice([7, 7, 7, 3, 6, 0, 1 << 63 | 7]),
+                      numbers.randbytes(numbers.choice([0, 1, 2, 2, 6, 60, 4000])))
+                     for name in numbers.sample(["BootNext", "BootOrder", "Boot0000", "Boot0001", "SecureBoot", "SetupMode",
+                                                 "BootCurrent", "OsIndicationsSupported", "", "a" * 600], 6)]
+        copy = kept_disk.copied(number, variables)
+        if numbers.randrange(2):
+            words = bytearray(copy[8:])
+            for _ in range(numbers.randint(1, 3)):
+                at = 8 * numbers.randrange(min(len(words) // 8, 40))
+                words[at:at + 8] = struct.pack("<Q", numbers.choice(
+                    [0, 1, 7, 8186, 8189, 8192, 1 << 61, 1 << 63, (1 << 64) - 1, numbers.getrandbits(64)]))
+            copy = struct.pack("<Q", zlib.crc32(words)) + words
+        copies.append(copy)
+    disk = kept_disk.saved(*copies)
+    return damage(numbers, disk, [(0, 32)]) if numbers.randrange(8) == 0 else disk
+
+
+def with_variables(image, size, seed):
+    """A disk for variables that lies, with odd ones on it. The other disk is good, so the guest must boot."""
+    contents = disk_images.gpt([disk_images.volume(12, 3000, files())])
+    with tempfile.TemporaryDirectory() as directory:
+        here = pathlib.Path(directory)
+        disk = HostileDisk(here / "disk", odd_variables(seed), seed, OWN_POOL)
+        # There are few requests, so the lies come early, and most of these disks say what they are.
+        disk.honest %= 8
+        disk.shape = disk.shape if seed % 4 == 0 else {}
+        good = tree((HIDDEN, 4096), devices=2, pool=POOL, own={"pools": [OWN_POOL]})
+        machine = Machine(image, here, good, attach_volumes(here, [(contents, 512)]), PATIENCE, first=[
+            "-object", "memory-backend-memfd,id=ram,size=1G,share=on", "-machine", "memory-backend=ram",
+            "-chardev", f"socket,id=d,path={here}/disk", "-device", "vhost-user-blk,chardev=d"])
+        disk.thread.join(5)
+        wrong = verdict(machine, size)
+        if wrong is None and "it came back with" not in machine.said:
+            wrong = "the guest does not boot"
+        if disk.outside:
+            wrong = f"the firmware names memory outside of the pool: {disk.outside}"
+        if disk.problem:
+            wrong = f"the test's own backend failed: {disk.problem}"
+        used = "variables are read" if re.search(r"variables at \S+, ", machine.said) else "variables are not used"
+        return wrong, used, f"{machine.said}{disk.served} requests, {disk.shape}, lies: {disk.lies}\n"
+
+
 # Each kind, how many seeds it has, and what has to come of some of them, so that the damage is
 # neither too much nor too little to say anything.
 KINDS = [
     ("damaged device trees", with_tree, 160, {"a program ran", "refused to start", "nothing to boot"}),
     ("damaged disks", with_disks, 160, {"a program ran", "nothing to boot"}),
     ("a disk that lies", with_backend, 400, {"a program ran", "nothing to boot"}),
+    ("a disk for variables that lies", with_variables, 200, {"variables are read", "variables are not used"}),
 ]
 
 

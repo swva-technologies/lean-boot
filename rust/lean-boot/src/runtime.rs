@@ -13,6 +13,7 @@ use lean_boot_uefi::files::Time;
 use lean_boot_uefi::tables::{MemoryAttributes, RuntimeServices};
 use lean_boot_uefi::{Address, Status};
 
+use crate::kept;
 use crate::pointers::Reach;
 use crate::processor;
 use crate::secure_boot;
@@ -100,17 +101,24 @@ pub(crate) fn load(
     own.hooks = hooks();
     own.psci = start::psci();
     own.variables.start();
-    let supported = INDICATIONS.to_le_bytes();
-    write(own, variables::INDICATIONS_SUPPORTED, &supported)?;
-    if let Some(list) = secure_boot::list(reach) {
-        write(own, variables::SECURE_BOOT, &[1])?;
-        write(own, variables::SETUP_MODE, &[0])?;
-        // Without bytes there would be nothing to set.
-        if !list.is_empty() {
-            allowed(own, list)?;
-        }
-    }
     Ok((data, own))
+}
+
+/// Takes away the variables that only the firmware may write. A disk can have such, from somebody else.
+pub(crate) fn forget_own(own: &mut Own) {
+    variables::forget_own(&mut own.variables);
+}
+
+/// Sets the variables by which the firmware says what it is and does. None of them is there.
+pub(crate) fn declare(s: &mut State) -> Result<(), Status> {
+    let supported = INDICATIONS.to_le_bytes();
+    write(s.own, variables::INDICATIONS_SUPPORTED, &supported)?;
+    if secure_boot::list(&s.reach).is_some() {
+        write(s.own, variables::SECURE_BOOT, &[1])?;
+        write(s.own, variables::SETUP_MODE, &[0])?;
+        secure_boot::show(s)?;
+    }
+    Ok(())
 }
 
 /// Sets a variable of UEFI's own that programs can only read. Without bytes it goes away.
@@ -241,7 +249,7 @@ extern "efiapi" fn set_variable(
         size,
         data,
     };
-    serve(|s| variables::set(&mut s.own.variables, &s.reach, ask))
+    serve(|s| kept::change(s, |s| variables::set(&mut s.own.variables, &s.reach, ask)))
 }
 
 /// `QueryVariableInfo`.
