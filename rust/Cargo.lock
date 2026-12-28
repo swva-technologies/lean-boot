@@ -138,6 +138,13 @@ name = "lean-boot-sha256"
 version = "0.12.0"
 
 [[package]]
+name = "lean-boot-signature"
+version = "0.12.0"
+dependencies = [
+ "lean-boot-sha256",
+]
+
+[[package]]
 name = "lean-boot-test"
 version = "0.12.0"
 dependencies = [

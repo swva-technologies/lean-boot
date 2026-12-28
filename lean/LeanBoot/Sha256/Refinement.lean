@@ -967,7 +967,7 @@ theorem Held.progress {l : List UInt8} {m : Mem w} (h : Held l m) :
 
 theorem finish_did {l : List UInt8} {m : Mem w} (h : Held l m) :
     (∀ i < 4, (finish m).read i = (digest l).word i) ∧
-      (∀ j, 17 ≤ j → (finish m).read j = m.read j) ∧ (finish m).rounds ≤ m.rounds + 64 := by
+      (∀ j, 17 ≤ j → (finish m).read j = m.read j) ∧ (finish m).rounds = m.rounds + if 56 ≤ l.length % 64 then 64 else 32 := by
   have lw : m.word 12 = .ofNat l.length := by rw [Mem.word_eq]; exact h.length
   have lp : (UInt64.ofNat l.length &&& 63).toNat = l.length % 64 := by
     rw [UInt64.toNat_and]
@@ -986,7 +986,8 @@ theorem finish_did {l : List UInt8} {m : Mem w} (h : Held l m) :
   have two : ∃ c, At (l ++ [0x80]) c (if 56 ≤ p then compress (place m p 0x80) else place m p 0x80) ∧
       (pad l).length = 64 * c + 64 ∧ l.length + 1 ≤ 64 * c + 56 ∧
       (∀ j, 17 ≤ j → (if 56 ≤ p then compress (place m p 0x80) else place m p 0x80).read j = m.read j) ∧
-      (if 56 ≤ p then compress (place m p 0x80) else place m p 0x80).rounds ≤ m.rounds + 32 := by
+      (if 56 ≤ p then compress (place m p 0x80) else place m p 0x80).rounds =
+        m.rounds + if 56 ≤ l.length % 64 then 32 else 0 := by
     by_cases c : 56 ≤ p
     · have c' := p56.mp c
       have e := d.1.next (by rw [len]; omega)
@@ -994,13 +995,13 @@ theorem finish_did {l : List UInt8} {m : Mem w} (h : Held l m) :
       refine ⟨l.length / 64 + 1, ?_, by omega, by omega, fun j hj => ?_, ?_⟩
       · rw [ite_eq_left c]; exact e.1
       · rw [ite_eq_left c, e.2.1 j (by omega), d.2.1 j (by omega)]
-      · rw [ite_eq_left c, e.2.2, d.2.2]; omega
+      · rw [ite_eq_left c, e.2.2, d.2.2, ite_eq_left c']
     · have c' := mt p56.mpr c
       rw [ite_eq_left (by omega)] at pl
       refine ⟨l.length / 64, ?_, by omega, by omega, fun j hj => ?_, ?_⟩
       · rw [ite_eq_right c]; exact d.1
       · rw [ite_eq_right c, d.2.1 j (by omega)]
-      · rw [ite_eq_right c, d.2.2]; omega
+      · rw [ite_eq_right c, d.2.2, ite_eq_right c']; rfl
   generalize (if 56 ≤ p then compress (place m p 0x80) else place m p 0x80) = m₁ at two ⊢
   obtain ⟨c, at₁, total, room, same, work⟩ := two
   -- What is padded is this message, zeros and the length.
@@ -1063,7 +1064,7 @@ theorem finish_did {l : List UInt8} {m : Mem w} (h : Held l m) :
     iterate 4 rw [ite_eq_right (by omega)]
     rw [f.2.1 j (by omega), same₂ j hj]
   · simp only [Mem.rounds_put]
-    rw [f.2.2, work₂]; omega
+    rw [f.2.2, work₂, work]; split <;> rfl
 
 /-! ## The linked calls -/
 
@@ -1145,7 +1146,7 @@ theorem finish_kept {l : List UInt8} {m : Mem w} (h : Held l m) (z : m.rounds = 
   have d := finish_did h
   rw [z, Nat.zero_add] at d
   unfold finishCall
-  exact ⟨List.map_congr_left fun j hj => d.1 j (List.mem_range.mp hj), d.2.2⟩
+  exact ⟨List.map_congr_left fun j hj => d.1 j (List.mem_range.mp hj), by rw [d.2.2]; split <;> decide⟩
 
 /-- The linked call `lean_boot_sha256_finish` beside its specification. Its input is the message, which the
 words hold, and what the other words hold. -/

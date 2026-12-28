@@ -27,6 +27,7 @@ members = [
     "lean-boot-queue",
     "lean-boot-runtime",
     "lean-boot-sha256",
+    "lean-boot-signature",
     "lean-boot-test",
     "lean-boot-tree",
     "lean-boot-uefi",
