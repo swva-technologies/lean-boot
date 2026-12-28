@@ -18,6 +18,7 @@ import tempfile
 import zipfile
 
 import distributions
+import rust_tools
 import slh_dsa
 
 RUST = pathlib.Path(__file__).resolve().parent.parent / "rust"
@@ -104,6 +105,7 @@ def main():
     # A signature of another size has no place in the core's input, which begins with 7,856 bytes of one.
     whole = [one for one in cases if len(one[1]) == slh_dsa.SIGNATURE]
     whole += [own_case()] if slow else []
+    rust_tools.fetch()
     with tempfile.NamedTemporaryFile() as file:
         file.write(b"".join(case(*one) for one in whole))
         file.flush()
