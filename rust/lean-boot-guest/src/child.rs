@@ -63,7 +63,7 @@ pub(crate) fn run(part: u64) -> Status {
     }
 }
 
-fn own(image: Handle) -> Address {
+pub(crate) fn own(image: Handle) -> Address {
     let mut own = 0;
     let _ = call!(handle_protocol(image, at(&LOADED_IMAGE), at(&raw mut own)));
     own

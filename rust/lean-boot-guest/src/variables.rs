@@ -7,6 +7,7 @@ use lean_boot_uefi::{Address, Guid, Status};
 use crate::devices::text;
 use crate::guest::{NOWHERE, at, call, conclude, run, same};
 use crate::memory::pool;
+use crate::secure;
 
 /// Whose the variables are that UEFI gives a meaning.
 pub(crate) const GLOBAL: Guid = Guid::new(
@@ -149,6 +150,8 @@ fn refused() {
         same!(set_raw(name, vendor, attributes, size, data), said);
     }
     // The firmware's own.
+    secure::protected();
+    same!(get::<1>("SecureBoot", &GLOBAL).0, MISSING);
     for name in ["BootCurrent", "OsIndicationsSupported"] {
         same!(set(name, &GLOBAL, BOTH, b"xx"), Status::WRITE_PROTECTED);
     }

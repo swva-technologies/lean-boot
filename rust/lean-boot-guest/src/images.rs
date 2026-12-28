@@ -102,15 +102,15 @@ pub(crate) fn test(options: &Options) -> Status {
 }
 
 /// A copy of the file, with some bytes of it changed.
-struct Copy {
-    file: Address,
-    length: u64,
+pub(crate) struct Copy {
+    pub(crate) file: Address,
+    pub(crate) length: u64,
     /// Where its headers are.
-    headers: Address,
+    pub(crate) headers: Address,
 }
 
 impl Copy {
-    fn new(options: &Options) -> Self {
+    pub(crate) fn new(options: &Options) -> Self {
         // It need not be aligned.
         let (_, block) = pool(2, options.length.saturating_add(1));
         let file = block.saturating_add(1);
@@ -125,7 +125,7 @@ impl Copy {
 
     /// The status of loading the file as it is now, after changing bytes at an offset from its
     /// headers, which are then put back.
-    fn with(&self, offset: u64, value: [u8; 2]) -> Status {
+    pub(crate) fn with(&self, offset: u64, value: [u8; 2]) -> Status {
         let place = self.headers.saturating_add(offset);
         let old: [u8; 2] = read(place);
         write(place, value);
@@ -137,12 +137,12 @@ impl Copy {
         status
     }
 
-    fn free(self) {
+    pub(crate) fn free(self) {
         same!(call!(free_pool(self.file.saturating_sub(1))), DONE);
     }
 }
 
-fn byte4(at: Address) -> u32 {
+pub(crate) fn byte4(at: Address) -> u32 {
     u32::from_le_bytes(read(at))
 }
 

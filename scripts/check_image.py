@@ -9,6 +9,7 @@ import struct
 import sys
 import tempfile
 
+import secure_boot
 from rust_tools import build, firmware, llvm, run
 
 # A name in Rust's allocation interface, in the `alloc` crate, or in C's or Lean's.
@@ -31,7 +32,8 @@ def problems(elf, image):
                  "lean_boot_disk_refusal", "lean_boot_crc32", "lean_boot_gpt_entries",
                  "lean_boot_fat_follow", "lean_boot_names_next", "lean_boot_variables_set",
                  "lean_boot_boot_attempt", "lean_boot_option_read", "lean_boot_clock_date",
-                 "lean_boot_hii_string", "lean_boot_blocks_offset", "cada_heap_alloc"]:
+                 "lean_boot_hii_string", "lean_boot_blocks_offset", "cada_heap_alloc",
+                 "lean_boot_authenticode_places", "lean_boot_sha256_update", "lean_boot_hashes_allow"]:
         if not any(core in name for name in names):
             yield f"the firmware has no {core}: its symbols are missing, or a core is"
     for name in names:
@@ -52,6 +54,16 @@ def problems(elf, image):
         yield "the file holds the page tables, so something beside them is not zero"
     if not found_at_zero(elf):
         yield "the header is not at the start of the image"
+
+
+def page_problems(image):
+    """What is wrong with the page for the programs that may start. `secure_boot.py` finds it by its mark,
+    and the image that is released allows every program."""
+    try:
+        if secure_boot.filled(image.read_bytes(), b"") != image.read_bytes():
+            yield "the image comes with a list of programs"
+    except ValueError as problem:
+        yield str(problem)
 
 
 def runtime_problems(image):
@@ -81,7 +93,7 @@ def found_at_zero(elf):
 
 def main():
     elf, image = firmware()
-    found = [*problems(elf, image), *runtime_problems(image)]
+    found = [*problems(elf, image), *page_problems(image), *runtime_problems(image)]
     for problem in found:
         print(problem, file=sys.stderr)
     size = struct.unpack_from("<Q", image.read_bytes(), 16)[0]

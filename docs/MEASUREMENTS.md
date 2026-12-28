@@ -471,3 +471,31 @@ Beside the 77 to 82 million for hashing a boot loader, these do not count.
 Both versions give the specification's answers to 7,185 questions about files and 1,939 about lists. The files have every kind of header, are cut
 at the places that matter, and state signatures that fit and that do not. The lists are whole, damaged in each field of the header, or
 of another size than they say.
+
+## Secure Boot (version 0.12.0)
+
+Each image has a list with one hash, that of the distribution's shim. The numbers are taken as those of version 0.9.0.
+
+| Until the first program | Debian 13 | Ubuntu 24.04 | Fedora 45 |
+|---|---|---|---|
+| Instructions, without a list | 8,413,498 | 8,217,335 | 8,349,486 |
+| Instructions, with Secure Boot | 90,261,089 | 85,137,121 | 89,880,221 |
+| Accesses of device registers without the debug console, both | 281 | 289 | 277 |
+
+The budget with Secure Boot is 113,000,000 instructions, about 25 % above the most (D73). The one without it stays (D61).
+
+| Until the end of boot services | Debian 13 | Ubuntu 24.04 | Fedora 45 |
+|---|---|---|---|
+| Instructions, without a list | 7,261,745,652 | 3,850,883,880 | 3,354,529,623 |
+| Instructions, with Secure Boot | 14,503,584,107 | 10,847,880,026 | 11,675,699,633 |
+| Entries in the memory map, at most, with Secure Boot | 32 | 32 | 45 |
+
+The firmware's check is about 80 million of that. The rest, 7 to 8 thousand million, comes after shim has started: with Secure Boot on, shim and GRUB check the signatures of
+GRUB and of the kernel by their own code.
+
+| | Version 0.11.2 | Version 0.12.0 |
+|---|---|---|
+| Image file | 518,736 bytes | 531,024 bytes |
+| Memory, `image_size` | 1,704 KiB | 1,716 KiB |
+
+Both are within the budgets. One page of the file is the list's.

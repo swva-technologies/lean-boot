@@ -39,6 +39,7 @@ PAGES = "lean/LeanBoot/Mapping/Impl.lean"
 FACE_CALLS = "rust/lean-boot-tree/build.rs"
 START = "rust/lean-boot/src/start.rs"
 IMAGES = "rust/lean-boot/src/images.rs"
+SECURE = "rust/lean-boot/src/secure_boot.rs"
 DISK = "rust/lean-boot/src/virtio/disk.rs"
 DATES = "rust/lean-boot/src/dates.rs"
 VIRTIO = "rust/lean-boot/src/virtio.rs"
@@ -464,6 +465,22 @@ CASES = [
     ("a machine that does not start, in a test with hostile input",
      replace("scripts/test_hostile.py", '"virtio-rng-device"', '"no-such-device"'),
      hostile("a disk that lies", 0), "QEMU itself failed"),
+    ("a program that is not checked",
+     replace(IMAGES, "    let file = secure_boot::check(s, file)?;\n", ""),
+     firmware("a list of other"), "FAILED  a list of other programs"),
+    ("a program that is checked in the memory of its caller",
+     replace(IMAGES, "secure_boot::list(&s.reach).is_some()", "secure_boot::list(&s.reach).is_some_and(<[u8]>::is_empty)"),
+     firmware("with Secure Boot"), "secure.rs:"),
+    ("a program with the bytes that were not hashed",
+     replace(SECURE, "        unhashed.fill(0);\n", "        let _ = unhashed;\n"), firmware("with Secure Boot"), "secure.rs:"),
+    ("a list that is larger than its page and allows everything",
+     replace(SECURE, "    Some(list.flatten().unwrap_or_default())", "    list.flatten()"),
+     firmware("larger than its page"), "FAILED  a list that is larger than its page"),
+    ("a variable of Secure Boot that programs can write",
+     replace("rust/lean-boot-runtime/src/services.rs", "vendor == vendor_of(SECURITY_DATABASE) &&", "false &&"),
+     firmware("with Secure Boot"), "secure.rs:"),
+    ("an image that comes with a list",
+     replace(START, '    ".zero {rest}",\n', '    ".byte 1; .zero {rest} - 1",\n'), IMAGE, "comes with a list"),
     ("a file that is too large",
      append(START, "#[used]\nstatic PLANTED: [u8; 200_000] = [1; 200_000];\n"), IMAGE, "bytes, and 655360 are agreed"),
     ("too much memory",
@@ -473,6 +490,10 @@ CASES = [
      costly(MANAGER, "    let mut failed = 0;\n",
             "    for round in 0..3_000_000u32 {\n        core::hint::black_box(round);\n    }\n    let mut failed = 0;\n"),
      BUDGETS, "too many instructions"),
+    ("a program that is hashed twice",
+     costly(SECURE, "    let hash = lean_boot_sha256::of_all(&pieces);\n",
+            "    let hash = lean_boot_sha256::of_all(&pieces);\n    core::hint::black_box(lean_boot_sha256::of_all(&pieces));\n"),
+     BUDGETS, "with Secure Boot: too many instructions"),
     ("a start that asks devices too often",
      costly(DATES, "registers.write(CONTROL, 1);", "(0..500).for_each(|_| registers.write(CONTROL, 1));"),
      BUDGETS, "too many accesses of device registers"),

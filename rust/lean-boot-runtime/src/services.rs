@@ -29,6 +29,14 @@ pub const GLOBAL: Guid = Guid::new(
     [0xaa, 0x0d, 0x00, 0xe0, 0x98, 0x03, 0x2b, 0x8c],
 );
 
+/// `EFI_IMAGE_SECURITY_DATABASE`: whose the lists of Secure Boot are.
+pub const SECURITY_DATABASE: Guid = Guid::new(
+    0xd719_b2cb,
+    0x3d3a,
+    0x4596,
+    [0xa3, 0xbc, 0xda, 0xd0, 0x0e, 0x67, 0x65, 0x6f],
+);
+
 /// The bytes of a name in UCS-2.
 macro_rules! name {
     ($text:literal) => {{
@@ -59,6 +67,30 @@ pub const BOOT_NEXT: &[u8] = name!(b"BootNext");
 pub const BOOT_ORDER: &[u8] = name!(b"BootOrder");
 /// `OsIndicationsSupported`.
 pub const INDICATIONS_SUPPORTED: &[u8] = name!(b"OsIndicationsSupported");
+
+/// `SecureBoot`: whether only programs that are allowed start.
+pub const SECURE_BOOT: &[u8] = name!(b"SecureBoot");
+/// `SetupMode`: whether anybody may change the keys.
+pub const SETUP_MODE: &[u8] = name!(b"SetupMode");
+/// `db`: what is allowed.
+pub const ALLOWED: &[u8] = name!(b"db");
+
+/// Whether only the firmware may write a variable. No key of UEFI's Secure Boot is ever accepted, and
+/// neither is a list, so those are among them.
+fn is_own(vendor: Vendor, name: &[u8]) -> bool {
+    let (platform, exchange) = (name!(b"PK"), name!(b"KEK"));
+    let global: [&[u8]; 6] = [
+        BOOT_CURRENT,
+        INDICATIONS_SUPPORTED,
+        SECURE_BOOT,
+        SETUP_MODE,
+        platform,
+        exchange,
+    ];
+    let lists: [&[u8]; 4] = [ALLOWED, name!(b"dbx"), name!(b"dbt"), name!(b"dbr")];
+    vendor == vendor_of(GLOBAL) && global.contains(&name)
+        || vendor == vendor_of(SECURITY_DATABASE) && lists.contains(&name)
+}
 
 /// The vendor that a GUID names.
 #[must_use]
@@ -265,8 +297,7 @@ pub fn set<const W: usize>(
     }
     let name = length.ok_or(Status::OUT_OF_RESOURCES)?;
     let name = name_bytes(memory, ask.name, name)?;
-    let own = [BOOT_CURRENT, INDICATIONS_SUPPORTED].contains(&name);
-    if own && vendor == vendor_of(GLOBAL) {
+    if is_own(vendor, name) {
         return Err(Status::WRITE_PROTECTED);
     }
     let data = if ask.size == 0 {

@@ -3,7 +3,7 @@
 """Boots the disk images of distributions, as they were released, up to a login prompt. With words,
 it boots only those whose names hold one of them. With `--confined`, it boots them on a machine that is
 closer to Odo's: its devices reach one area of RAM and nothing else, the device tree says so, and the
-interrupts of the devices are by level."""
+interrupts of the devices are by level. The firmware there has Secure Boot, with a list of one hash."""
 
 import dataclasses
 import hashlib
@@ -19,6 +19,7 @@ import urllib.request
 
 import device_tree
 import refusing_qemu
+import secure_boot
 from device_tree import Node, cells, wide
 from rust_tools import RUST, firmware
 from test_firmware import QEMU, RAM
@@ -38,11 +39,13 @@ HANDLE = 0x7001
 
 @dataclasses.dataclass(frozen=True)
 class Release:
-    """A disk image: where it is, its SHA-256, the area for its devices on a machine that confines them,
-    and what must be printed on the way to its prompt."""
+    """A disk image: where it is, its SHA-256, the hash of its `BOOTAA64.EFI`, as the firmware prints it,
+    the area for its devices on a machine that confines them, and what must be printed on the way to its
+    prompt."""
     name: str
     source: str
     digest: str
+    program: str
     area: tuple
     wanted: tuple
 
@@ -50,18 +53,30 @@ class Release:
 # Shim leaves its table for the kernel, and GRUB puts the name of the kernel into its command line.
 WANTED = (r"\\EFI\\BOOT\\BOOTAA64\.EFI starts", r"efi: EFI v2\.11 by lean-boot", r"MOKvar=",
           r"command line: BOOT_IMAGE=", r" login: ")
+# What Linux says when it finds that Secure Boot is on.
+SECURED = r"[Ss]ecure boot enabled"
 # What is in these directories never changes, and they are kept for years.
 RELEASES = [
     Release("Debian 13", "https://cloud.debian.org/images/cloud/trixie/20261217-2695/"
             "debian-13-generic-arm64-20261217-2695.qcow2",
-            "0ed8a8ff784d9757c02a34b0208248996b4732fa3e63708c6a0f2bf17734f1eb", WINDOW, WANTED),
+            "0ed8a8ff784d9757c02a34b0208248996b4732fa3e63708c6a0f2bf17734f1eb",
+            "1305814eb51c89920a7e3929a2a233a66fb1f780d4818f87aa0650a70bd753dc", WINDOW, WANTED),
     Release("Ubuntu 24.04", "https://cloud-images.ubuntu.com/minimal/releases/noble/release-20261211/"
             "ubuntu-24.04-minimal-cloudimg-arm64.img",
-            "7796da5675bf13d2a9b7308b51b655433c4d405b5740994c75bab60ecb72b200", POOL, WANTED),
+            "7796da5675bf13d2a9b7308b51b655433c4d405b5740994c75bab60ecb72b200",
+            "9fb0e9b7570f5f2304b4668063e8cfc811fa6cc50c1226a5f9ac7f708d35fea9", POOL, WANTED),
     Release("Fedora 45", "https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/aarch64/images/"
             "Fedora-Cloud-Base-Generic-45-1.4.aarch64.qcow2",
-            "1632acc8bc14d45b6c9596a0acc71b070d3748d1abdcf1a519be5c983bb0286c", WINDOW, WANTED),
+            "1632acc8bc14d45b6c9596a0acc71b070d3748d1abdcf1a519be5c983bb0286c",
+            "b133efe85567e402e1aae1fd5ac11ec2f74d82bd4cacbd1a860522092b5b11cb", WINDOW, WANTED),
 ]
+
+
+def allowing(image, program, here):
+    """A copy of the image with Secure Boot, that starts only the program with this hash."""
+    made = here / "image"
+    made.write_bytes(secure_boot.filled(image.read_bytes(), secure_boot.listed([bytes.fromhex(program)])))
+    return made
 
 
 def fetch(release):
@@ -130,12 +145,15 @@ def confined(image, here, options, reach, area):
             "-device", f"loader,file={here}/tree,addr={TREE_AT:#x},force-raw=on"]
 
 
-def boot(image, disk, wanted, reach=None, area=None):
+def boot(image, disk, wanted, reach=None, area=None, program=None):
     """Boots a disk, whose file stays as it is, until all that is wanted was printed. Gives what is
     missing, what came out of both consoles and of QEMU itself, and the seconds it took. The devices
-    reach all of RAM or what is given, and the tree names the area that is given."""
+    reach all of RAM or what is given, and the tree names the area that is given. With the hash of a program,
+    the firmware starts no other."""
     with tempfile.TemporaryDirectory() as directory:
         here = pathlib.Path(directory)
+        if program:
+            image = allowing(image, program, here)
         options = ["-serial", f"file:{here}/serial", "-chardev", f"file,id=c,path={here}/console",
                    "-device", "virtio-serial-device", "-device", "virtconsole,chardev=c", "-device", "virtio-rng-device",
                    "-drive", f"if=none,id=d,file={disk},format=qcow2,snapshot=on",
@@ -175,7 +193,9 @@ def main():
         print("ok      the devices refuse other addresses" if refused else f"FAILED  nothing is refused: {said}")
     for release in listed:
         area = release.area if confine else None
-        missing, said, seconds = boot(image, fetch(release), release.wanted, area, area)
+        # The boot loader and Linux see Secure Boot in the variables.
+        wanted = [*release.wanted, *([SECURED] if confine else [])]
+        missing, said, seconds = boot(image, fetch(release), wanted, area, area, release.program if confine else None)
         # QEMU says nothing, unless a device was given an address that it cannot reach.
         if said[2]:
             missing = [*missing, "silence of QEMU"]
