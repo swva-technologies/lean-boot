@@ -7,7 +7,7 @@ import LeanSha256.Hash.Refinement
 /-!
 # SHA-256: the core keeps its promises
 
-What the functions on pairs compute is proved in the library `LeanSha256` (decision D76). The loops around them,
+What the functions on pairs compute is proved in the library `LeanSha256` (decision D77). The loops around them,
 and messages in pieces, are proved here.
 
 `starter`, `adder` and `ender` are the linked calls beside their specifications.

@@ -1663,4 +1663,113 @@ structure DecisionPromise (verify : (key signature message : List UInt8) → Boo
 
 end SecureBoot
 
+/-! ## 14. Variables that last
+
+A small disk of its own keeps the variables over a restart. It has two places for a copy of them, and the firmware
+always writes the one that it did not read. So a power cut while it writes costs the change, and not the variables.
+Whether a copy is whole is told by a checksum. That finds damage, but it is no protection against someone who writes the disk
+on purpose, so nothing about security may depend on what is there. -/
+
+namespace SavedVariables
+
+/-- What the start of a disk says. -/
+inductive Kind where
+  /-- It holds variables. -/
+  | ours
+  /-- There are zeros only. -/
+  | blank
+  /-- There is something else. -/
+  | foreign
+  deriving DecidableEq, Repr
+
+/-- The words from the start of one of the two places. The firmware looks only at so many as it has room for. -/
+abbrev Copy := Nat → UInt64
+
+/-- The two places. -/
+structure Disk where
+  /-- What is in the first. -/
+  first : Copy
+  /-- What is in the second. -/
+  second : Copy
+
+/-- What is in one of them. -/
+def Disk.copy (d : Disk) (second : Bool) : Copy := if second then d.second else d.first
+
+/-- The disk with something else in one of them. -/
+def Disk.put (d : Disk) (second : Bool) (copy : Copy) : Disk :=
+  if second then { d with second := copy } else { d with first := copy }
+
+/-- A place starts with these words. -/
+def Starts (copy : Copy) (words : List UInt64) : Prop := ∀ i, (h : i < words.length) → copy i = words[i]
+
+/-- What a variable holds, with UEFI's attributes. -/
+structure Value where
+  /-- The attributes. -/
+  attributes : UInt64
+  /-- Its bytes. -/
+  data : List UInt8
+  deriving DecidableEq, Repr
+
+/-- A call to the store. -/
+inductive Call (Name : Type) where
+  /-- Replaces a variable, or removes it if the value has no bytes. -/
+  | write (name : Name) (value : Value)
+  /-- Adds bytes to the end of a variable. -/
+  | append (name : Name) (value : Value)
+  /-- Boot services end. -/
+  | exit
+
+/-- The store with its disk. -/
+structure Machine (Name : Type) where
+  /-- Everything the store remembers. -/
+  Store : Type
+  /-- How it may start. -/
+  start : Store → Prop
+  /-- One call, and whether it was accepted. -/
+  step : Store → Call Name → Store × Bool
+  /-- What a variable holds, whether or not the operating system can see it. -/
+  read : Store → Name → Option Value
+  /-- Whether a variable is one that is kept over a restart. -/
+  lasts : Name → Value → Bool
+  /-- What the start of a disk says. -/
+  kind : Bytes → Kind
+  /-- Whether a copy is taken for a whole one. -/
+  good : Copy → Bool
+  /-- What the firmware remembers of the disk. -/
+  Place : Type
+  /-- What the firmware makes of a disk when it starts. -/
+  load : Disk → Store × Place
+  /-- What it writes to save a store: whether that goes to the second place, the words, and what it remembers then. -/
+  save : Place → Store → Bool × List UInt64 × Place
+  /-- The most words of a copy, which the firmware chose. -/
+  most : Nat
+
+/-- What the variables that last promise. In each promise the disk is any at all. -/
+structure Promise {Name : Type} (m : Machine Name) : Prop where
+  /-- Once a store is saved, a restart finds every variable that lasts as it was, and no other. The firmware then
+  remembers what it would remember without the restart, so this and `cut_keeps` hold for every later save too. What
+  is behind the words of the copy does not matter. -/
+  saved_loads : ∀ d s copy, Reachable m.start m.step s →
+    Starts copy (m.save (m.load d).2 s).2.1 →
+      let after := m.load (d.put (m.save (m.load d).2 s).1 copy)
+      after.2 = (m.save (m.load d).2 s).2.2 ∧
+        ∀ name, m.read after.1 name = (m.read s name).filter (m.lasts name)
+  /-- If a save is cut off, and what it leaves in its place is not taken for a whole copy, a restart finds
+  exactly what it would have found before the save. -/
+  cut_keeps : ∀ d s copy, m.good copy = false →
+    m.load (d.put (m.save (m.load d).2 s).1 copy) = m.load d
+  /-- Whatever the disk holds, the store is one that calls can lead to. So it keeps its own promises. -/
+  loads_usable : ∀ d, Reachable m.start m.step (m.load d).1
+  /-- Whatever the disk holds, it brings in only variables that last. -/
+  loads_lasting : ∀ d name value, m.read (m.load d).1 name = some value → m.lasts name value = true
+  /-- A copy has a largest size. -/
+  copy_fits : ∀ p s, Reachable m.start m.step s → (m.save p s).2.1.length ≤ m.most
+  /-- A disk is taken for a blank one exactly if there are zeros only. -/
+  blank_right : ∀ b, m.kind b = .blank ↔ ∀ i < b.size, b.byte i = 0
+  /-- A disk is taken for one of variables exactly if it starts with the letters `lean-boot values` and the number 1. -/
+  ours_right : ∀ b, m.kind b = .ours ↔ 24 ≤ b.size ∧ b.little 0 8 = 0x6f6f622d6e61656c ∧
+    b.little 8 8 = 0x7365756c61762074 ∧ b.little 16 8 = 1
+
+end SavedVariables
+
 end LeanBoot

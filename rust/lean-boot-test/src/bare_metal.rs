@@ -35,16 +35,17 @@ use crate::partitions::{self, Question, Tables};
 use crate::programs::{self, Opens, Reads as _};
 use crate::queue::{self, Calls as _, Queues};
 use crate::replay::{self, BLANK, Failure};
+use crate::saved;
 use crate::signatures;
 use crate::variables::{self, Calls as _, Stores, Value};
 use crate::volumes::{self, Asked};
 use crate::written_memory::Written;
 use crate::{
-    BOOT, DEVICES, DIVIDERS, FRAMES, HASHES, LISTS, LOADERS, MAPPERS, MAPS, NAMES, PACKAGES,
+    BOOT, DEVICES, DISKS, DIVIDERS, FRAMES, HASHES, LISTS, LOADERS, MAPPERS, MAPS, NAMES, PACKAGES,
     PARTITIONS, QUEUES, READERS, ROOM, SIGNATURES, STORES, TABLES, VOLUMES, devices, written,
     written_boot, written_devices, written_handles, written_mapping, written_names,
-    written_packages, written_partitions, written_programs, written_queue, written_variables,
-    written_volumes,
+    written_packages, written_partitions, written_programs, written_queue, written_saved,
+    written_variables, written_volumes,
 };
 
 global_asm!(
@@ -102,6 +103,7 @@ extern "C" fn run() -> ! {
     good &= measure_partitions().is_some() && measure_volume().is_some();
     good &= measure_directory().is_some() && measure_boot().is_some();
     good &= measure_packages().is_some() && keep_variables();
+    good &= save_variables();
     for (name, hash) in HASHES {
         good &= says("SHA-256", name, hashes::replay(hash));
     }
@@ -143,6 +145,43 @@ fn keep_variables() -> bool {
         good &= says("variables", name, keep(&mut space));
     }
     good && measure_variables(&mut space).is_some()
+}
+
+/// Replays and measures variables on a disk. Their room is given back at the end.
+#[inline(never)]
+fn save_variables() -> bool {
+    let mut space = saved::Space::new();
+    let mut good = true;
+    for (name, last) in DISKS {
+        good &= says("variables on a disk", name, last(&mut space));
+    }
+    good && measure_saves(&mut space).is_some()
+}
+
+/// Counts the instructions to save a store and to load it, for a few variables and for many.
+fn measure_saves(space: &mut saved::Space) -> Option<()> {
+    for (variables, bytes) in [(10, 100), (100, 600)] {
+        let mut counts = [[0; 2]; 2];
+        let [linked, direct] = &mut counts;
+        saved::prepare(space, variables, bytes)?;
+        saved::round::<saved::Linked>(space, |i, act| time(linked, i, act))?;
+        saved::prepare(space, variables, bytes)?;
+        saved::round::<written_saved::Written>(space, |i, act| time(direct, i, act))?;
+        writeln!(
+            Console,
+            "{variables} variables of {bytes} bytes on a disk, instructions:"
+        )
+        .ok()?;
+        compare(&["to make a copy", "to read one"], linked, direct)?;
+    }
+    Some(())
+}
+
+/// Counts the instructions of one of several things.
+fn time(counts: &mut [u64], which: usize, act: &mut dyn FnMut()) {
+    if let Some(to) = counts.get_mut(which) {
+        count(to, act);
+    }
 }
 
 /// Replays and measures the page tables. Their room is given back at the end.

@@ -6,7 +6,7 @@ Odo's virtual board is the target. QEMU `virt` stands in for it until Odo can ru
 Anything not written here is not relied on.
 
 Odo's side was read at commit `f5cd7d2` (version 0.1.8), and for windows and the gaps in section 9 again at `661444f`
-(version 0.1.43). seLe4n's hypervisor plan was read at `45e4252`. The last two sections list where they are silent or disagree.
+(version 0.1.43). seLe4n's hypervisor plan was read at `45e4252`. Sections 9 and 10 list where they are silent or disagree, and section 11 is about a disk that is not used yet.
 
 ## 1. The image
 
@@ -66,7 +66,7 @@ the format, or a node it would use with a property that makes no sense, stops th
 | `arm,pl011` | debug console on QEMU: the first one, if there is one. The firmware never waits for it, so it must accept every byte at once, as QEMU's does | no |
 | `arm,pl031` | the clock on QEMU: the first one, if there is one. It is read and set only for `GetTime` and `SetTime` | no |
 
-Nodes whose `status` is neither absent, `okay` nor `ok` are ignored. Others are ignored
+Nodes whose `status` is neither absent, `okay` nor `ok` are ignored. For one that is `reserved`, section 11 will change that. Others are ignored
 too: the firmware touches no register that is not in this table.
 
 **What the operating system gets** is a byte-for-byte copy of the tree, as a UEFI
@@ -236,15 +236,11 @@ firmware.
 | G6 | The clock's type | a PL031 | the driver is there |
 | G7 | Block and console features, queue limits, empty slots | block offers `SIZE_MAX`, `SEG_MAX`, `BLK_SIZE` and `FLUSH`, console `SIZE`; at least 64 entries a queue; no node for an empty slot | fits section 5 |
 | G8 | How large the pool is | a field of the guest's manifest, 64 MiB by default. A window has 68 to 70 MiB | far more than the 276 KiB of section 5 |
-| G9 | A restart clears all guest memory, and UEFI variables with it | accepted. Keeping them would be a device of its own; Odo has no row for it yet | step 11 of the [plan](../planning/PLAN.md), and the requirements below |
+| G9 | A restart clears all guest memory, and UEFI variables with it | accepted. Keeping them would be a device of its own; Odo has no row for it yet | step 11 of the [plan](../planning/PLAN.md), and the contract in section 11 |
 | G10 | The state at entry | will be specified as in section 2 | section 2 stands |
 | G11 | An access to an unclaimed address | the manifest's policy | the firmware makes none |
 
-**The disk for variables, if it is built (step 11),** needs a restricted pool of its own, which no other device
-names. The firmware will not use such a disk whose node names a window, or nothing, and variables are then lost at a
-restart, as today. The runtime part shares memory with the disk while the operating system runs, and by then the
-window belongs to the operating system. [`SECURE_BOOT_AND_VARIABLES.md`](../planning/SECURE_BOOT_AND_VARIABLES.md), section 6,
-has the rest. Row 11.1 makes the final contract, and Odo gets it before row 11.3 is built.
+The disk for variables of G9 is described in section 11.
 
 ## 10. Where Odo and the brief for this project differ
 
@@ -253,3 +249,74 @@ has the rest. Row 11.1 makes the final contract, and Odo gets it before row 11.3
   counted separately in the measurements.
 - Odo's devices follow Virtio 1.2 and the brief says version 1. They mean the same: the
   feature `VERSION_1` and register version 2.
+
+## 11. The disk for variables
+
+This section is what a guest needs to keep its UEFI variables over a restart. It is final since version 0.13.1, so Odo can build
+it (row 11.1 of the [plan](../planning/PLAN.md)). **The firmware does not use such a disk yet.** Row 11.2 reads it at the start and
+saves before the operating system runs, and row 11.3 saves while that runs. Until then the firmware ignores
+the disk's node, as section 3 says. A guest without the disk works as today, and its variables are lost at a restart.
+
+### The device and its node
+
+| Item | Required |
+|---|---|
+| Device | a virtio block device of its own, as section 5 describes them, that can be written |
+| Size | 1 MiB or more. Nothing past the first 1 MiB is used |
+| Features | `VERSION_1` and `FLUSH`. A disk that offers `RO`, or no `FLUSH`, is not used. `ACCESS_PLATFORM`, `BLK_SIZE` and `SIZE_MAX` are taken if offered |
+| Blocks | 512 or 4,096 bytes |
+| Node | `virtio,mmio`, a child of the root, with `status = "reserved"`, by which the operating system leaves it alone, and `dma-coherent` like the others |
+| `memory-region` | names one `restricted-dma-pool` in `/reserved-memory`, which no other node names |
+| The pool | in RAM, at least 128 KiB, not marked `no-map`. It starts at a multiple of 64 KiB, and its size is one too |
+| The registers | in a frame of 64 KiB that has nothing else in it which the operating system uses. Its other addresses can be empty, or have registers that only the firmware uses |
+
+The firmware takes the first node in the tree's order that is reserved in this way and has a block device behind it. **If that one names a window, or no pool, or a pool that
+another node names too, there are no lasting variables.** The firmware never falls back to a window or to ordinary RAM. The same
+holds in a guest whose other devices have a window: this disk still needs a pool.
+
+The frames of 64 KiB are there because the operating system maps the pool and the registers for the runtime part, and its pages may be of that size.
+Both are in UEFI's memory map as memory for run time: the pool as `EfiRuntimeServicesData`, the registers as `EfiMemoryMappedIO`.
+
+### What the backend has to do
+
+1. **Order and `FLUSH`.** The firmware has one request in the queue at a time. When a `FLUSH` is answered, everything that was
+   answered before it is on the medium, also after a power cut or the end of the backend. The variables are only as safe as this is true.
+2. **A block of 512 bytes is written whole or not at all.** That holds for the first block of the disk, which is written once in the
+   disk's life. Whatever a cut leaves of any other write is found by a checksum.
+3. **Work without an interrupt and without an exit.** The firmware sets `NO_INTERRUPT` in the queue, never enables the interrupt of this
+   device, and looks for the answer in memory, while the guest's processor runs. So the backend has to get processor time
+   while the guest spins, also if both share one processor.
+4. **Stay on while the operating system runs.** `ExitBootServices` resets every device but this one. Afterwards a save normally writes
+   one register, `QueueNotify`, once for each request. The firmware may also reset the device and set it up again, for example after
+   the system slept, so the other registers have to work all the time.
+5. **Reset with the guest.** After a restart the device is reset, as section 2 says of all devices, and the disk holds what it held.
+   The firmware makes the pool ready again by itself.
+6. **Answer in time.** A save, with its write and its flush, has 5 seconds, and then it counts as failed. While the operating system
+   runs, the firmware then uses the disk no more until the next start, and `SetVariable` fails.
+
+### What is on the disk
+
+Odo does not have to know it. It hands out a new disk with zeros, and may zero the first 1 MiB to forget a guest's variables. A disk that begins
+neither with zeros up to 1 MiB nor with the mark is left alone: the firmware writes nothing to it.
+
+| From byte | Size | What |
+|---|---|---|
+| 0 | 24 | the mark: `lean-boot values` in ASCII and the number 1, little-endian |
+| 24 | 4,072 | zeros |
+| 65,536 | up to 65,560 | the first copy |
+| 589,824 | up to 65,560 | the second copy |
+
+A copy is a list of 64-bit little-endian words: the CRC-32 of all that follows, the number of the copy, how many words the variables take,
+and the variables. Each has five words, for its vendor (two), the bytes of its name, the bytes of its data and its attributes, and then the
+name and the data, each filled up with zeros to a whole word. A copy is written in blocks of 4,096 bytes, with zeros after its end.
+[`SavedVariables/Spec.lean`](../lean/LeanBoot/SavedVariables/Spec.lean) has the exact meaning.
+
+**Nothing about security rests on it.** Whoever can write the disk can set any lasting variable, as the guest's own administrator can. They
+cannot switch off Secure Boot or change its lists (D73). The checksum finds damage, and no forgery.
+
+### What the firmware promises
+
+- It gives the disk no address outside of the disk's pool, neither before nor after `ExitBootServices`.
+- It writes nothing past the first 1 MiB, and nothing to a disk that is not its own.
+- It saves only when a lasting variable was changed, and writes over the older copy. So each save is one write of at most 69,632 bytes, perhaps
+  in several requests, and one flush. The first save on a new disk has one more write and flush, for the mark.

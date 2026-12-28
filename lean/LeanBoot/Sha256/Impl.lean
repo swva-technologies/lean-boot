@@ -5,7 +5,7 @@ import LeanSha256.Hash.Impl
 /-!
 # SHA-256: the code that runs
 
-The functions on pairs of words come from the library `LeanSha256`, which Odo uses too (decision D76). Two 32-bit words
+The functions on pairs of words come from the library `LeanSha256`, which Odo uses too (decision D77). Two 32-bit words
 travel in one 64-bit word, the first in its high half, so a function can return both words that a round makes. The
 hash value is four such pairs: `a` with `e`, `b` with `f`, `c` with `g` and `d` with `h`.
 

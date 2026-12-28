@@ -82,7 +82,8 @@ them by saying so. Numbers are never reused.
 | D73 | The list is in a page of the image, and an empty page means no Secure Boot. A page that is damaged allows nothing. A start with Secure Boot has a budget of its own, 113 million instructions until the first program, about 25 % above what it takes | Default |
 | D74 | A signature is checked by one call, which takes the key, the signature and the message in the standard's inner form. It uses the linked functions of the core for SHA-256. NIST's test vectors come from the copy in Cloudflare's library for Go, by URL and SHA-256 | Default |
 | D75 | A signed list is the file `\EFI\LEANBOOT\ALLOWED.DB`, on the first file system that has it, of at most 16 KiB. The page of the image gets the public key and the lowest number, so its own list starts at offset 64 and has at most 83 hashes. The budget with Secure Boot stays at 113 million instructions, now with a signed list, and it allows 490 accesses of device registers, about 25 % above what a start with a second disk takes | Default |
-| D76 | SHA-256 comes from Lean-sha256, a repository that Odo uses too. The loops for a message in pieces stay here | Maintainer, 28 December 2026; where it is cut is a default |
+| D76 | A disk for variables starts with a mark and has two copies of the lasting variables, at 64 KiB and 576 KiB, each with a CRC-32 and a number that goes round. A copy has the words of the store, and is made and read with its calls. The disk needs a pool of its own of 128 KiB, in frames of 64 KiB, and its driver never uses the interrupt | Default |
+| D77 | SHA-256 comes from Lean-sha256, a repository that Odo uses too. The loops for a message in pieces stay here | Maintainer, 28 December 2026; where it is cut is a default |
 
 ## D2 — How a core is linked
 
@@ -556,7 +557,26 @@ The file `\EFI\LEANBOOT\ALLOWED.DB` has a signature in front, and everything aft
 - **`secure_boot.py` has two commands now,** `image` and `list`. The second checks its own signature before it writes the file.
 - **The budget.** The test with Secure Boot has its list on a second disk. Finding that disk and reading it takes 108 of the accesses. Without Secure Boot the budget is as it was (D61).
 
-## D76 — SHA-256 from a repository of its own
+## D76 — The disk for variables
+
+[`PLATFORM_CONTRACT.md`](PLATFORM_CONTRACT.md), section 11, has the format and what the disk needs.
+
+- **The mark comes first.** It is one small write, flushed before any copy is. With only the copies on the disk, a power cut in the very first
+  save would leave a disk that is neither blank nor good, and the firmware would take it for somebody else's and never use it again.
+- **A copy is a store.** Its words are those that the store has in memory, so it is made and read with the calls of the store, and what the store promises holds for what
+  comes from a disk. The firmware makes a copy by writing each lasting variable into a second, empty store.
+- **A copy counts only if it is exactly what the firmware writes,** down to the zeros that fill up a word. So there is one way to read each copy.
+- **Variables from a disk are written into the store one by one,** and only those that last. A disk can bring in nothing that a program could not have set.
+- **Numbers go round.** The newer of two copies is the one whose number comes after the other's, modulo 2^64. So there is always a next number, whatever is on the disk.
+- **A save goes to the place that was not read.** If neither copy is good, it goes to the first with the number 1.
+- **Lasting variables** are those with exactly the attributes non-volatile, boot services and run time, with a name of whole letters and with data. Without Secure Boot those without run time last too.
+  With it they do not, because shim keeps settings there that weaken it, and a disk is easier to change than the memory of a start.
+- **The promises say nothing about Rust or the device.** That the mark, the writes and the flushes come in this order is for review and tests, as is what a cut write leaves: `cut_keeps` holds if the
+  checksum shows that the copy is damaged. Random damage passes a CRC-32 once in 2^32 times.
+- **The driver waits by looking,** at the start and at run time, and never takes the interrupt. At run time there is no other way, and one driver is simpler than two. So a save is an
+  exception to the rule never to spin, and lasts 5 seconds at most.
+
+## D77 — SHA-256 from a repository of its own
 
 Odo and lean-boot each had a copy of the same specification, the same functions on pairs of words and the same proofs of them. All of that is now in
 [Lean-sha256](https://github.com/swva-technologies/lean-sha256), at the one commit that `lakefile.toml` and the dependency gate name.

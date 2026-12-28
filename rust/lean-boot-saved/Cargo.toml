@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "lean-boot-saved"
+description = "Rust face of the proved format of variables on a disk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The core calls the one of this crate.
+lean-boot-crc32 = { path = "../lean-boot-crc32" }
+lean-boot-variables = { path = "../lean-boot-variables" }
+
+[lints]
+workspace = true

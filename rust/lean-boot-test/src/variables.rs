@@ -17,7 +17,7 @@ const ROOM: usize = WORDS - OWN;
 /// The most bytes that are written.
 const BYTES: usize = 40_000;
 /// The most bytes of a name.
-pub(crate) const LONGEST: usize = 16;
+pub(crate) const LONGEST: usize = 24;
 
 /// Words that hold anything, for a store of either sort.
 pub(crate) type Space = [u64; WORDS];
@@ -48,7 +48,8 @@ impl Found for Variable<'_> {
 /// A name and whose it is.
 #[derive(Clone, Copy)]
 pub(crate) struct Key {
-    vendor: Vendor,
+    /// Whose it is.
+    pub(crate) vendor: Vendor,
     bytes: [u8; LONGEST],
     length: usize,
 }
@@ -62,7 +63,7 @@ impl Key {
     };
 
     /// The next one of the vectors.
-    fn read(vectors: &mut Numbers) -> Result<Self, Failure> {
+    pub(crate) fn read(vectors: &mut Numbers) -> Result<Self, Failure> {
         let mut key = Self::NONE;
         key.vendor = Vendor(vectors.next()?, vectors.next()?);
         key.length = vectors.next()?;
@@ -84,7 +85,8 @@ impl Key {
         key
     }
 
-    fn name(&self) -> &[u8] {
+    /// The bytes of the name.
+    pub(crate) fn name(&self) -> &[u8] {
         self.bytes.get(..self.length).unwrap_or_default()
     }
 }
@@ -153,7 +155,7 @@ impl Stores for Linked {
 }
 
 /// One more number in a checksum.
-const fn mix(sum: u64, number: u64) -> u64 {
+pub(crate) const fn mix(sum: u64, number: u64) -> u64 {
     (sum.rotate_left(5) ^ number).wrapping_mul(0x517c_c1b7_2722_0a95)
 }
 
@@ -166,7 +168,7 @@ fn sum_of(sum: u64, found: &impl Found) -> u64 {
 }
 
 /// How many words the variables take, how many can be seen, and a checksum of those.
-fn look(store: &mut impl Calls) -> [u64; 3] {
+pub(crate) fn look(store: &mut impl Calls) -> [u64; 3] {
     let (mut count, mut sum): (u64, u64) = (0, 0);
     let mut key = Key::NONE;
     loop {
@@ -257,6 +259,17 @@ fn live<S: Stores, const W: usize>(
     }
 }
 
+/// The bytes that are written, from a first one on.
+pub(crate) fn pattern(first: u8) -> [u8; BYTES] {
+    let mut bytes = [0; BYTES];
+    let mut byte = first;
+    for to in &mut bytes {
+        *to = byte;
+        byte = byte.wrapping_add(7);
+    }
+    bytes
+}
+
 /// Makes one write, and says whether all is as the vectors have it.
 fn write(vectors: &mut Numbers, store: &mut impl Calls) -> Result<bool, Failure> {
     let key = Key::read(vectors)?;
@@ -264,12 +277,7 @@ fn write(vectors: &mut Numbers, store: &mut impl Calls) -> Result<bool, Failure>
     let more = vectors.next::<u64>()? == 1;
     let length: usize = vectors.next()?;
     let first: u8 = vectors.next()?;
-    let mut bytes = [0; BYTES];
-    let mut byte = first;
-    for to in &mut bytes {
-        *to = byte;
-        byte = byte.wrapping_add(7);
-    }
+    let bytes = pattern(first);
     let value = Value {
         attributes,
         data: bytes.get(..length).ok_or(Failure::Malformed)?,

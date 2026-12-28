@@ -84,6 +84,12 @@ pub struct Bytes<'s> {
 }
 
 impl<'s> Bytes<'s> {
+    /// So many from the start of some words on.
+    #[must_use]
+    pub const fn of(words: &'s [u64], length: usize) -> Self {
+        Self { words, length }
+    }
+
     /// How many there are.
     #[must_use]
     pub const fn len(&self) -> usize {
@@ -94,6 +100,17 @@ impl<'s> Bytes<'s> {
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         self.length == 0
+    }
+
+    /// The bytes as they lie in memory.
+    #[must_use]
+    pub fn as_slice(&self) -> &'s [u8] {
+        const {
+            assert!(cfg!(target_endian = "little"));
+        }
+        let length = self.length.min(size_of_val(self.words));
+        // SAFETY: so many bytes are in the words, which are borrowed for as long as the bytes are.
+        unsafe { core::slice::from_raw_parts(self.words.as_ptr().cast(), length) }
     }
 
     /// Each of them.
@@ -153,6 +170,9 @@ impl<'s> Variable<'s> {
 // keeps no pointer, and nobody else can reach the words meanwhile.
 
 impl<const W: usize> Store<W> {
+    /// Does not compile unless there are enough words for the cores, and no more than the proofs allow.
+    const ENOUGH: () = assert!(OWN <= W && W < 1 << 56 && size_of::<usize>() == size_of::<u64>());
+
     /// Words that hold nothing yet. All of them are 0.
     #[must_use]
     pub const fn new() -> Self {
@@ -175,9 +195,7 @@ impl<const W: usize> Store<W> {
     /// How many words there are, and a pointer to them. There are always enough for the core, and
     /// fewer than the proof allows.
     fn give(&mut self) -> (u64, *mut u64) {
-        const {
-            assert!(OWN <= W && W < 1 << 56 && size_of::<usize>() == size_of::<u64>());
-        }
+        const { Self::ENOUGH }
         (W as u64, self.0.as_mut_ptr())
     }
 
@@ -190,8 +208,25 @@ impl<const W: usize> Store<W> {
         self.0[I]
     }
 
+    /// The words, for the core that saves variables. Whatever they hold, no call touches any others.
+    ///
+    /// Like the calls of this crate, that one may rely on the number of words, so a store with too few has none to give:
+    ///
+    /// ```
+    /// lean_boot_variables::Store::<32>::new().words();
+    /// ```
+    ///
+    /// ```compile_fail
+    /// lean_boot_variables::Store::<31>::new().words();
+    /// ```
+    pub const fn words(&mut self) -> &mut [u64; W] {
+        const { Self::ENOUGH }
+        &mut self.0
+    }
+
     /// The variable at the place that the core has left.
-    fn found(&self) -> Variable<'_> {
+    #[must_use]
+    pub fn found(&self) -> Variable<'_> {
         let at = usize::try_from(self.read::<1>()).unwrap_or(usize::MAX);
         let words = self.0.get(OWN.saturating_add(at)..);
         Variable(words.unwrap_or_default())
