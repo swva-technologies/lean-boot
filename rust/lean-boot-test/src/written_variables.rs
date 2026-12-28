@@ -9,6 +9,9 @@ use crate::variables::{Calls, Found, Stores, Value};
 /// Bytes of a record before its name: the vendor, the attributes and the two lengths.
 const HEAD: usize = 40;
 
+/// The attributes of a variable that lasts and can be seen at run time.
+const LASTING: u64 = 7;
+
 /// The store: records one after the other, each filled up to a multiple of eight bytes.
 pub(crate) struct Records<'s> {
     words: &'s mut [u64],
@@ -125,13 +128,18 @@ impl Calls for Records<'_> {
             data,
             more,
         } = value;
-        if self.ended {
+        // Boot services may have ended, and then a variable that is hidden is there all the same.
+        let ended = core::mem::replace(&mut self.ended, false);
+        let old = self.place(vendor, name);
+        self.ended = ended;
+        let removes = !more && (data.is_empty() || attributes & 6 == 0);
+        let lasts = |at| self.at(at).is_none_or(|r| r.number(2) == LASTING);
+        if ended && !(old.is_none_or(lasts) && (removes || attributes == LASTING)) {
             return Err(Refusal::Ended);
         }
-        let old = self.place(vendor, name);
         let record = old.and_then(|at| self.at(at));
         let (old_size, old_length) = record.as_ref().map_or((0, 0), |r| (r.size(), r.length(4)));
-        if !more && (data.is_empty() || attributes & 6 == 0) {
+        if removes {
             let at = old.ok_or(Refusal::Missing)?;
             self.remove(at, old_size);
             return Ok(());

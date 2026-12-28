@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "lean-boot-virtio"
+description = "Drivers for virtio disks, consoles and sources of entropy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lean-boot-device = { path = "../lean-boot-device" }
+lean-boot-queue = { path = "../lean-boot-queue" }
+
+[lints]
+workspace = true

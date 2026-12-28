@@ -82,6 +82,7 @@ ALLOWED = {
     "lean-boot/src/state.rs": 1,
     # The part that stays for the operating system, which gives it pointers too.
     "lean-boot-runtime/src/part.rs": 24,
+    "lean-boot-runtime/src/part/device.rs": 9,
     # The test programs, which are never part of the firmware.
     "lean-boot-test/src/bare_metal.rs": None,
     "lean-boot-init/src/main.rs": None,

@@ -24,9 +24,9 @@ MAY_USE = {
     "lean-boot": {"lean-boot-blocks", "lean-boot-crc32", "lean-boot-device", "lean-boot-fat", "lean-boot-handles",
                   "lean-boot-loader", "lean-boot-mapping", "lean-boot-memory", "lean-boot-names",
                   "lean-boot-clock", "lean-boot-option", "lean-boot-order", "lean-boot-packages",
-                  "lean-boot-partition", "lean-boot-queue", "lean-boot-runtime", "lean-boot-tree", "lean-boot-uefi",
+                  "lean-boot-partition", "lean-boot-runtime", "lean-boot-tree", "lean-boot-uefi",
                   "lean-boot-authenticode", "lean-boot-hash-list", "lean-boot-sha256", "lean-boot-signature",
-                  "lean-boot-signed-list", "lean-boot-saved", "lean-boot-variables"},
+                  "lean-boot-signed-list", "lean-boot-variables", "lean-boot-virtio"},
     "lean-boot-authenticode": set(),
     "lean-boot-blocks": {"cada-heap", "cada-tree", "lean-boot-memory"},
     "lean-boot-clock": set(),
@@ -46,7 +46,7 @@ MAY_USE = {
     "lean-boot-packages": set(),
     "lean-boot-partition": set(),
     "lean-boot-queue": set(),
-    "lean-boot-runtime": {"lean-boot-crc32", "lean-boot-uefi", "lean-boot-variables"},
+    "lean-boot-runtime": {"lean-boot-crc32", "lean-boot-saved", "lean-boot-uefi", "lean-boot-variables", "lean-boot-virtio"},
     # Its core calls the functions of the first.
     "lean-boot-saved": {"lean-boot-crc32", "lean-boot-variables"},
     "lean-boot-sha256": set(),
@@ -63,6 +63,7 @@ MAY_USE = {
     "lean-boot-tree": set(),
     "lean-boot-uefi": set(),
     "lean-boot-variables": set(),
+    "lean-boot-virtio": {"lean-boot-device", "lean-boot-queue"},
 }
 
 

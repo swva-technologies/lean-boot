@@ -10,10 +10,10 @@ use core::arch::asm;
 use core::ops::Range;
 use core::ptr;
 
-use lean_boot::virtio::Bus;
 use lean_boot_mapping::{Need, PAGE};
 use lean_boot_memory::{Kind, Place};
 use lean_boot_tree::{Finding, Findings, Kind as Found};
+use lean_boot_virtio::Bus;
 
 use crate::processor;
 use crate::registers::Registers;
@@ -59,6 +59,12 @@ fn carve(around: &Around<'_>, range: &Finding, size: u64, given: &[(u64, u64)]) 
         .chain(kept.map(|f| span(&f)))
         .filter(|&(_, length)| length != 0);
     lean_boot_device::place(span(range), size, taken)
+}
+
+/// Whether nothing else is in a pool: not the firmware, the device tree, or what the tree reserves for
+/// others.
+pub(crate) fn is_clear(around: &Around<'_>, pool: &Finding) -> bool {
+    carve(around, pool, pool.length, &[]) == Some(pool.start)
 }
 
 /// Allocates pages in a window that the tree does not set aside, so that its memory is given out
@@ -196,6 +202,10 @@ impl Bus for Shared {
         self.size
     }
 
+    fn load8(&mut self, at: u32) -> u8 {
+        self.load(at)
+    }
+
     fn load16(&mut self, at: u32) -> u16 {
         self.load(at)
     }
@@ -204,52 +214,20 @@ impl Bus for Shared {
         self.load(at)
     }
 
+    fn load64(&mut self, at: u32) -> u64 {
+        self.load(at)
+    }
+
+    fn store8(&mut self, at: u32, value: u8) {
+        self.store(at, value);
+    }
+
     fn store16(&mut self, at: u32, value: u16) {
         self.store(at, value);
     }
 
     fn store64(&mut self, at: u32, value: u64) {
         self.store(at, value);
-    }
-
-    fn get(&mut self, mut at: u32, to: &mut [u8]) {
-        // Words where both sides allow it, and single bytes elsewhere.
-        let (words, rest) = if at.is_multiple_of(8) {
-            to.as_chunks_mut::<8>()
-        } else {
-            (&mut [][..], to)
-        };
-        for word in words {
-            *word = self.load::<u64>(at).to_ne_bytes();
-            at = at.saturating_add(8);
-        }
-        for byte in rest {
-            *byte = self.load(at);
-            at = at.saturating_add(1);
-        }
-    }
-
-    fn put(&mut self, mut at: u32, from: &[u8]) {
-        let (words, rest) = if at.is_multiple_of(8) {
-            from.as_chunks::<8>()
-        } else {
-            (&[][..], from)
-        };
-        for word in words {
-            self.store(at, u64::from_ne_bytes(*word));
-            at = at.saturating_add(8);
-        }
-        for byte in rest {
-            self.store(at, *byte);
-            at = at.saturating_add(1);
-        }
-    }
-
-    fn clear(&mut self, at: u32, length: u32) {
-        let end = at.saturating_add(length);
-        for word in (at..end).step_by(8) {
-            self.store(word, 0_u64);
-        }
     }
 
     fn barrier(&mut self) {

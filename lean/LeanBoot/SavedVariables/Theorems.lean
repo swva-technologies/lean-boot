@@ -33,10 +33,11 @@ theorem write_whole {s : State} (h : Whole room s) (more : Bool) (new : Entry) :
   have other : ∀ e ∈ s.entries.filter fun e => !e.is new.vendor new.name, e.size ≤ largest room ∧ e.data ≠ [] :=
     fun e he => h.each e (List.mem_filter.mp he).1
   unfold write
-  dsimp only
   split
   next => exact h.each
   next =>
+    unfold place
+    dsimp only
     split
     next => split <;> first | exact other | exact h.each
     next =>
@@ -81,7 +82,7 @@ theorem write_new {l : List Entry} {e : Entry} (h : Whole room ⟨l ++ [e], fals
   have r := lasts_readable k
   dsimp only at f
   rw [total_append, total_cons, total_nil] at f
-  unfold write
+  unfold write place State.forbids removes
   simp only [none_, all_, d, r, Bool.false_eq_true, ite_false, or_self, Option.any_none, List.nil_append]
   have no : ¬ (largest room < e.size ∨ capacity room < total l + e.size) := by omega
   exact congrArg Prod.fst (ite_eq_right no)
@@ -126,7 +127,7 @@ theorem kept_kept (s : State) : kept all (kept all s) = kept all s := by
 
 theorem write_mem {s : State} {new e : Entry} (h : e ∈ (write room s false new).1.entries) :
     e ∈ s.entries ∨ e = new := by
-  rcases write_changes room s false new with ⟨a, -⟩ | ⟨-, -, ⟨-, -, a⟩ | ⟨-, -, whole, w, -, a⟩⟩ <;> rw [a] at h
+  rcases write_changes room s false new with ⟨a, -⟩ | ⟨-, -, ⟨-, a⟩ | ⟨-, -, whole, w, -, a⟩⟩ <;> rw [a] at h
   · exact .inl h
   · exact .inl (mem_others.mp h).1
   · rcases List.mem_append.mp h with h | h

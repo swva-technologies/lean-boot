@@ -27,8 +27,8 @@ CARGO = ["cargo", "--config", "term.quiet=true"]
 FACE = [*CARGO, "build", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-tree"]
 SIGNATURES = [sys.executable, "scripts/signature_vectors.py", "--answers"]
 REPLAY = [*CARGO, "run", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-test"]
-DRIVERS = [*CARGO, "test", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot", "virtio"]
-LASTS = [*CARGO, "test", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot", "lasting"]
+DRIVERS = [*CARGO, "test", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-virtio"]
+LASTS = [*CARGO, "test", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-runtime", "lasting"]
 TABLES = [*CARGO, "test", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-mapping"]
 PROMISES = "lean/LeanBoot/Promises/Spec.lean"
 KEPT = "lean/LeanBoot/Promises/Theorems.lean"
@@ -43,15 +43,16 @@ FACE_CALLS = "rust/lean-boot-tree/build.rs"
 START = "rust/lean-boot/src/start.rs"
 IMAGES = "rust/lean-boot/src/images.rs"
 SECURE = "rust/lean-boot/src/secure_boot.rs"
-DISK = "rust/lean-boot/src/virtio/disk.rs"
+DISK = "rust/lean-boot-virtio/src/disk.rs"
 DATES = "rust/lean-boot/src/dates.rs"
-VIRTIO = "rust/lean-boot/src/virtio.rs"
+VIRTIO = "rust/lean-boot-virtio/src/lib.rs"
 SYSTEMS = "rust/lean-boot/src/filesystems.rs"
 FILES = "rust/lean-boot/src/files.rs"
 MANAGER = "rust/lean-boot/src/manager.rs"
 KEEPER = "rust/lean-boot/src/kept.rs"
-LASTING = "rust/lean-boot/src/lasting.rs"
+LASTING = "rust/lean-boot-runtime/src/lasting.rs"
 PART = "rust/lean-boot-runtime/src/part.rs"
+SAVER = "rust/lean-boot-runtime/src/part/device.rs"
 HEADER = "-- SPDX-License-Identifier: MIT\n"
 DOC = "/-- Planted. -/\n"
 
@@ -497,8 +498,11 @@ CASES = [
     ("a loader that panics on a damaged program",
      replace(IMAGES, 'Refusal::Malformed => ("malformed", Status::LOAD_ERROR)', "Refusal::Malformed => panic!()"),
      hostile("damaged disks", 58), "the firmware panics"),
-    ("a driver that panics when a disk lies",
+    ("a driver that can panic, which is in the runtime part too",
      replace(DISK, "            if !whole(", "            assert!(status == 0 && length == flight.writable);\n            if !whole("),
+     IMAGE, "the_runtime_part_can_panic"),
+    ("a firmware that panics when a disk lies",
+     replace("rust/lean-boot/src/block.rs", "Progress::Failed => return Err(Status::DEVICE_ERROR),", "Progress::Failed => panic!(),"),
      hostile("a disk that lies", 2), "the firmware panics"),
     ("a driver that leaves the pool",
      replace("rust/lean-boot/src/shared.rs", "if device.link == 0 {", "if device.link != 77 {"),
@@ -527,7 +531,7 @@ CASES = [
      replace(SECURE, "        runtime::allowed(s.own, all)\n", "        let _ = all;\n        Ok(())\n"),
      firmware("programs from memory with a signed"), "secure.rs:"),
     ("a variable of Secure Boot that programs can write",
-     replace("rust/lean-boot-runtime/src/services.rs", "&& name == own)", "&& name == own && name != ALLOWED)"),
+     replace("rust/lean-boot-runtime/src/services.rs", "&& name == own.name())", "&& name == own.name() && name != ALLOWED)"),
      firmware("with Secure Boot"), "secure.rs:"),
     ("a disk for variables that is not reserved",
      replace(CORE, 'v != 0 && is% t p (length v) "reserved"', 'v != 0 && is% t p (length v) "disabled"'),
@@ -554,7 +558,7 @@ CASES = [
      replace(LASTING, "if lean_boot_saved::kind(part) != Kind::Blank {", "if lean_boot_saved::kind(part) == Kind::Ours {"),
      LASTS, "what_belongs_to_somebody_else_is_left_alone"),
     ("a variable that changed though it was not saved",
-     replace(KEEPER, "        store.words().copy_from_slice(before.words());\n", "        let _ = (store, before);\n"),
+     replace(LASTING, "        store.words().copy_from_slice(before);\n", "        let _ = (store, before);\n"),
      firmware("gets stuck"), "lasting.rs:"),
     ("a save that waits for too long",
      replace(KEEPER, "const PATIENCE: u64 = 5000;", "const PATIENCE: u64 = 7000;"), firmware("gets stuck"), "lasting.rs:"),
@@ -564,6 +568,29 @@ CASES = [
     ("a disk for variables that goes on after boot services",
      replace("rust/lean-boot/src/system.rs", "            kept.stop();\n", "            let _ = kept;\n"),
      firmware("variables that last"), "lasting.rs:"),
+    ("a variable that an operating system changes though it does not last",
+     replace("lean/LeanBoot/Variables/Impl.lean", "load m (p + 4) ≠ 7) ∨", "load m (p + 4) < 7) ∨"),
+     LEAN, "Variables/Refinement"),
+    ("a save of an operating system over what somebody else has saved",
+     replace(SAVER, "if !saved.is_as_before(disk, copy)? {", "if !saved.is_as_before(disk, copy)? && copy.is_empty() {"),
+     firmware("somebody else has written to"), "lasting.rs:"),
+    ("a save of an operating system that waits for too long",
+     replace(SAVER, "const PATIENCE: u64 = 5;", "const PATIENCE: u64 = 7;"),
+     firmware("does not answer the operating system"), "lasting.rs:"),
+    ("a disk that is asked again after it has failed",
+     replace(PART, "    if disk.failed {", "    if disk.failed && disk.room == 0 {"),
+     hostile("lies to an operating system", 4), "lasting.rs:"),
+    ("a device that is left on after a save",
+     replace(SAVER, "    disk.stop();\n", "    let _ = &mut disk;\n"), firmware("an operating system saves"), "lasting.rs:"),
+    ("a device whose registers are not in the memory map",
+     replace(KEEPER, "    s.memory.add_registers(first, pages);\n", "    let _ = (first, pages);\n"),
+     firmware("an operating system saves"), "lasting.rs:"),
+    ("registers that are used at their old address",
+     replace(PART, "= (registers, area, room);", "= (disk.registers.max(registers & 0), area, room);"),
+     firmware("saved at new addresses"), "FAILED  variables that are saved at new addresses"),
+    ("a runtime part that names memory outside of its pool",
+     replace(SAVER, "        base: kept.base,", "        base: kept.base.wrapping_add(0x2_0000),"),
+     hostile("lies to an operating system", 0), "the runtime part names memory outside of the pool"),
     ("variables of the firmware that come from a disk",
      replace("rust/lean-boot/src/kept.rs", "        runtime::forget_own(s.own);\n", ""),
      firmware("firmware's own"), "FAILED  a disk with variables that are the firmware's own"),

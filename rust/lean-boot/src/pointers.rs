@@ -24,7 +24,7 @@ use lean_boot_uefi::protocols::{DriverBinding, LoadedImage};
 use lean_boot_uefi::tables::{ConfigurationTable, SystemTable};
 use lean_boot_uefi::{Guid, Status};
 
-use crate::kept::Room;
+use lean_boot_runtime::lasting::Room;
 
 /// Types for which any bytes are a value.
 ///

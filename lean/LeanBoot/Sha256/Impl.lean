@@ -6,7 +6,7 @@ import LeanSha256.Hash.Impl
 # SHA-256: the code that runs
 
 The 64 rounds on a block come from the library `LeanSha256`, which Odo uses too (decision D79). They are written out
-one after the other, with no loop, and keep all that they work on in registers. In memory two 32-bit words share one
+one after the other, with no loop, and leave the caller's words alone. In memory two 32-bit words share one
 64-bit word, the first in its high half. The hash value is four such pairs: `a` with `e`, `b` with `f`, `c` with `g`
 and `d` with `h`.
 

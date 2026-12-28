@@ -4,12 +4,12 @@
 use core::mem::offset_of;
 
 use lean_boot::events::Events;
-use lean_boot::virtio::Progress;
-use lean_boot::virtio::disk::{Disk, Transfer, Work};
 use lean_boot::volumes::{Blocks, Broken};
 use lean_boot_device::Refusal;
 use lean_boot_uefi::devices::{BlockIo, Media};
 use lean_boot_uefi::{Address, Status};
+use lean_boot_virtio::Progress;
+use lean_boot_virtio::disk::{Disk, Transfer, Work};
 
 use crate::devices::{Devices, publish};
 use crate::filesystems;

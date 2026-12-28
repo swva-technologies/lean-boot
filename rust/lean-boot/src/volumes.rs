@@ -17,6 +17,8 @@ pub const LONGEST: usize = 255;
 /// The character between the names of a path.
 pub const SEPARATOR: u16 = b'\\' as u16;
 
+pub use lean_boot_virtio::disk::Broken;
+
 /// What can be read in blocks.
 pub trait Blocks {
     /// The bytes of a block.
@@ -30,10 +32,6 @@ pub trait Blocks {
     /// They are not all there, or the disk has failed.
     fn read(&mut self, first: u64, to: &mut [u8]) -> Result<(), Broken>;
 }
-
-/// Blocks could not be read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Broken;
 
 /// Why something could not be read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

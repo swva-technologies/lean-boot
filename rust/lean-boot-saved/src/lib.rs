@@ -40,6 +40,7 @@ pub enum Kind {
 
 /// Where the next copy goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
 pub struct Place {
     /// Whether it is the second of the two places.
     pub second: bool,

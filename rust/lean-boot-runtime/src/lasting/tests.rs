@@ -8,7 +8,7 @@ use std::string::String;
 use std::vec::Vec;
 use std::{format, vec};
 
-use lean_boot_variables::{Vendor, WORDS};
+use lean_boot_variables::Vendor;
 
 use super::*;
 
@@ -354,4 +354,81 @@ fn only_lasting_variables_make_a_difference() {
     assert!(!same(&mut one, &mut other));
     other.set("Lasts", 7, b"x");
     assert!(same(&mut one, &mut other));
+}
+
+#[test]
+fn a_disk_that_somebody_else_has_written_to_is_seen() {
+    let mut disk = Disk::new(0);
+    let (mut guest, saved) = Guest::load(&mut disk, false);
+    let mut saved = saved.unwrap();
+    let mut buffer = Box::new([0x5a5a_5a5a_5a5a_5a5a; WORDS]);
+    for round in 0..4_u8 {
+        assert_eq!(saved.is_as_before(&mut disk, &mut buffer), Ok(true));
+        // The mark, and the checksum and the number of each copy.
+        for at in [0, 16, PLACES[0], PLACES[0] + 8, PLACES[1], PLACES[1] + 15] {
+            let mut other = disk.clone();
+            other.stable[at as usize] ^= 1;
+            let before = other.stable.clone();
+            assert_eq!(saved.is_as_before(&mut other, &mut buffer), Ok(false));
+            assert_eq!((other.stable, other.writes), (before, disk.writes));
+        }
+        // Somebody else has done one more save, or has gone back to the disk of an earlier time.
+        let earlier = disk.clone();
+        let mut other = disk.clone();
+        let (mut theirs, loaded) = Guest::load(&mut other, false);
+        theirs.set("Theirs", 7, &[round]);
+        theirs.save(&mut loaded.unwrap(), &mut other).unwrap();
+        assert_eq!(saved.is_as_before(&mut other, &mut buffer), Ok(false));
+        guest.set("V", 7, &[round; 3]);
+        guest.save(&mut saved, &mut disk).unwrap();
+        let mut earlier = earlier;
+        assert_eq!(saved.is_as_before(&mut earlier, &mut buffer), Ok(false));
+        // What is read at the next start is the same as what was written.
+        if round % 2 == 1 {
+            saved = Guest::load(&mut disk, false).1.unwrap();
+        }
+    }
+    disk.left = 1;
+    assert_eq!(saved.is_as_before(&mut disk, &mut buffer), Err(Broken));
+}
+
+#[test]
+fn a_change_that_cannot_be_saved_is_taken_back() {
+    let name = b"V\0";
+    let mut store = Box::new(Store::new());
+    store.start();
+    let mut room = Box::new(Room {
+        copy: [0; WORDS],
+        before: [7; WORDS],
+    });
+    let mut disk = Disk::new(0);
+    let mut saved = Saved::load(&mut disk, &mut room.copy, &mut store, true).unwrap();
+    let mut set = |attributes: u64, data: &[u8], left: usize| {
+        disk.left = left;
+        let before = disk.writes;
+        let work = |store: &mut Store<WORDS>| {
+            let done = store.set(Vendor(1, 2), name, attributes, data, false);
+            done.map_err(|_| Status::INVALID_PARAMETER)
+        };
+        let done = change(
+            &mut store,
+            &mut room,
+            &mut saved,
+            work,
+            |saved, store, copy| saved.save(&mut disk, store, copy),
+        );
+        let found = store
+            .find(Vendor(1, 2), name)
+            .map(|v| v.data().as_slice().to_vec());
+        (done, found, disk.writes - before)
+    };
+    let all = usize::MAX;
+    let old = || Some(b"old".to_vec());
+    assert_eq!(set(7, b"old", all), (Ok(()), old(), 2));
+    assert_eq!(set(7, b"new", 1), (Err(Status::DEVICE_ERROR), old(), 1));
+    // What changes nothing, or is refused, does not come to the disk.
+    assert_eq!(set(7, b"old", 0), (Ok(()), old(), 0));
+    let refused = Err(Status::INVALID_PARAMETER);
+    assert_eq!(set(6, b"new", 0), (refused, old(), 0));
+    assert_eq!(set(7, b"new", all), (Ok(()), Some(b"new".to_vec()), 1));
 }

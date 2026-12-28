@@ -283,7 +283,7 @@ pub(crate) fn exit_boot_services(image: Handle, key: u64) -> Result<(), Status> 
     crate::processor::mask();
     with(|s| {
         s.ended = true;
-        runtime::end(s.own);
+        runtime::end(s.own, s.kept.take());
         // Every entry of the map is what the operating system was told.
         let _ = runtime::describe(s, s.memory_attributes);
         let _ = withdraw(s);

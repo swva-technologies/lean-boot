@@ -13,7 +13,7 @@ use lean_boot_uefi::files::Time;
 use lean_boot_uefi::tables::{MemoryAttributes, RuntimeServices};
 use lean_boot_uefi::{Address, Status};
 
-use crate::kept;
+use crate::kept::{self, Kept};
 use crate::pointers::Reach;
 use crate::processor;
 use crate::secure_boot;
@@ -204,8 +204,11 @@ pub(crate) fn describe(s: &mut State, at: Address) -> Result<(), Status> {
     s.reach.store(at, table)
 }
 
-/// Boot services have ended: from now on the part answers by itself.
-pub(crate) fn end(own: &mut Own) {
+/// Boot services have ended: from now on the part answers by itself, and has the disk.
+pub(crate) fn end(own: &mut Own, kept: Option<Kept>) {
+    if let Some(kept) = kept {
+        kept.hand_over(own);
+    }
     own.variables.close();
     own.ended = 1;
     own.hooks = [0; SERVICES];
@@ -249,7 +252,7 @@ extern "efiapi" fn set_variable(
         size,
         data,
     };
-    serve(|s| kept::change(s, |s| variables::set(&mut s.own.variables, &s.reach, ask)))
+    serve(|s| kept::change(s, |store, reach| variables::set(store, reach, ask)))
 }
 
 /// `QueryVariableInfo`.

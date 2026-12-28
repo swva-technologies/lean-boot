@@ -97,7 +97,7 @@ handled correctly. A program's own use of a device is its own concern.
   - `shared.rs` finds the pool or the window that a device names among what the proved reader found, and
     whether an entry of the reservation block sets it aside. Where the area lies in it, or whether an
     allocated one is inside, is the core's answer.
-  - `kept.rs` and `lasting.rs` find the disk for variables, and see that no other virtio device names its pool. They choose the order in which the disk is
+  - `kept.rs`, and `lasting.rs` in the runtime part, find the disk for variables, and see that no other virtio device names its pool. They choose the order in which the disk is
     read, written and flushed, and take the variables away that only the firmware may write. Whose the disk is, which copy counts, what
     is in it, and whether the pool's size and place are right, are answers of cores.
   - `lean-boot-blocks` asks the regions of small blocks in turn, and takes a new one from the map when none has room. Which
@@ -106,7 +106,7 @@ handled correctly. A program's own use of a device is its own concern.
   - `events.rs` and `opens.rs` keep the events, and who uses which protocol.
   - `protocols.rs` compares device paths, whose nodes it walks with a limit of 4,096 bytes, and
     `paths.rs` takes them apart and describes them. They come from programs.
-  - `virtio.rs` and the drivers below it follow the order in which a device is started, compare
+  - `lean-boot-virtio`, the drivers, follow the order in which a device is started, compare
     registers that they read back, and give up when time is over.
   - `text.rs` turns a program's text into what a terminal understands.
   - `partitions.rs`, `volumes.rs` and `files.rs` read the blocks that the cores for partitions, FAT
@@ -124,7 +124,7 @@ handled correctly. A program's own use of a device is its own concern.
     taken, is the answer of a core. All of it comes from programs, never from a disk or a device, and
     nothing the firmware does depends on it.
   - `addresses.rs`, in the runtime part, finds the part's new address in the map that the operating
-    system passes to `SetVirtualAddressMap`.
+    system passes to `SetVirtualAddressMap`, and those of the registers and the memory for the disk that keeps variables.
 
 **Small blocks share pages** (D70). A program that writes past the end of one can change another of the same kind, which may be the
 firmware's or another program's. It could before too, by any address: programs run at the firmware's privilege, and data pages are
@@ -146,7 +146,7 @@ that `Promises/Spec.lean` spells out. Outside the proof are:
   for the use that decision D8 names, and `services.rs` asks for that use only for memory that a
   program allocates as code.
 
-`unsafe` is in thirty-two files of the firmware, and in two of Cada's that are linked with it. `scripts/check_unsafe.py` lists them, each with its
+`unsafe` is in thirty-three files of the firmware, and in two of Cada's that are linked with it. `scripts/check_unsafe.py` lists them, each with its
 number of uses, and fails if either changes. They hold startup, turning on and
 changing the page tables, device registers, memory that devices share, the processor's own
 registers, calls into programs, pointers from programs, the one shared state, the services of the runtime part, and
@@ -156,17 +156,21 @@ caches, so the cache maintenance at startup and after loading a program is held 
 [`HANDBACK.md`](HANDBACK.md) lists each Rust module that handles raw pointers.
 
 **Hostile input, end to end.** `scripts/test_hostile.py` starts the released image with 160 device trees and 160
-disks that are damaged from fixed seeds, and 400 times with a disk whose backend lies, and 200 times with such a disk for variables: it answers another request, twice,
+disks that are damaged from fixed seeds, and 400 times with a disk whose backend lies, 200 times with such a disk for variables, and 200 times with one on which an operating system saves: it answers another request, twice,
 never or falsely, changes the queue and the data at any time, and states sizes that make no sense. The firmware
 has to come to an end each time without a fault of its own, and give the backend no address outside
-of the pool. The disk for variables, whatever it does, must not keep the guest from booting. That is evidence for the Rust between the cores, not a proof.
+of the pool. The disk for variables, whatever it does, must not keep the guest from booting, and a save at run time works or fails and says which. That is evidence for the Rust between the cores, not a proof.
 
 ## After boot services
 
 The runtime part stays in memory that the operating system maps for it. The system trusts it, as any
 firmware, and it trusts the system: it uses the addresses that it is given without a check, because
-the page tables are not the firmware's any more. It writes nowhere but to its own data and to where
-the caller asks. A write to its variables is refused from then on, which is proved of the core.
+the page tables are not the firmware's any more. It writes nowhere but to its own data, to where
+the caller asks, and to the disk for variables with its pool and registers. From then on only variables that last and are for run time can change,
+which is proved of the core (`variables_safe`), and only if there is such a disk.
+
+**The operating system can write that disk's pool and registers,** since they are in its memory. So it can keep a save from working, or have the disk read and written
+inside of the pool as it likes. It could as well set the variables. A disk that lies can make a save fail or take 5 seconds, once until the next start.
 
 ## Pointers from a program
 

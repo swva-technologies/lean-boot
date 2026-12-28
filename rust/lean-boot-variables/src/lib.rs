@@ -4,8 +4,9 @@
 //! The store is kept by Lean code, `LeanBoot.Variables.Impl`, that `build.rs` compiles and
 //! links. It is proved to do what `LeanBoot.Variables.Spec` says, and so to keep every promise
 //! of `LeanBoot.Variables.Promise`: a read finds what was written last, the store never holds
-//! more than its size, and once boot services end nothing can be written. This crate decides
-//! nothing: it holds the words of the store and gives the answers types.
+//! more than its size, and once boot services end only a variable can change that both lasts over a
+//! restart and stays for the operating system. This crate decides nothing: it holds the words of the
+//! store and gives the answers types.
 //!
 //! The proof is about words that only these calls have written. [`Store`] holds the caller to
 //! that.
@@ -39,7 +40,8 @@ pub enum Refusal {
     Different,
     /// It is too large, or there is no room for it.
     Full,
-    /// Boot services have ended.
+    /// Boot services have ended, and the variable that is there, or the new one, does not both last and
+    /// stay for the operating system.
     Ended,
 }
 
