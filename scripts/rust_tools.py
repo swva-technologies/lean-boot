@@ -7,8 +7,9 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RUST = ROOT / "rust"
-# Where Lake puts the allocators that this project uses. Cargo takes their crates from there too.
-CADA = ROOT / ".lake/packages/Cada"
+# Where Lake puts the projects that this one uses, and the allocators, whose crates Cargo takes from there too.
+LAKE_PACKAGES = ROOT / ".lake/packages"
+CADA = LAKE_PACKAGES / "Cada"
 TARGET = "aarch64-unknown-none-softfloat"
 # The target of the UEFI program that tests the firmware.
 PROGRAM_TARGET = "aarch64-unknown-uefi"

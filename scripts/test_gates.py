@@ -34,6 +34,7 @@ KEPT = "lean/LeanBoot/Promises/Theorems.lean"
 CORE = "lean/LeanBoot/DeviceTree/Impl.lean"
 MAP = "lean/LeanBoot/MemoryMap/Impl.lean"
 CADA = ".lake/packages/Cada"
+SHA256 = ".lake/packages/LeanSha256"
 QUEUE = "lean/LeanBoot/Virtqueue/Impl.lean"
 DEVICES = "lean/LeanBoot/Devices/Impl.lean"
 PAGES = "lean/LeanBoot/Mapping/Impl.lean"
@@ -317,11 +318,15 @@ CASES = [
     ("a Lean package", replace("lake-manifest.json", ' [{"url"', ' [{"name": "planted"}, {"url"'),
      DEPENDENCIES, "Lean package planted"),
     ("Cada at another commit in the manifest", replace("lake-manifest.json", '"rev": "e', '"rev": "f'),
-     DEPENDENCIES, "Lean package Cada is not Cada at the commit"),
+     DEPENDENCIES, "Lean package Cada is not the commit"),
     ("Cada at another commit in the package", replace("lakefile.toml", 'rev = "e', 'rev = "f'),
      DEPENDENCIES, "lakefile.toml requires Cada otherwise"),
     ("Cada with a change of ours", append(f"{CADA}/crates/cada-heap/src/lib.rs", "// Planted.\n"),
      DEPENDENCIES, "Cada is changed: M crates/cada-heap/src/lib.rs"),
+    ("Lean-sha256 at another commit in the package", replace("lakefile.toml", 'rev = "c', 'rev = "d'),
+     DEPENDENCIES, "lakefile.toml requires LeanSha256 otherwise"),
+    ("Lean-sha256 with a change of ours", append(f"{SHA256}/lean/LeanSha256/Hash/Impl.lean", "-- Planted.\n"),
+     DEPENDENCIES, "LeanSha256 is changed: M lean/LeanSha256/Hash/Impl.lean"),
     ("another crate of Cada", plant_crate("lean-boot-blocks", "cada/crates/cada-pool", "cada-pool"),
      DEPENDENCIES, "crate cada-pool is not in this gate's list"),
     ("code that rests on Cada's theorems", plant_module("Impl", "import Cada.Heap.Theorems\n"),
@@ -537,7 +542,7 @@ BUILT = {".git", ".lake", "target", "__pycache__"}
 def contents(tree):
     """Every file that is not built."""
     found = {}
-    for root in (tree, tree / CADA):
+    for root in (tree, tree / CADA, tree / SHA256):
         for directory, names, files in os.walk(root):
             names[:] = [name for name in names if name not in BUILT]
             paths = [pathlib.Path(directory) / name for name in files]
@@ -550,7 +555,7 @@ class Copy:
 
     def __init__(self, directory):
         self.tree = pathlib.Path(directory) / "tree"
-        # Lake wants to find Cada's repository, but not ours.
+        # Lake wants to find the repositories of its packages, but not ours.
         shutil.copytree(ROOT, self.tree, symlinks=True, ignore=lambda directory, names: {
             name for name in names if name == "target" or name == ".git" and directory == str(ROOT)})
         subprocess.run(["git", "init", "-q"], cwd=self.tree, check=True)

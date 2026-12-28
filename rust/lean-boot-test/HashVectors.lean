@@ -1,12 +1,12 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Sha256.Spec
+import LeanSha256.Hash.Spec
 
 /-!
 Prints a message of each length up to four blocks, and the specification's hash of it, as decimal
 numbers. `src/hashes.rs` reads them.
 -/
 
-open LeanBoot.Spec.Sha256
+open LeanSha256.Spec
 
 /-- Byte `i` of the message of `length` bytes. -/
 def byteAt (length i : Nat) : UInt8 := UInt8.ofNat ((i * i + 7) * (length + 3) * 40503 / 64)

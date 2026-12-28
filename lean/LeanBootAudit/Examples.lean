@@ -20,7 +20,7 @@ def bytesOf (l : List UInt8) : Bytes := ⟨l.length, fun i => l[i]?.getD 0⟩
 #guard Partition.crc32 [] = 0
 
 /-- The hash of a text. -/
-def sha256 (text : String) : List UInt32 := (Spec.Sha256.digest text.toUTF8.toList).words
+def sha256 (text : String) : List UInt32 := (LeanSha256.Spec.digest text.toUTF8.toList).words
 
 -- NIST's examples of SHA-256: of one block, of two, and of messages of no bytes and of 112.
 #guard sha256 "abc" =

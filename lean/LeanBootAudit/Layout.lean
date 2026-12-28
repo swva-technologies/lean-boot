@@ -15,7 +15,8 @@ four files, and each has one role:
 A long file is a directory of the same name, and the file beside it only imports what is in
 there. The two audits read the roles from here.
 
-Cada's library is laid out in the same way, and a unit here may rest on it by the same roles.
+The libraries of Cada and Lean-sha256 are laid out in the same way, and a unit here may rest on them by the same
+roles.
 -/
 
 namespace LeanBootAudit
@@ -35,7 +36,7 @@ inductive Role where
   deriving BEq
 
 /-- The libraries that are laid out so: this one, and those it may rest on. -/
-def libraries : List Name := [`LeanBoot, `Cada]
+def libraries : List Name := [`LeanBoot, `Cada, `LeanSha256]
 
 /-- The role of a module of one of them, or `none` outside the layout. The root imports every
 module, as only `Theorems` may. -/

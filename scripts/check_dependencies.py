@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""No code from outside but Cada's allocators, at one commit: reads `cargo metadata`, Lake's manifest,
+"""No code from outside but Cada's allocators and Lean-sha256, each at one commit: reads `cargo metadata`, Lake's manifest,
 `lakefile.toml` and git."""
 
 import json
@@ -8,12 +8,15 @@ import pathlib
 import sys
 import tomllib
 
-from rust_tools import CADA, ROOT, RUST, run
+from rust_tools import CADA, LAKE_PACKAGES, ROOT, RUST, run
 
-# The only package from outside, which is ours too (D70), and the one commit of it.
-PACKAGE = {"name": "Cada", "rev": "e56ed31637769287cda3d63afda36a22d6c05664",
-           "url": "https://github.com/swva-technologies/cada"}
-# Which of its crates may be used, and what each may use.
+# The only packages from outside, which are ours too (D70, D76), and the one commit of each.
+PACKAGES = {
+    "Cada": {"rev": "e56ed31637769287cda3d63afda36a22d6c05664", "url": "https://github.com/swva-technologies/cada"},
+    "LeanSha256": {"rev": "cd7bb7e7c05af1cad6b9ce258654957c9d25e019",
+                   "url": "https://github.com/swva-technologies/lean-sha256"},
+}
+# Which of Cada's crates may be used, and what each may use. Of the other, only the Lean library is.
 FROM_CADA = {"cada-heap": {"cada-tree"}, "cada-tree": set()}
 
 # Which crate may use which. The test program holds a second reader, so nothing uses it.
@@ -77,19 +80,26 @@ def problems():
                 yield f"crate {name} may not use {used}"
     manifest = json.loads((ROOT / "lake-manifest.json").read_text())
     for package in manifest["packages"]:
-        if package.get("type") != "git" or any(package.get(key) != PACKAGE[key] for key in PACKAGE):
-            yield f"Lean package {package['name']} is not Cada at the commit that this gate names"
+        allowed = PACKAGES.get(package["name"])
+        if allowed is None:
+            yield f"Lean package {package['name']} is not in this gate's list"
+        elif package.get("type") != "git" or any(package.get(key) != allowed[key] for key in allowed):
+            yield f"Lean package {package['name']} is not the commit that this gate names"
     for required in tomllib.loads((ROOT / "lakefile.toml").read_text()).get("require", []):
-        if required != {"name": PACKAGE["name"], "git": PACKAGE["url"], "rev": PACKAGE["rev"]}:
-            yield f"lakefile.toml requires {required.get('name')} otherwise than this gate names it"
+        name = required.get("name")
+        allowed = PACKAGES.get(name, {})
+        if required != {"name": name, "git": allowed.get("url"), "rev": allowed.get("rev")}:
+            yield f"lakefile.toml requires {name} otherwise than this gate names it"
     # Lake and Cargo build what is checked out, whatever the manifest says.
-    git = ["git", "-C", str(CADA)]
-    if pathlib.Path(run([*git, "rev-parse", "--show-toplevel"]).strip()).resolve() != CADA.resolve():
-        yield "Cada is not a checkout of its own"
-    if run([*git, "rev-parse", "HEAD"]).strip() != PACKAGE["rev"]:
-        yield "Cada is checked out at another commit than the one that this gate names"
-    for line in run([*git, "status", "--porcelain", "--untracked-files=all"]).splitlines():
-        yield f"Cada is changed: {line.strip()}"
+    for name, package in PACKAGES.items():
+        checkout = LAKE_PACKAGES / name
+        git = ["git", "-C", str(checkout)]
+        if pathlib.Path(run([*git, "rev-parse", "--show-toplevel"]).strip()).resolve() != checkout.resolve():
+            yield f"{name} is not a checkout of its own"
+        if run([*git, "rev-parse", "HEAD"]).strip() != package["rev"]:
+            yield f"{name} is checked out at another commit than the one that this gate names"
+        for line in run([*git, "status", "--porcelain", "--untracked-files=all"]).splitlines():
+            yield f"{name} is changed: {line.strip()}"
 
 
 def main():

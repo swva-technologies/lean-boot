@@ -296,7 +296,7 @@ def pieces (file : Bytes) (p : Places) : List Bytes :=
 theorem hash_right {words : UInt64} (enough : 32 ≤ words.toNat) {file : Bytes} (small : file.size < 2 ^ 64)
     {p : Places} (h : Found file p) (others : Nat → UInt64) :
     Sha256.hash words enough (pieces file p) others =
-      (List.range 4).map (Spec.Sha256.digest (message file p)).word := by
+      (List.range 4).map (LeanSha256.Spec.digest (message file p)).word := by
   have s := h.shape
   have e : message file p = (pieces file p).flatMap fun q => q.slice 0 q.size := by
     simp only [pieces, message, List.flatMap_cons, List.flatMap_nil, List.append_nil, Bytes.slice,
