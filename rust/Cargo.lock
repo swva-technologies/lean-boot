@@ -166,6 +166,7 @@ dependencies = [
  "lean-boot-partition",
  "lean-boot-queue",
  "lean-boot-sha256",
+ "lean-boot-signature",
  "lean-boot-tree",
  "lean-boot-variables",
 ]

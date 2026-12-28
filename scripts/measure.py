@@ -14,7 +14,7 @@ import sys
 import tempfile
 import time
 
-from distributions import PATIENCE, RELEASES, allowing, fetch
+from distributions import PATIENCE, RELEASES, allowing
 from rust_tools import firmware
 from test_firmware import BOARD, QEMU_TREE
 
@@ -104,7 +104,7 @@ def over_budget(image, release, secured):
     with tempfile.TemporaryDirectory() as directory:
         if secured:
             image = allowing(image, release.program, pathlib.Path(directory))
-        said, [count] = measure(image, fetch(release), ENDS[:1])
+        said, [count] = measure(image, release.file(), ENDS[:1])
     executed, most = instructions(said, ENDS[0]), MOST_SECURED if secured else MOST_INSTRUCTIONS
     accessed = count.total() - count["of them QueueNotify"] - count["debug console"]
     name = f"{release.name} with Secure Boot" if secured else release.name
@@ -125,7 +125,7 @@ def main():
         over = [over_budget(image, release, secured) for release in listed for secured in (False, True)]
         return 1 if any(over) or not over else 0
     for release in listed:
-        said, counted = measure(image, fetch(release), ENDS)
+        said, counted = measure(image, release.file(), ENDS)
         print(release.name)
         for end, count in zip(ENDS, counted):
             print(f"  {end}: {instructions(said, end):,} instructions, "

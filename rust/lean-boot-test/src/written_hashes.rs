@@ -124,41 +124,69 @@ fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
     }
 }
 
-/// The hash of several pieces, one after the other.
-pub(crate) fn of_all(pieces: &[&[u8]]) -> [u8; 32] {
-    let mut state = START;
-    let mut block = [0; 64];
-    let mut filled: usize = 0;
-    let mut length: u64 = 0;
-    let mut add = |mut bytes: &[u8]| {
+/// A hash that has taken some of its message.
+#[derive(Clone)]
+pub(crate) struct Hasher {
+    /// The hash value of the blocks so far.
+    state: [u32; 8],
+    /// The start of the next block, and how much of it is there.
+    block: [u8; 64],
+    filled: usize,
+    /// The bytes of the message.
+    length: u64,
+}
+
+impl Hasher {
+    /// Of an empty message.
+    pub(crate) const fn new() -> Self {
+        Self {
+            state: START,
+            block: [0; 64],
+            filled: 0,
+            length: 0,
+        }
+    }
+
+    /// Goes on with some bytes.
+    pub(crate) fn add(&mut self, mut bytes: &[u8]) {
+        self.length = self.length.wrapping_add(bytes.len() as u64);
         while !bytes.is_empty() {
-            let room = block.get_mut(filled..).unwrap_or_default();
+            let room = self.block.get_mut(self.filled..).unwrap_or_default();
             let count = room.len().min(bytes.len());
             let (now, later) = bytes.split_at_checked(count).unwrap_or_default();
             for (to, from) in room.iter_mut().zip(now) {
                 *to = *from;
             }
             bytes = later;
-            filled = filled.saturating_add(count);
-            if filled == 64 {
-                compress(&mut state, &block);
-                filled = 0;
+            self.filled = self.filled.saturating_add(count);
+            if self.filled == 64 {
+                compress(&mut self.state, &self.block);
+                self.filled = 0;
             }
         }
-        filled
-    };
+    }
+
+    /// Ends the message, and gives its hash.
+    pub(crate) fn end(mut self) -> [u8; 32] {
+        let length = self.length.wrapping_mul(8);
+        self.add(&[0x80]);
+        while self.filled != 56 {
+            self.add(&[0]);
+        }
+        self.add(&length.to_be_bytes());
+        let mut hash = [0; 32];
+        for (place, word) in hash.as_chunks_mut().0.iter_mut().zip(self.state) {
+            *place = word.to_be_bytes();
+        }
+        hash
+    }
+}
+
+/// The hash of several pieces, one after the other.
+pub(crate) fn of_all(pieces: &[&[u8]]) -> [u8; 32] {
+    let mut hash = Hasher::new();
     for bytes in pieces {
-        add(bytes);
-        length = length.wrapping_add(bytes.len() as u64);
+        hash.add(bytes);
     }
-    let mut filled = add(&[0x80]);
-    while filled != 56 {
-        filled = add(&[0]);
-    }
-    add(&length.wrapping_mul(8).to_be_bytes());
-    let mut hash = [0; 32];
-    for (place, word) in hash.as_chunks_mut().0.iter_mut().zip(state) {
-        *place = word.to_be_bytes();
-    }
-    hash
+    hash.end()
 }
