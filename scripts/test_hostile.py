@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 """Starts the released firmware with device trees and disks that are damaged from fixed seeds, and
 with a disk whose backend lies. Whatever they hold, the firmware must come to an end without a
-fault of its own. Every other start has Secure Boot, with a signed list on the disks. With words, it runs only the kinds whose names hold one of them. With
-`--seed N`, only that seed."""
+fault of its own. Every other start has Secure Boot, with a signed list on the disks. With words, it
+runs only the kinds whose names hold one of them. With `--seed N`, only that seed."""
 
 import collections
 import json
