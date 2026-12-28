@@ -18,11 +18,12 @@ import time
 import urllib.request
 
 import device_tree
+import disk_images
 import refusing_qemu
 import secure_boot
 from device_tree import Node, cells, wide
 from rust_tools import RUST, firmware
-from test_firmware import QEMU, RAM
+from test_firmware import ALLOWED, KEYS, QEMU, RAM, allowed_later
 
 # How long a distribution may take, in seconds. An emulated machine is slow.
 PATIENCE = 900
@@ -77,10 +78,13 @@ RELEASES = [
 
 
 def allowing(image, program, here):
-    """A copy of the image with Secure Boot, that starts only the program with this hash."""
-    made = here / "image"
-    made.write_bytes(secure_boot.filled(image.read_bytes(), secure_boot.listed([bytes.fromhex(program)])))
-    return made
+    """A copy of the image with Secure Boot, which is the same for every program, and what QEMU needs for a disk with
+    a signed list. By itself the image starts nothing, and with the list the program with this hash."""
+    made, disk = here / "image", here / "list"
+    made.write_bytes(secure_boot.filled(image.read_bytes(), secure_boot.listed([]), KEYS[0][32:], 1))
+    volume = disk_images.volume(12, 3000, {ALLOWED: allowed_later(1, bytes.fromhex(program))})
+    disk.write_bytes(disk_images.gpt([volume]))
+    return made, ["-drive", f"if=none,id=l,file={disk},format=raw", "-device", "virtio-blk-device,drive=l"]
 
 
 def fetch(source, digest):
@@ -153,15 +157,16 @@ def boot(image, disk, wanted, reach=None, area=None, program=None):
     """Boots a disk, whose file stays as it is, until all that is wanted was printed. Gives what is
     missing, what came out of both consoles and of QEMU itself, and the seconds it took. The devices
     reach all of RAM or what is given, and the tree names the area that is given. With the hash of a program,
-    the firmware starts no other."""
+    the firmware starts no other, and learns of it from a signed list."""
     with tempfile.TemporaryDirectory() as directory:
         here = pathlib.Path(directory)
-        if program:
-            image = allowing(image, program, here)
         options = ["-serial", f"file:{here}/serial", "-chardev", f"file,id=c,path={here}/console",
                    "-device", "virtio-serial-device", "-device", "virtconsole,chardev=c", "-device", "virtio-rng-device",
                    "-drive", f"if=none,id=d,file={disk},format=qcow2,snapshot=on",
                    "-device", "virtio-blk-device,drive=d"]
+        if program:
+            image, more = allowing(image, program, here)
+            options += more
         command = ([*MACHINE, *options, "-kernel", str(image)] if reach is None
                    else confined(image, here, options, reach, area))
         began = time.monotonic()

@@ -41,6 +41,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             "files.vectors",
         ),
         ("HashList.Spec", "ListVectors.lean", "lists.vectors"),
+        (
+            "SignedList.Spec",
+            "SignedListVectors.lean",
+            "signed_lists.vectors",
+        ),
         ("Hii.Spec", "PackageVectors.lean", "packages.vectors"),
     ] {
         let generator = here.join(generator);

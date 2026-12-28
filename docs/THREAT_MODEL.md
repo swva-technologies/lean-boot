@@ -21,7 +21,7 @@ become one.
 
 | Attacker | Controls | What it wants | Answer |
 |---|---|---|---|
-| Whoever wrote the disk | Every byte of it: partition tables, FAT, file names, programs | Code in the guest, or a guest that never finishes booting | Proved cores for partitions, FAT, names and the program loader. The program itself is trusted once started. With Secure Boot only a program whose hash is on the list in the image starts, and without it any does |
+| Whoever wrote the disk | Every byte of it: partition tables, FAT, file names, programs | Code in the guest, or a guest that never finishes booting | Proved cores for partitions, FAT, names and the program loader. The program itself is trusted once started. With Secure Boot only a program starts whose hash is in the image, or in a list that the owner of the guest has signed. Without it any does |
 | A compromised device backend | Every byte of the shared pool or window, at any time; the order, number and content of completions; the configuration registers; when interrupts come | Memory outside of it, or confusion between requests | All queues and buffers lie there. Each field is read once, copied out, then checked by the queue core, or by the core for what devices state. A completion counts only for a request that is pending, and data only if the device says that it wrote all of it |
 | A backend that does nothing | Its own silence | To hang the guest | A time limit on every request, after which the device is reset and reported as failed |
 | Whoever wrote the device tree | All of it | Memory outside the tree, or RAM and registers that overlap | Proved reader and memory map. Odo writes the tree and is trusted to describe the machine truthfully; the proofs make a malformed tree harmless to parse, not a lying one true |
@@ -42,10 +42,15 @@ The firmware still checks what UEFI says to check, because programs have bugs. T
 robustness, not a security boundary. Without Secure Boot, whoever can write the disk
 chooses what boots.
 
-**With Secure Boot,** the first program is one that the owner of the guest listed. The list is in the image, whose hash Odo checks, so neither
-the disk nor a variable can change it. Three things about it are not proved: that nobody finds two files with one SHA-256 hash, that Rust asks before it loads,
-which review, tests and a planted fault hold, and that the listed program starts only what it should. An old program that
+**With Secure Boot,** the first program is one that the owner of the guest listed. One list is in the image, whose hash Odo checks, so neither
+the disk nor a variable can change it. A second list can be on the disk, and counts only if it is signed with the owner's private key and its number is not below the one in the image.
+`decision_safe` says that nothing else has a part in the answer. Four things about it are not proved: that nobody finds two files with one SHA-256 hash, that
+nobody signs without the key, that Rust asks before it loads, which review, tests and planted faults hold, and that the listed program starts only what it should. An old program that
 is still listed still starts, with the faults it had.
+
+**Whoever can write the disk can put an old signed list back,** and the firmware cannot tell, since the guest has no storage that such a person cannot turn back too. The lowest
+number in the image is the only thing that ends a list. They can also delete or damage the file. Then only the image's own list counts, and a guest whose shim is newer than that does
+not start.
 
 What stays true against a hostile disk even then is that the firmware's own reading of it
 was correct. What stays true against a backend is that the firmware's own requests were
@@ -138,11 +143,11 @@ that `Promises/Spec.lean` spells out. Outside the proof are:
   for the use that decision D8 names, and `services.rs` asks for that use only for memory that a
   program allocates as code.
 
-`unsafe` is in twenty-nine files of the firmware, and in two of Cada's that are linked with it. `scripts/check_unsafe.py` lists them, each with its
+`unsafe` is in thirty-one files of the firmware, and in two of Cada's that are linked with it. `scripts/check_unsafe.py` lists them, each with its
 number of uses, and fails if either changes. They hold startup, turning on and
 changing the page tables, device registers, memory that devices share, the processor's own
 registers, calls into programs, pointers from programs, the one shared state, the services of the runtime part, and
-the faces of the twenty cores that the firmware uses. The list also has the face of the core for signatures, which it does not use yet. QEMU does not model
+the faces of the twenty-two cores that the firmware uses. QEMU does not model
 caches, so the cache maintenance at startup and after loading a program is held by review alone.
 
 [`HANDBACK.md`](HANDBACK.md) lists each Rust module that handles raw pointers.

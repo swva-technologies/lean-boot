@@ -10,7 +10,7 @@ only: status and order of work are in `planning/PLAN.md`, decisions in
 lean-boot is a UEFI firmware that runs inside the guests of Odo, a virtual machine
 monitor for the seLe4n microkernel. It reads a disk, finds a boot loader and starts it.
 Decisions on outside data are made by cores proved in Lean and linked into Rust.
-Lean 4.37.1, workspace version `0.12.1`.
+Lean 4.37.1, workspace version `0.13.0`.
 
 ## Commands
 
@@ -23,7 +23,7 @@ scripts/test_gates.py      # each gate against its planted fault
 scripts/test_hostile.py    # damaged trees and disks, and a disk that lies
 scripts/distributions.py   # Debian, Ubuntu and Fedora to a login prompt; --confined as Odo confines devices
 scripts/reproduce.py       # the image from two directories; --write states its SHA-256
-scripts/secure_boot.py     # makes an image that starts only the programs that are named
+scripts/secure_boot.py     # makes an image that starts only the programs that are named, and signs lists of more
 scripts/slh_dsa.py         # makes keys, and signs files with them
 scripts/signature_vectors.py   # the script and the core for signatures, against NIST's vectors
 scripts/measure.py         # what a start costs, for the documents

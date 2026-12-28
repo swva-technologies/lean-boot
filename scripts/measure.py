@@ -35,10 +35,10 @@ CONSOLE = "pl011"
 # The most that may come before the first program: instructions, and accesses of device registers
 # without those of the debug console, which a guest of Odo does not have. The maintainer agreed to
 # both (D61).
-MOST_INSTRUCTIONS = 10_300_000
-MOST_ACCESSES = 360
-# The same with Secure Boot, which has the boot loader hashed first (D73).
-MOST_SECURED = 113_000_000
+MOST = (10_300_000, 360)
+# The same with Secure Boot, which has a signature checked and the boot loader hashed first, and with a second disk for
+# the signed list (D73, D75).
+MOST_SECURED = (113_000_000, 490)
 
 
 def accesses(trace, ends):
@@ -66,7 +66,7 @@ def accesses(trace, ends):
     raise ValueError(f"the start did not come so far: {ends}")
 
 
-def measure(image, disk, ends):
+def measure(image, disk, ends, more=()):
     """Starts a disk, and gives what the firmware printed and the accesses until each end."""
     with tempfile.TemporaryDirectory() as directory:
         here = pathlib.Path(directory)
@@ -79,7 +79,7 @@ def measure(image, disk, ends):
             "-chardev", f"file,id=c,path={here}/console", "-device", "virtio-serial-device",
             "-device", "virtconsole,chardev=c", "-device", "virtio-rng-device",
             "-drive", f"if=none,id=d,file={disk},format=qcow2,snapshot=on",
-            "-device", "virtio-blk-device,drive=d", "-trace", "memory_region_ops_*",
+            "-device", "virtio-blk-device,drive=d", *more, "-trace", "memory_region_ops_*",
             "-D", str(here / "trace")], stdin=subprocess.DEVNULL)
         began, said = time.monotonic(), ""
         try:
@@ -102,19 +102,20 @@ def instructions(said, end):
 def over_budget(image, release, secured):
     """Whether a start, with Secure Boot or without it, costs more than was agreed until the first program."""
     with tempfile.TemporaryDirectory() as directory:
+        more = []
         if secured:
-            image = allowing(image, release.program, pathlib.Path(directory))
-        said, [count] = measure(image, release.file(), ENDS[:1])
-    executed, most = instructions(said, ENDS[0]), MOST_SECURED if secured else MOST_INSTRUCTIONS
+            image, more = allowing(image, release.program, pathlib.Path(directory))
+        said, [count] = measure(image, release.file(), ENDS[:1], more)
+    executed, (most, most_accesses) = instructions(said, ENDS[0]), MOST_SECURED if secured else MOST
     accessed = count.total() - count["of them QueueNotify"] - count["debug console"]
     name = f"{release.name} with Secure Boot" if secured else release.name
     print(f"{name}, until the first program: {executed:,} of {most:,} instructions, "
-          f"{accessed} of {MOST_ACCESSES} accesses")
+          f"{accessed} of {most_accesses} accesses")
     if executed > most:
         print(f"{name}: too many instructions", file=sys.stderr)
-    if accessed > MOST_ACCESSES:
+    if accessed > most_accesses:
         print(f"{name}: too many accesses of device registers", file=sys.stderr)
-    return executed > most or accessed > MOST_ACCESSES
+    return executed > most or accessed > most_accesses
 
 
 def main():

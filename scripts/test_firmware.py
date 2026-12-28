@@ -774,6 +774,8 @@ def cases(image, planted):
                                          "hashed bytes, written in Rust: 7185 answers agree",
                                          "hash lists, compiled from Lean: 1939 answers agree",
                                          "hash lists, written in Rust: 1939 answers agree",
+                                         "signed lists, compiled from Lean: 262 answers agree",
+                                         "signed lists, written in Rust: 262 answers agree",
                                          "signatures, compiled from Lean: 16 answers agree",
                                          "signatures, written in Rust: 16 answers agree",
                                          "instructions compiled from Lean", "exit 0"])
