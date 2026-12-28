@@ -394,11 +394,14 @@ fn waiting() {
     let seen = Seen::default();
     let plain = new(0, 0, &seen);
     let timer = new(EVENT_TIMER, 0, &seen);
-    same!(
-        call!(set_timer(timer, RELATIVE, 5 * MILLISECOND)),
-        Status::SUCCESS
-    );
-    let time = took(|| same!(wait([plain, timer]), (Status::SUCCESS, 1)));
+    // The time runs before the timer is set, so a pause of the machine cannot make it too short.
+    let time = took(|| {
+        same!(
+            call!(set_timer(timer, RELATIVE, 5 * MILLISECOND)),
+            Status::SUCCESS
+        );
+        same!(wait([plain, timer]), (Status::SUCCESS, 1));
+    });
     same!((4000..5_000_000).contains(&time), true);
     let (_, asked) = create(
         EVENT_NOTIFY_WAIT,
