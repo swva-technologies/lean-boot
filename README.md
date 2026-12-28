@@ -52,7 +52,9 @@ To know what a core does, its `Spec.lean` is enough. `Memory`, `Rows` and `Text`
 specification of their own. `lean/LeanBootAudit/` has the audits that hold the layout.
 
 The heap for small blocks of memory is [Cada](https://github.com/swva-technologies/cada)'s, which is proved there in the same way.
-Lake fetches the one commit of it that `lakefile.toml` names. Run `lake build` before Cargo by hand, since Cargo finds
+SHA-256's specification and the functions of its rounds are from
+[Lean-sha256](https://github.com/swva-technologies/lean-sha256), which Odo uses too.
+Lake fetches the one commit of each that `lakefile.toml` names. Run `lake build` before Cargo by hand, since Cargo finds
 Cada's crates in what Lake fetched.
 
 ## Check it

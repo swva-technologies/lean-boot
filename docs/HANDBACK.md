@@ -132,6 +132,8 @@ runs in. [`THREAT_MODEL.md`](THREAT_MODEL.md) says more about each point.
 - Lean's kernel and the three axioms above.
 - Cada, at the commit that `lakefile.toml` names: that its linked heap does what its specification says is proved there, and
   `Core.SmallBlocks.gives`, `takes_back` and `started` say it for the regions here.
+- Nothing more for Lean-sha256, at the commit that `lakefile.toml` names. Its functions are compiled into the core here, and the build
+  checks its proofs with those of this project.
 - Lean's compiler to C, the C compiler and the linker of its toolchain, and Rust 1.94.1.
 - The load and the store that connect a core to memory.
 - That nobody finds two messages with one SHA-256 hash, and that nobody signs a list without the private key.

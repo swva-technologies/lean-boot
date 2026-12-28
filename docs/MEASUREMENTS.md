@@ -426,6 +426,8 @@ Secure Boot on and off.
 
 ## SHA-256 (version 0.11.1)
 
+Since version 0.14.1 part of the specification, core and proofs counted here is in Lean-sha256 (D79). The linked code is the same.
+
 The firmware does not use it yet, so its image differs from the one of 0.11.0 in the version number only.
 
 | Instructions | From Lean | in Rust |

@@ -7,7 +7,7 @@ core, row 4.6, the move to Lean 4.37.1 (D38) and the core for HII packages, row 
 Boot and persistent variables, is decided (D62 to D64), and steps 10 and 11 come from it. Of step 10, row 10.1 is merged as commit
 `374505d`, version 0.11.0, row 10.2 as `548df7a`, version 0.11.1, row 10.3 as
 `71ce73d`, version 0.11.2, row 10.4 as `16c25d8`, version 0.12.0, row 10.5 as `993f88c`, version 0.12.1, and row 10.6 as `c269b59`,
-version 0.13.0. Of step 11, row 11.1 is merged as commit `2524789`, version 0.13.1, row 11.2 as `e63b488`, version 0.14.0, and row 11.3 comes with version 0.15.0. It is the last row of step 11.
+version 0.13.0. Of step 11, row 11.1 is merged as commit `2524789`, version 0.13.1, row 11.2 as `e63b488`, version 0.14.0, and row 11.3 comes with version 0.15.0. It is the last row of step 11. Row 10.7 is merged as `9cdfe45`, version 0.14.1.
 Version 0.10.0 adds what Odo asked for on 26 December 2026, row 8.5 (D65 to D68). Since then the Lean files
 moved to one layout (D69), in versions 0.10.1 to 0.10.5. The last of them is commit
 `0e0d47fdff60bbe57c62f50477b342cadd87d6fa`, whose image is that of 0.10.0 but for its version number.
@@ -137,8 +137,8 @@ Each core comes with its proof.
 | 10.4 | The page in the image, the script that fills it in, the check in `LoadImage`, the variables (D73). Done in version 0.12.0 | the three images start with Secure Boot on; changed programs are refused; a planted fault that skips the check is caught |
 | 10.5 | SLH-DSA's verification, and the script that makes keys and signs (D74). The firmware does not use them before row 10.6. Done in version 0.12.1 | the promise is kept; NIST's published test vectors agree |
 | 10.6 | The signed list, and the promise about the whole decision (D75). Done in version 0.13.0 | a new shim starts after a list for it is signed, with the same image; a list that is changed, too old or signed by another key is refused |
-| 10.7 | SHA-256 moves to a repository of its own, which this project and Odo both pin. It needs that repository and a change in Odo, so it starts when the maintainer agrees. Today each has its own copy of the specification and the proof (D63, D71) | neither project holds a copy, and the promises here are kept with nothing changed in their statements |
-| 10.8 | The specifications of SHA-256 and of SLH-DSA's verification are proved equal to those of VCVio, a library that others wrote and that [Assay](https://github.com/swva-technologies/assay) uses. The proof goes into [assay-bridge](https://github.com/swva-technologies/assay-bridge), which then imports this project, so nothing here gets a new dependency. Both have to be on one version of Lean first. It starts when the maintainer agrees, best together with row 10.7 | both equalities are theorems there, and VCVio's bound on forging a signature is stated for the specification here, with its assumption that SHA-256 is a random oracle |
+| 10.7 | SHA-256 moves to a repository of its own, which this project and Odo both pin. The maintainer agreed on 28 December 2026. The repository is Lean-sha256. Done here in version 0.14.1 (D79); Odo's part is a pull request there | neither project holds a copy, and the promises here are kept with nothing changed in their statements |
+| 10.8 | The specifications of SHA-256 and of SLH-DSA's verification are proved equal to those of VCVio, a library that others wrote and that [Assay](https://github.com/swva-technologies/assay) uses. The proof goes into [assay-bridge](https://github.com/swva-technologies/assay-bridge), which then imports this project, so nothing here gets a new dependency. Both have to be on one version of Lean first. The maintainer agreed on 28 December 2026 | both equalities are theorems there, and VCVio's bound on forging a signature is stated for the specification here, with its assumption that SHA-256 is a random oracle |
 
 ## Step 11. Persistent variables
 

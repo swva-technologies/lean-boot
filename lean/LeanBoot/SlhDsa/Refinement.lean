@@ -16,7 +16,7 @@ namespace LeanBoot.Core.SlhDsa
 open LeanBoot.Core.DeviceTree (bytes input input_view)
 open LeanBoot.Core.Sha256 (Held At pairs place_did grown finish_did start_did place compress finish startCall slice_getD
   slice_length)
-open LeanBoot.Spec.Sha256 (digest absorbed)
+open LeanSha256.Spec (digest absorbed)
 open LeanBoot.Spec.SlhDsa (number toInt part short Address)
 open Mem (word put)
 
@@ -207,11 +207,11 @@ theorem Kept.trans {a b c : Mem w} (h : Kept a b) (h' : Kept b c) : Kept a c :=
 theorem Kept.ready {m' : Mem w} (k : Kept m m') (h : Ready seed m) : Ready seed m' :=
   ⟨h.1, fun i hi => by rw [k _ (by omega) (by omega) (by omega), h.2 i hi]⟩
 
-theorem word_bytes (s : Spec.Sha256.State) :
+theorem word_bytes (s : LeanSha256.Spec.State) :
     little (s.word 0) ++ little (s.word 1) = s.bytes.take 16 ∧
       little (s.word 2) ++ little (s.word 3) = s.bytes.drop 16 := by
   have len : s.bytes.length = 32 := by
-    simp [Spec.Sha256.State.bytes, Spec.Sha256.State.words, List.range, List.range.loop]
+    simp [LeanSha256.Spec.State.bytes, LeanSha256.Spec.State.words, List.range, List.range.loop]
   have e : ∀ i < 4, little (s.word i) = (s.bytes.drop (8 * i)).take 8 := fun i hi =>
     little_of (by rw [List.length_take, List.length_drop, len]; omega)
   rw [e 0 (by decide), e 1 (by decide), e 2 (by decide), e 3 (by decide)]
