@@ -40,7 +40,7 @@ def entry(name, number, attributes, cluster, size):
     return b"".join(reversed(slots)) + slot(short, attributes, cluster, size)
 
 
-def volume(bits, clusters, files, sector=512, each=1, seed=1):
+def volume(bits, clusters, files, sector=512, each=1, seed=1, label=LABEL):
     """A FAT volume of so many clusters with these files, by their paths. What a file takes lies in
     pieces all over the volume."""
     order = random.Random(seed)
@@ -81,7 +81,7 @@ def volume(bits, clusters, files, sector=512, each=1, seed=1):
 
     def directory(inner, own, parent):
         """The bytes of a directory. Those in it get their clusters first."""
-        out = slot(LABEL, 8, 0, 0) if own is None else (
+        out = slot(label, 8, 0, 0) if own is None else (
             slot(b".          ", 16, own, 0) + slot(b"..         ", 16, parent, 0))
         for number, (name, contents) in enumerate(inner.items(), 1):
             if isinstance(contents, dict):
@@ -116,7 +116,7 @@ def volume(bits, clusters, files, sector=512, each=1, seed=1):
     image[:36] = struct.pack("<3s8sHBHBHHBHHHII", b"\xeb\x3c\x90", b"lean", sector, each, reserved, 2,
                              root_slots, total if small else 0, 0xf8, 0 if wide else size, 32, 64, 0,
                              0 if small else total)
-    rest = struct.pack("<BBBI11s8s", 0x80, 0, 0x29, 0x1234_5678, LABEL, f"FAT{bits}   ".encode())
+    rest = struct.pack("<BBBI11s8s", 0x80, 0, 0x29, 0x1234_5678, label, f"FAT{bits}   ".encode())
     if wide:
         rest = struct.pack("<IHHIHH12x", size, 0, 0, 2, 1, 6) + rest
         image[sector:sector + 512] = struct.pack("<I480xIII14xH", 0x4161_5252, 0x6141_7272, 0xffff_ffff,

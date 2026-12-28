@@ -57,6 +57,10 @@ def capacity (room : Nat) : Nat := room - largest room
 /-- Whether the operating system can read it once boot services end: `EFI_VARIABLE_RUNTIME_ACCESS`. -/
 def Entry.runtime (e : Entry) : Bool := e.attributes.toNat / 4 % 2 = 1
 
+/-- Whether it stays over a restart and the operating system can read it. It has exactly the three attributes
+`EFI_VARIABLE_NON_VOLATILE`, `EFI_VARIABLE_BOOTSERVICE_ACCESS` and `EFI_VARIABLE_RUNTIME_ACCESS`. -/
+def Entry.lasting (e : Entry) : Bool := e.attributes = 7
+
 /-- Whether it can be seen now. -/
 def State.shows (s : State) (e : Entry) : Bool := !s.ended || e.runtime
 
@@ -73,17 +77,19 @@ inductive Answer where
   | different
   /-- It is too large, or there is no room. -/
   | full
-  /-- Boot services have ended. -/
+  /-- Boot services have ended, and it is not one that can change then. -/
   | ended
   deriving DecidableEq, Repr
 
-/-- `SetVariable`. Without bytes, or with neither of the attributes that let anybody read it, it takes
+/-- Whether a write takes a variable away. -/
+def removes (more : Bool) (new : Entry) : Bool := !more ∧ (new.data = [] ∨ new.attributes.toNat / 2 % 4 = 0)
+
+/-- `SetVariable`, whether or not boot services have ended. Without bytes, or with neither of the attributes that let anybody read it, it takes
 the variable away. With `more`, the bytes go after those that are there. -/
-def write (room : Nat) (s : State) (more : Bool) (new : Entry) : State × Answer :=
+def place (room : Nat) (s : State) (more : Bool) (new : Entry) : State × Answer :=
   let old := s.entries.find? (·.is new.vendor new.name)
   let others := s.entries.filter fun e => !e.is new.vendor new.name
-  if s.ended then (s, .ended)
-  else if !more ∧ (new.data = [] ∨ new.attributes.toNat / 2 % 4 = 0) then
+  if removes more new then
     if old.isSome then ({ s with entries := others }, .done) else (s, .missing)
   else if new.data = [] then (s, .done)
   else if old.any (·.attributes ≠ new.attributes) then (s, .different)
@@ -92,6 +98,15 @@ def write (room : Nat) (s : State) (more : Bool) (new : Entry) : State × Answer
     let whole := { new with data := before ++ new.data }
     if largest room < whole.size ∨ capacity room < total others + whole.size then (s, .full)
     else ({ s with entries := others ++ [whole] }, .done)
+
+/-- Whether boot services have ended and forbid a write. From then on only lasting variables change: one that
+is there must be lasting, and so must the one that comes in its place. -/
+def State.forbids (s : State) (more : Bool) (new : Entry) : Bool :=
+  s.ended ∧ ((s.entries.find? (·.is new.vendor new.name)).any (!·.lasting) ∨ !removes more new ∧ !new.lasting)
+
+/-- `SetVariable`. -/
+def write (room : Nat) (s : State) (more : Bool) (new : Entry) : State × Answer :=
+  if s.forbids more new then (s, .ended) else place room s more new
 
 /-- `GetVariable`: the variable, if there is one that can be seen. -/
 def State.find (s : State) (vendor : Id) (name : List UInt8) : Option Entry :=

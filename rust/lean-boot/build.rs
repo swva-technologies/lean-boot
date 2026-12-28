@@ -39,8 +39,12 @@ fn build_part(workspace: &Path) -> Result<(), Box<dyn Error>> {
         "Cargo.lock",
         NAME,
         "lean-boot-crc32",
+        "lean-boot-device",
+        "lean-boot-queue",
+        "lean-boot-saved",
         "lean-boot-uefi",
         "lean-boot-variables",
+        "lean-boot-virtio",
         "core-build",
         "../lean/LeanBoot",
     ] {

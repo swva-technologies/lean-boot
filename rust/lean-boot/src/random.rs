@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! `EFI_RNG_PROTOCOL` (UEFI 2.11, section 37.5): bytes as the source of entropy gives them.
 
-use lean_boot::virtio::Progress;
 use lean_boot_uefi::devices::{RANDOM_RAW, Random};
 use lean_boot_uefi::{Address, Guid, Status};
+use lean_boot_virtio::Progress;
 
 use crate::devices::publish;
 use crate::services::serve;

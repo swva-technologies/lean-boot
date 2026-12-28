@@ -83,10 +83,10 @@ pub(crate) fn run() {
         // It counts once, whatever comes of it. If it cannot be taken off the disk, it would count at
         // every start, so then it does not count at all.
         let taken = with(|s| {
-            kept::change(s, |s| {
+            kept::change(s, |store, _| {
                 let global = variables::vendor_of(variables::GLOBAL);
                 let name = variables::BOOT_NEXT;
-                variables::write(&mut s.own.variables, global, name, 0, &[], false)
+                variables::write(store, global, name, 0, &[], false)
             })
         });
         if taken.is_err() {

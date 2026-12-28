@@ -75,32 +75,67 @@ pub const SETUP_MODE: &[u8] = name!(b"SetupMode");
 /// `db`: what is allowed.
 pub const ALLOWED: &[u8] = name!(b"db");
 
+/// A variable that only the firmware may write.
+struct Own {
+    owner: Guid,
+    /// Its name, and how many bytes of it count. The runtime part may hold no address, so a list of names
+    /// has their bytes and does not refer to them.
+    name: [u8; LONGEST_OWN],
+    length: usize,
+}
+
+/// The bytes of the longest name among them.
+const LONGEST_OWN: usize = INDICATIONS_SUPPORTED.len();
+
+impl Own {
+    #[allow(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
+    const fn new(owner: Guid, text: &[u8]) -> Self {
+        let mut name = [0; LONGEST_OWN];
+        let mut i = 0;
+        // This runs in the compiler alone.
+        while i < text.len() {
+            name[i] = text[i];
+            i += 1;
+        }
+        let length = text.len();
+        Self {
+            owner,
+            name,
+            length,
+        }
+    }
+
+    fn name(&self) -> &[u8] {
+        self.name.get(..self.length).unwrap_or_default()
+    }
+}
+
 /// The variables that only the firmware may write. No key of UEFI's Secure Boot is ever accepted, and
 /// neither is a list, so those are among them.
-const OWN: [(Guid, &[u8]); 10] = [
-    (GLOBAL, BOOT_CURRENT),
-    (GLOBAL, INDICATIONS_SUPPORTED),
-    (GLOBAL, SECURE_BOOT),
-    (GLOBAL, SETUP_MODE),
-    (GLOBAL, name!(b"PK")),
-    (GLOBAL, name!(b"KEK")),
-    (SECURITY_DATABASE, ALLOWED),
-    (SECURITY_DATABASE, name!(b"dbx")),
-    (SECURITY_DATABASE, name!(b"dbt")),
-    (SECURITY_DATABASE, name!(b"dbr")),
+static OWN: [Own; 10] = [
+    Own::new(GLOBAL, BOOT_CURRENT),
+    Own::new(GLOBAL, INDICATIONS_SUPPORTED),
+    Own::new(GLOBAL, SECURE_BOOT),
+    Own::new(GLOBAL, SETUP_MODE),
+    Own::new(GLOBAL, name!(b"PK")),
+    Own::new(GLOBAL, name!(b"KEK")),
+    Own::new(SECURITY_DATABASE, ALLOWED),
+    Own::new(SECURITY_DATABASE, name!(b"dbx")),
+    Own::new(SECURITY_DATABASE, name!(b"dbt")),
+    Own::new(SECURITY_DATABASE, name!(b"dbr")),
 ];
 
 /// Whether only the firmware may write a variable.
 fn is_own(vendor: Vendor, name: &[u8]) -> bool {
     OWN.iter()
-        .any(|&(owner, own)| vendor == vendor_of(owner) && name == own)
+        .any(|own| vendor == vendor_of(own.owner) && name == own.name())
 }
 
 /// Takes the variables away that only the firmware may write.
 pub fn forget_own<const W: usize>(store: &mut Store<W>) {
-    for (owner, name) in OWN {
+    for own in &OWN {
         // One that is not there is no error here.
-        let _ = write(store, vendor_of(owner), name, 0, &[], false);
+        let _ = write(store, vendor_of(own.owner), own.name(), 0, &[], false);
     }
 }
 
@@ -338,7 +373,7 @@ pub fn write<const W: usize>(
         Refusal::Missing => Status::NOT_FOUND,
         Refusal::Different => Status::INVALID_PARAMETER,
         Refusal::Full => Status::OUT_OF_RESOURCES,
-        Refusal::Ended => Status::UNSUPPORTED,
+        Refusal::Ended => Status::WRITE_PROTECTED,
     })
 }
 

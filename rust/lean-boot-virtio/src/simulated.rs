@@ -289,6 +289,14 @@ impl Simulated {
     }
 }
 
+impl Simulated {
+    /// Puts bytes into the area.
+    fn bytes(&mut self, at: u32, from: &[u8]) {
+        self.at(BASE + u64::from(at), from.len())
+            .copy_from_slice(from);
+    }
+}
+
 impl Bus for Simulated {
     fn read(&mut self, register: u32) -> u32 {
         let queue = &self.queues[self.queue];
@@ -372,6 +380,10 @@ impl Bus for Simulated {
         self.memory.len() as u32
     }
 
+    fn load8(&mut self, at: u32) -> u8 {
+        self.load(at, 1) as u8
+    }
+
     fn load16(&mut self, at: u32) -> u16 {
         // Only the index of a used ring is loaded so, and each look begins with it.
         self.looks += 1;
@@ -382,23 +394,20 @@ impl Bus for Simulated {
         self.load(at, 4) as u32
     }
 
+    fn load64(&mut self, at: u32) -> u64 {
+        self.load(at, 8)
+    }
+
+    fn store8(&mut self, at: u32, value: u8) {
+        self.bytes(at, &[value]);
+    }
+
     fn store16(&mut self, at: u32, value: u16) {
-        self.put(at, &value.to_le_bytes());
+        self.bytes(at, &value.to_le_bytes());
     }
 
     fn store64(&mut self, at: u32, value: u64) {
-        self.put(at, &value.to_le_bytes());
-    }
-
-    fn get(&mut self, at: u32, to: &mut [u8]) {
-        for (at, to) in (at..).zip(to) {
-            *to = self.load(at, 1) as u8;
-        }
-    }
-
-    fn put(&mut self, at: u32, from: &[u8]) {
-        self.at(BASE + u64::from(at), from.len())
-            .copy_from_slice(from);
+        self.bytes(at, &value.to_le_bytes());
     }
 
     fn clear(&mut self, at: u32, length: u32) {

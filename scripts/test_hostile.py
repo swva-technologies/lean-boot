@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Starts the released firmware with device trees and disks that are damaged from fixed seeds, and
-with a disk whose backend lies, for programs or for variables. Whatever they hold, the firmware must come to an end without a
+with a disk whose backend lies, for programs or for variables, and in the last kind an operating system saves there. Whatever they hold, the firmware must come to an end without a
 fault of its own. Every other start has Secure Boot, with a signed list on the disks. With words, it
 runs only the kinds whose names hold one of them. With `--seed N`, only that seed."""
 
 import collections
+import functools
 import json
 import os
 import pathlib
@@ -25,7 +26,8 @@ import kept_disk
 import secure_boot
 from hostile_disk import HostileDisk
 from rust_tools import firmware, llvm, run
-from test_firmware import (ALLOWED, BOARD, HIDDEN, KEPT, KEYS, OWN_POOL, OWN_TREE, POOL, RAM, SMALL, allowed_later, attach_volumes,
+from test_firmware import program as test_program
+from test_firmware import (ALLOWED, BOARD, HIDDEN, KEPT, KEYS, OWN_POOL, OWN_TREE, POOL, PROGRAM, RAM, SMALL, allowed_later, attach_volumes,
                            tiny, tree)
 
 BASE = 0x4400_0000
@@ -94,9 +96,9 @@ def damaged_disks(seed):
 class Machine:
     """A machine with the firmware, and what became of it."""
 
-    def __init__(self, image, here, tree, more, patience, may_sleep=False, first=()):
+    def __init__(self, image, here, tree, more, patience, may_sleep=False, first=(), asked=0):
         (here / "stub").write_bytes(struct.pack("<4I3Q", 0x58000080, 0x580000A1, 0x580000C4, 0xD61F0080,
-                                                OWN_TREE, 0, BASE))
+                                                OWN_TREE, asked, BASE))
         (here / "tree").write_bytes(tree)
         self.control = socket.socket(socket.AF_UNIX)
         self.control.bind(str(here / "control"))
@@ -190,7 +192,7 @@ def verdict(machine, size, lies=False):
 def outcome(machine):
     """How it ended, in a word or two."""
     said = machine.said
-    for text, name in [("it came back with", "a program ran"), (" starts\n", "a program was started"),
+    for text, name in [("it came back with", "a program ran"), ("\ntried: ", "a program ran"), (" starts\n", "a program was started"),
                        ("cannot start", "refused to start"), ("fault:", "nothing at a stated address"),
                        ("nothing to boot", "nothing to boot")]:
         if text in said:
@@ -285,6 +287,39 @@ def with_variables(image, size, seed):
         return wrong, used, f"{machine.said}{disk.served} requests, {disk.shape}, lies: {disk.lies}\n"
 
 
+def with_saves(image, size, seed):
+    """The same disk, on which the test's program saves variables after the end of boot services. The disk may lie from any
+    of these saves on."""
+    planted, file = saving()
+    with tempfile.TemporaryDirectory() as directory:
+        here = pathlib.Path(directory)
+        disk = HostileDisk(here / "disk", bytes(kept_disk.SIZE), seed, OWN_POOL)
+        disk.honest, disk.shape = disk.numbers.randrange(60), {}
+        good = tree((HIDDEN, 4096), own={"pools": [OWN_POOL]})
+        (here / "guest").write_bytes(struct.pack("<2Q", len(file), 53).ljust(4096, b"\0") + file)
+        machine = Machine(planted, here, good, ["-device", f"loader,file={here}/guest,addr={PROGRAM:#x},force-raw=on"],
+                          PATIENCE, asked=PROGRAM | 1, first=[
+            "-object", "memory-backend-memfd,id=ram,size=1G,share=on", "-machine", "memory-backend=ram",
+            "-chardev", f"socket,id=d,path={here}/disk", "-device", "vhost-user-blk,chardev=d"])
+        disk.thread.join(5)
+        wrong = verdict(machine, struct.unpack_from("<Q", planted.read_bytes(), 16)[0])
+        if wrong is None and not re.search(r"\ntried: \d+ checks, 0 failed", machine.said):
+            wrong = "a check failed, or the program did not come to its end"
+        if disk.outside:
+            wrong = f"the runtime part names memory outside of the pool: {disk.outside}"
+        if disk.problem:
+            wrong = f"the test's own backend failed: {disk.problem}"
+        saves = re.search(r"(\d) saves at the end", machine.said)
+        way = {"0": "no save", "8": "every save"}.get(saves and saves[1], "some saves")
+        return wrong, way, f"{machine.said}{disk.served} requests, lies: {disk.lies}\n"
+
+
+@functools.lru_cache
+def saving():
+    """The image that starts a program from memory, and the program of the tests."""
+    return firmware("planted-faults")[1], test_program().read_bytes()
+
+
 # Each kind, how many seeds it has, and what has to come of some of them, so that the damage is
 # neither too much nor too little to say anything.
 KINDS = [
@@ -292,6 +327,7 @@ KINDS = [
     ("damaged disks", with_disks, 160, {"a program ran", "nothing to boot"}),
     ("a disk that lies", with_backend, 400, {"a program ran", "nothing to boot"}),
     ("a disk for variables that lies", with_variables, 200, {"variables are read", "variables are not used"}),
+    ("a disk that lies to an operating system", with_saves, 200, {"no save", "some saves", "every save"}),
 ]
 
 
@@ -305,6 +341,7 @@ def main():
     secured = image.with_name("image-secured")
     secured.write_bytes(secure_boot.filled(image.read_bytes(), secure_boot.listed([]), KEYS[0][32:]))
     images = [image, secured]
+    saving()
     failed = kinds = 0
     for name, test, count, wanted in KINDS:
         if words and not any(word in name for word in words):

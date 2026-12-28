@@ -3,7 +3,9 @@
 """Boots the disk images of distributions, as they were released, up to a login prompt. With words,
 it boots only those whose names hold one of them. With `--confined`, it boots them on a machine that is
 closer to Odo's: its devices reach one area of RAM and nothing else, the device tree says so, and the
-interrupts of the devices are by level. The firmware there has Secure Boot, with a list of one hash."""
+interrupts of the devices are by level. The firmware there has Secure Boot, with a list of one hash.
+Without `--confined`, there is a disk for variables. The distribution makes a boot option of its own and puts it first,
+as an administrator does, and is started again, and then the firmware has to follow that order."""
 
 import dataclasses
 import hashlib
@@ -19,6 +21,8 @@ import urllib.request
 
 import device_tree
 import disk_images
+import kept_disk
+import qemu_tree
 import refusing_qemu
 import secure_boot
 from device_tree import Node, cells, wide
@@ -60,6 +64,20 @@ WANTED = (r"\\EFI\\BOOT\\BOOTAA64\.EFI starts", r"efi: EFI v2\.11 by lean-boot",
           r"command line: BOOT_IMAGE=", r" login: ")
 # What Linux says when it finds that Secure Boot is on.
 SECURED = r"[Ss]ecure boot enabled"
+# What a distribution does at its first start, and says at every one: an option for its own boot loader, which is
+# made the first. Both consoles are told, since a distribution uses only one of them.
+CHOICE = "chosen by the administrator"
+SCRIPT = f"""#cloud-config
+bootcmd:
+  - |
+    if ! efibootmgr | grep -q '{CHOICE}'; then
+      system=$(lsblk -nro NAME,PARTTYPE | grep c12a7328-f81f-11d2-ba4b-00a0c93ec93b | cut -d ' ' -f 1)
+      loader=$(cd /boot/efi && ls -d EFI/*/shimaa64.efi | head -n 1)
+      efibootmgr -c -d "/dev/${{system%%[0-9]*}}" -p "${{system##*[a-z]}}" -L '{CHOICE}' -l "/$loader" && echo "option made"
+    fi > /run/made 2>&1
+    (cat /run/made; efibootmgr; echo "end of the options") | sed 's/^/firmware has: /' | tee /dev/ttyAMA0 > /dev/hvc0
+"""
+MADE = r"firmware has: option made[^$]*firmware has: end of the options"
 # What is in these directories never changes, and they are kept for years.
 RELEASES = [
     Release("Debian 13", "https://cloud.debian.org/images/cloud/trixie/20261217-2695/"
@@ -139,25 +157,44 @@ def tree(machine, here, area):
 
 
 def confined(image, here, options, reach, area):
-    """The command for a machine whose devices reach one area and nothing else. The tree names an area, or
-    none. A stub jumps to the firmware, with the address of the tree in `x0`."""
+    """The command for a machine whose devices reach one area and nothing else. The tree names an area, or none."""
     machine = [str(refusing_qemu.program()), *MACHINE[1:], *options,
                "-global", f"virtio-mmio.dma-start={reach[0]}", "-global", f"virtio-mmio.dma-size={reach[1]}",
                "-global", "virtio-device.iommu_platform=on", "-d", "guest_errors"]
+    return started(machine, image, here, tree(machine, here, area))
+
+
+def started(machine, image, here, blob):
+    """The command for a machine with this tree. A stub jumps to the firmware, with the address of the tree in `x0`."""
     # ldr x0, 1f; ldr x1, 2f; ldr x4, 3f; br x4; 1: 2: 3:
     code = [0x58000080, 0x580000a1, 0x580000c4, 0xd61f0080]
     (here / "stub").write_bytes(struct.pack("<4I3Q", *code, TREE_AT, 0, BASE))
-    (here / "tree").write_bytes(tree(machine, here, area))
+    (here / "tree").write_bytes(blob)
     return [*machine, "-kernel", str(here / "stub"),
             "-device", f"loader,file={image},addr={BASE:#x},force-raw=on",
             "-device", f"loader,file={here}/tree,addr={TREE_AT:#x},force-raw=on"]
 
 
-def boot(image, disk, wanted, reach=None, area=None, program=None):
+def keeping(image, here, options, kept):
+    """The command for a machine whose first device is a disk for variables, in this file, and which has one with the
+    script for the distribution."""
+    seed = disk_images.volume(12, 3000, {"meta-data": b"instance-id: lean-boot\n", "user-data": SCRIPT.encode()},
+                              label=b"CIDATA     ")
+    (here / "seed").write_bytes(seed)
+    machine = [*MACHINE, "-drive", f"if=none,id=k,file={kept},format=raw", "-device", "virtio-blk-device,drive=k",
+               *options, "-drive", f"if=none,id=s,file={here}/seed,format=raw,read-only=on",
+               "-device", "virtio-blk-device,drive=s"]
+    root = qemu_tree.read(machine, here)
+    qemu_tree.keep(root, kept_disk.POOL)
+    return started(machine, image, here, device_tree.write(root))
+
+
+def boot(image, disk, wanted, reach=None, area=None, program=None, kept=None):
     """Boots a disk, whose file stays as it is, until all that is wanted was printed. Gives what is
     missing, what came out of both consoles and of QEMU itself, and the seconds it took. The devices
     reach all of RAM or what is given, and the tree names the area that is given. With the hash of a program,
-    the firmware starts no other, and learns of it from a signed list."""
+    the firmware starts no other, and learns of it from a signed list. With a file for variables, the
+    firmware keeps them there."""
     with tempfile.TemporaryDirectory() as directory:
         here = pathlib.Path(directory)
         options = ["-serial", f"file:{here}/serial", "-chardev", f"file,id=c,path={here}/console",
@@ -167,8 +204,12 @@ def boot(image, disk, wanted, reach=None, area=None, program=None):
         if program:
             image, more = allowing(image, program, here)
             options += more
-        command = ([*MACHINE, *options, "-kernel", str(image)] if reach is None
-                   else confined(image, here, options, reach, area))
+        if kept:
+            command = keeping(image, here, options, kept)
+        elif reach is None:
+            command = [*MACHINE, *options, "-kernel", str(image)]
+        else:
+            command = confined(image, here, options, reach, area)
         began = time.monotonic()
         with (here / "errors").open("w") as errors:
             machine = subprocess.Popen(command, stdin=subprocess.DEVNULL, stderr=errors)

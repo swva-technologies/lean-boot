@@ -60,6 +60,8 @@ impl Kind {
     pub const ACPI_RECLAIM: Self = Self(9);
     /// `EfiACPIMemoryNVS`.
     pub const ACPI_NVS: Self = Self(10);
+    /// `EfiMemoryMappedIO`. No RAM is of this kind.
+    pub const REGISTERS: Self = Self(11);
 }
 
 impl fmt::Display for Kind {
@@ -75,6 +77,7 @@ impl fmt::Display for Kind {
             Self::FREE => "free",
             Self::ACPI_RECLAIM => "ACPI tables",
             Self::ACPI_NVS => "ACPI storage",
+            Self::REGISTERS => "registers",
             Self(number) => return write!(f, "kind {number:#x}"),
         })
     }

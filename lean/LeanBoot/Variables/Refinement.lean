@@ -846,13 +846,49 @@ theorem total_filter (l : List Entry) (p : Entry → Bool) : total (l.filter p) 
     simp only [total, List.filter_cons] at *
     split <;> simp only [List.map_cons, List.sum_cons] <;> omega
 
+theorem place_changes (room : Nat) (s : State) (more : Bool) (new : Entry) :
+    (place room s more new).1 = s ∧ ((place room s more new).2 = .done → more = true ∧ new.data = []) ∨
+    (place room s more new).2 = .done ∧
+      (removes more new = true ∧ (place room s more new).1 = ⟨others s new.vendor new.name, s.ended⟩ ∨
+        removes more new = false ∧
+        (∀ e, s.entries.find? (·.is new.vendor new.name) = some e → e.attributes = new.attributes) ∧
+        ∃ whole : Entry, whole = { new with data :=
+              (if more then ((s.entries.find? (·.is new.vendor new.name)).map (·.data)).getD [] else []) ++
+                new.data } ∧
+          total (others s new.vendor new.name) + whole.size ≤ capacity room ∧
+          (place room s more new).1 = ⟨others s new.vendor new.name ++ [whole], s.ended⟩) := by
+  unfold place
+  dsimp only
+  split
+  next c =>
+    split
+    next => exact .inr ⟨rfl, .inl ⟨c, rfl⟩⟩
+    next => exact .inl ⟨rfl, nofun⟩
+  next c =>
+    have c : removes more new = false := by simpa using c
+    split
+    next c' =>
+      exact .inl ⟨rfl, fun _ => ⟨by unfold removes at c; cases more <;> simp_all, c'⟩⟩
+    next =>
+      split
+      next => exact .inl ⟨rfl, nofun⟩
+      next a =>
+        generalize (if more = true then
+          (Option.map (fun x => x.data) (List.find? (fun x => x.is new.vendor new.name) s.entries)).getD []
+          else []) = before
+        split
+        next => exact .inl ⟨rfl, nofun⟩
+        next f =>
+          rw [not_or] at f
+          refine .inr ⟨rfl, .inr ⟨c, fun e he => ?_, _, rfl, Nat.le_of_not_lt f.2, rfl⟩⟩
+          rw [he] at a; simpa using a
+
 /-- What an accepted write leaves: nothing of this name, or the new variable at the end. -/
 theorem write_changes (room : Nat) (s : State) (more : Bool) (new : Entry) :
     (write room s more new).1 = s ∧ ((write room s more new).2 = .done → more = true ∧ new.data = []) ∨
-    s.ended = false ∧ (write room s more new).2 = .done ∧
-      (more = false ∧ (new.data = [] ∨ new.attributes.toNat / 2 % 4 = 0) ∧
-          (write room s more new).1 = ⟨others s new.vendor new.name, s.ended⟩ ∨
-        ¬(more = false ∧ (new.data = [] ∨ new.attributes.toNat / 2 % 4 = 0)) ∧
+    s.forbids more new = false ∧ (write room s more new).2 = .done ∧
+      (removes more new = true ∧ (write room s more new).1 = ⟨others s new.vendor new.name, s.ended⟩ ∨
+        removes more new = false ∧
         (∀ e, s.entries.find? (·.is new.vendor new.name) = some e → e.attributes = new.attributes) ∧
         ∃ whole : Entry, whole = { new with data :=
               (if more then ((s.entries.find? (·.is new.vendor new.name)).map (·.data)).getD [] else []) ++
@@ -860,37 +896,12 @@ theorem write_changes (room : Nat) (s : State) (more : Bool) (new : Entry) :
           total (others s new.vendor new.name) + whole.size ≤ capacity room ∧
           (write room s more new).1 = ⟨others s new.vendor new.name ++ [whole], s.ended⟩) := by
   unfold write
-  dsimp only
-  split
-  next => exact .inl ⟨rfl, nofun⟩
-  next h =>
-    have h : s.ended = false := by simpa using h
-    split
-    next c =>
-      split
-      next => exact .inr ⟨h, rfl, .inl ⟨by simpa using c.1, c.2, rfl⟩⟩
-      next => exact .inl ⟨rfl, nofun⟩
-    next c =>
-      split
-      next c' =>
-        exact .inl ⟨rfl, fun _ => ⟨by cases more <;> simp_all, c'⟩⟩
-      next =>
-        split
-        next => exact .inl ⟨rfl, nofun⟩
-        next a =>
-          generalize (if more = true then
-            (Option.map (fun x => x.data) (List.find? (fun x => x.is new.vendor new.name) s.entries)).getD []
-            else []) = before
-          split
-          next => exact .inl ⟨rfl, nofun⟩
-          next f =>
-            rw [not_or] at f
-            refine .inr ⟨h, rfl, .inr ⟨by simpa using c, fun e he => ?_, _, rfl,
-              Nat.le_of_not_lt f.2, rfl⟩⟩
-            rw [he] at a; simpa using a
+  cases h : s.forbids more new with
+  | true => exact .inl ⟨rfl, nofun⟩
+  | false => exact (place_changes room s more new).imp_right fun q => ⟨rfl, q⟩
 
 theorem write_good (g : Good room s) (more : Bool) (new : Entry) : Good room (write room s more new).1 := by
-  rcases write_changes room s more new with ⟨e, -⟩ | ⟨-, -, ⟨-, -, e⟩ | ⟨-, -, whole, w, f, e⟩⟩
+  rcases write_changes room s more new with ⟨e, -⟩ | ⟨-, -, ⟨-, e⟩ | ⟨-, -, whole, w, f, e⟩⟩
   · rw [e]; exact g
   · rw [e]
     exact ⟨Nat.le_trans (total_filter _ _) g.fits, others_once g _ _⟩
@@ -1083,7 +1094,7 @@ noncomputable def answer (m : Mem w) : Answer :=
   else .ended
 
 /-- The most rounds of one call. -/
-def callRounds (w : UInt64) : Nat := 3 * room w + 2
+def callRounds (w : UInt64) : Nat := 4 * room w + 3
 
 theorem At.seen {s : State} (h : At m s) : seen m = s.shows := by
   funext e
@@ -1276,24 +1287,17 @@ theorem change_did (r : Real w) {l : List Entry} (h : At m ⟨l, false⟩)
         rw [total_append, total_cons, total_nil] at s3
         omega
 
-theorem set_did (r : Real w) {s : State} (h : At m s) (g : Good (room w) s) (t : Input n) (u : Input d)
-    (a b attributes : UInt64) (more : Bool) :
-    Did m (set t u a b attributes (if more then 1 else 0) m)
-      (write (room w) s more ⟨(a, b), bytesOf t, attributes, bytesOf u⟩) := by
+theorem place_did (r : Real w) {s : State} (h : At m s) (g : Good (room w) s) (en : s.ended = false)
+    (t : Input n) (u : Input d) (a b attributes : UInt64) (more : Bool) :
+    At (place t u a b attributes (if more then 1 else 0) m)
+        (Spec.Variables.place (room w) s more ⟨(a, b), bytesOf t, attributes, bytesOf u⟩).1 ∧
+      answer (place t u a b attributes (if more then 1 else 0) m) =
+        (Spec.Variables.place (room w) s more ⟨(a, b), bytesOf t, attributes, bytesOf u⟩).2 ∧
+      (place t u a b attributes (if more then 1 else 0) m).rounds ≤ m.rounds + (3 * room w + 2) := by
   have fits := h.entries.fits
-  have three : (3 : UInt64).toNat = 3 := rfl
-  have few : ∀ {x}, x ≤ m.rounds → x ≤ m.rounds + callRounds w := fun h =>
-    Nat.le_trans h (Nat.le_add_right _ _)
-  unfold set write
-  rw [Mem.word_eq, three, h.ended]
+  unfold place Spec.Variables.place removes
   dsimp only
-  by_cases en : s.ended = true
-  · rw [en, ite_eq_left (by simp), ite_eq_left rfl]
-    exact ⟨h.put (by decide) (by decide) (by decide), by rw [answer_put]; rfl,
-      few (by rw [Mem.rounds_put]; exact Nat.le_refl _)⟩
-  have en : s.ended = false := by simpa using en
-  rw [en, ite_eq_right (c := (if false = true then (1 : UInt64) else 0) ≠ 0) (by simp),
-    ite_eq_right (c := false = true) (by simp)]
+  simp only [decide_eq_true_eq, en]
   have f := seek_did r h.entries t a b
   have good : (fun e : Entry => e.is (a, b) (bytesOf t) && seen m e) = (·.is (a, b) (bytesOf t)) := by
     funext e; rw [h.seen]; simp [State.shows, en]
@@ -1302,7 +1306,6 @@ theorem set_did (r : Real w) {s : State} (h : At m s) (g : Good (room w) s) (t :
   have rs := f.rounds
   have fnd := f.found
   generalize seek t a b m = m1 at f h1 rs fnd
-  have cr : callRounds w = 3 * room w + 2 := rfl
   have dn : d = 0 ↔ bytesOf u = [] := by
     rw [← List.length_eq_zero_iff, bytesOf_length, ← UInt64.toNat_inj]; rfl
   have at4 : attributes / 2 % 4 = 0 ↔ attributes.toNat / 2 % 4 = 0 := by
@@ -1367,6 +1370,92 @@ theorem set_did (r : Real w) {s : State} (h : At m s) (g : Good (room w) s) (t :
     exact ⟨back ▸ q.1, q.2, by omega⟩
   · rw [ite_eq_right c] at q ⊢
     exact ⟨q.1, q.2, by omega⟩
+
+theorem place_ended (room : Nat) (l : List Entry) (ended : Bool) (more : Bool) (new : Entry) :
+    Spec.Variables.place room ⟨l, ended⟩ more new =
+      (⟨(Spec.Variables.place room ⟨l, false⟩ more new).1.entries, ended⟩,
+        (Spec.Variables.place room ⟨l, false⟩ more new).2) := by
+  unfold Spec.Variables.place
+  dsimp only
+  repeat' split
+  all_goals rfl
+
+/-- Word 3 says again whether boot services have ended. -/
+theorem At.again {l : List Entry} {b : Bool} (h : At m ⟨l, b⟩) (ended : Bool) {v : UInt64}
+    (hv : v = if ended then 1 else 0) : At (Mem.put m 3 v) ⟨l, ended⟩ := by
+  have three : (3 : UInt64).toNat = 3 := rfl
+  refine ⟨h.entries.same ?_ fun j hj => ?_, ?_⟩ <;> rw [Mem.read_put, three]
+  · exact ite_eq_right (by decide)
+  · exact ite_eq_right (by omega)
+  · exact (ite_eq_left rfl).trans hv
+
+theorem set_did (r : Real w) {s : State} (h : At m s) (g : Good (room w) s) (t : Input n) (u : Input d)
+    (a b attributes : UInt64) (more : Bool) :
+    Did m (set t u a b attributes (if more then 1 else 0) m)
+      (write (room w) s more ⟨(a, b), bytesOf t, attributes, bytesOf u⟩) := by
+  have three : (3 : UInt64).toNat = 3 := rfl
+  have cr : callRounds w = 4 * room w + 3 := rfl
+  unfold set write
+  dsimp only
+  obtain ⟨l, en⟩ := s
+  cases en with
+  | false =>
+    have e3 : word m 3 = 0 := (Mem.word_eq ..).trans h.ended
+    rw [e3, ite_eq_left (c := (0 : UInt64) = 0) rfl,
+      ite_eq_right (c := State.forbids _ _ _ = true) (by simp [State.forbids])]
+    have q := place_did r h g rfl t u a b attributes more
+    exact ⟨q.1, q.2.1, by omega⟩
+  | true =>
+    have e3 : word m 3 = 1 := (Mem.word_eq ..).trans h.ended
+    rw [e3, ite_eq_right (c := (1 : UInt64) = 0) (by decide)]
+    have h0 : At (put m 3 0) ⟨l, false⟩ := h.again false rfl
+    have g0 : Good (room w) ⟨l, false⟩ := ⟨g.fits, g.once⟩
+    have f := seek_did r h0.entries t a b
+    have good : (fun e : Entry => e.is (a, b) (bytesOf t) && seen (put m 3 0) e) =
+        (·.is (a, b) (bytesOf t)) := by
+      funext e; rw [h0.seen]; simp [State.shows]
+    rw [good] at f
+    have h1 := f.at h0
+    have rs := f.rounds
+    have fnd := f.found
+    rw [Mem.rounds_put] at rs
+    have fits := h0.entries.fits
+    dsimp only at fits fnd rs
+    generalize seek t a b (put m 3 0) = m1 at f h1 rs fnd
+    have w4 : word m1 4 = m1.read 4 := Mem.word_eq ..
+    have w1 : word m1 1 = m1.read 1 := Mem.word_eq ..
+    rw [w4, w1]
+    have dn : d = 0 ↔ bytesOf u = [] := by
+      rw [← List.length_eq_zero_iff, bytesOf_length, ← UInt64.toNat_inj]; rfl
+    have at4 : attributes / 2 % 4 = 0 ↔ attributes.toNat / 2 % 4 = 0 := by
+      rw [← UInt64.toNat_inj]
+      simp only [UInt64.toNat_mod, UInt64.toNat_div, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
+    have mz : (if more = true then (1 : UInt64) else 0) = 0 ↔ (!more) = true := by cases more <;> simp
+    have old : (m1.read 4 = 1 ∧ load m1 (m1.read 1 + 4) ≠ 7) ↔
+        ((l.find? (·.is (a, b) (bytesOf t))).any (!·.lasting)) = true := by
+      rcases fnd with ⟨z, no⟩ | ⟨pre, e, post, l', z, hp, k, no⟩
+      · rw [z, List.find?_eq_none.mpr fun x hx => by rw [no x hx]; simp]; simp
+      · have used := h1.entries
+        dsimp only at used
+        rw [l'] at used
+        rw [l', find_eq k no, (used.var (by simpa using hp)).attributes]; simp [z, Entry.lasting]
+    have same : ((m1.read 4 = 1 ∧ load m1 (m1.read 1 + 4) ≠ 7) ∨
+        ¬ ((if more = true then (1 : UInt64) else 0) = 0 ∧ (d = 0 ∨ attributes / 2 % 4 = 0)) ∧
+          attributes ≠ 7) ↔
+        State.forbids ⟨l, true⟩ more ⟨(a, b), bytesOf t, attributes, bytesOf u⟩ = true := by
+      rw [old, mz, dn, at4]
+      cases more <;> simp [State.forbids, removes, Entry.lasting]
+    by_cases c : State.forbids ⟨l, true⟩ more ⟨(a, b), bytesOf t, attributes, bytesOf u⟩ = true
+    · rw [ite_eq_left (same.mpr c), ite_eq_left c]
+      exact ⟨(h1.again true rfl).put (by decide) (by decide) (by decide), by rw [answer_put]; rfl,
+        by rw [Mem.rounds_put, Mem.rounds_put]; omega⟩
+    · rw [ite_eq_right fun x => c (same.mp x), ite_eq_right c, place_ended]
+      have q := place_did r h1 g0 rfl t u a b attributes more
+      refine ⟨At.again q.1 true rfl, ?_, by rw [Mem.rounds_put]; omega⟩
+      rw [← q.2.1]
+      have zero : ∀ (m : Mem w) (v : UInt64), (put m 3 v).read 0 = m.read 0 := fun m v => by
+        rw [Mem.read_put]; exact ite_eq_right (by decide)
+      simp only [answer, zero]
 
 /-- What the caller reads after `lean_boot_variables_find`. -/
 noncomputable def found (m : Mem w) : Option Entry := if m.read 0 = 0 then entry m (m.read 1) else none
