@@ -609,7 +609,7 @@ SHA-256 has its 64 rounds written out now (D80). The versions in Rust are as bef
 |---|---|---|---|
 | Hash 32 bytes | 5,410 | 2,837 | 5,442 |
 | Hash 1 MiB, in pieces of 4 KiB | 82,490,363 | 40,118,762 | 59,720,480 |
-| Check a signature of a message of 35 bytes | 10,901,619 | 5,583,377 | 11,247,920 |
+| Check a signature of a message of 35 bytes | 10,901,619 | 5,583,378 | 11,247,921 |
 
 That is 38 for each byte, where it was 79. These are instructions, and nothing was timed on a Raspberry Pi 5.
 
