@@ -142,7 +142,7 @@ that `Promises/Spec.lean` spells out. Outside the proof are:
 number of uses, and fails if either changes. They hold startup, turning on and
 changing the page tables, device registers, memory that devices share, the processor's own
 registers, calls into programs, pointers from programs, the one shared state, the services of the runtime part, and
-the faces of the twenty cores. QEMU does not model
+the faces of the twenty cores that the firmware uses. The list also has the face of the core for signatures, which it does not use yet. QEMU does not model
 caches, so the cache maintenance at startup and after loading a program is held by review alone.
 
 [`HANDBACK.md`](HANDBACK.md) lists each Rust module that handles raw pointers.
