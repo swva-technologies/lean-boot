@@ -37,7 +37,7 @@ firmware() {
   python3 scripts/test_firmware.py
 }
 
-# One share of the planted faults, such as 1/3, or all of them.
+# One share of the planted faults, such as 1/4, or all of them.
 gates() {
   # Each copy of the tree begins with what this has built.
   lake build
