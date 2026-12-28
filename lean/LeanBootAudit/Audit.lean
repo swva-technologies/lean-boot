@@ -12,7 +12,7 @@ environment and never from source text:
 * **Axioms.** Every declaration in a `LeanBoot` module rests on `propext`,
   `Classical.choice` and `Quot.sound` at most. That rules out `sorry`, a stray
   `axiom` and `native_decide`.
-* **Imports.** Everything a `LeanBoot` module reaches is `Init`, `Std`, `LeanBoot` or `Cada`,
+* **Imports.** Everything a `LeanBoot` module reaches is `Init`, `Std`, `LeanBoot`, `Cada` or `LeanSha256`,
   the allocators that `docs/DECISIONS.md` allows.
 * **Layout.** Every module has a role by `LeanBootAudit.Layout`, and imports only what its
   role may. So a specification rests on no code and no proof, and nothing but `Theorems` rests

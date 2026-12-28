@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Hand-back to Odo
 
-What Odo needs to use version 0.14.0, and everything that it takes on trust.
+What Odo needs to use version 0.14.1, and everything that it takes on trust.
 
 ## The commit to pin, and the image
 
-Pin the merge commit of the pull request that brought version 0.14.0. A file cannot name the commit
+Pin the merge commit of the pull request that brought version 0.14.1. A file cannot name the commit
 that holds it, so [`PLAN.md`](../planning/PLAN.md) names it from the next change on.
 
 One command builds the one file that Odo loads, and compares it with a build in a directory of
@@ -131,6 +131,8 @@ runs in. [`THREAT_MODEL.md`](THREAT_MODEL.md) says more about each point.
 - Lean's kernel and the three axioms above.
 - Cada, at the commit that `lakefile.toml` names: that its linked heap does what its specification says is proved there, and
   `Core.SmallBlocks.gives`, `takes_back` and `started` say it for the regions here.
+- Nothing more for Lean-sha256, at the commit that `lakefile.toml` names. Its functions are compiled into the core here, and the build
+  checks its proofs with those of this project.
 - Lean's compiler to C, the C compiler and the linker of its toolchain, and Rust 1.94.1.
 - The load and the store that connect a core to memory.
 - That nobody finds two messages with one SHA-256 hash, and that nobody signs a list without the private key.

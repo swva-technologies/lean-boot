@@ -9,7 +9,7 @@ them by saying so. Numbers are never reused.
 |----|----------|----|
 | D1 | The firmware runs in the guest at EL1, never in Odo's monitor | Maintainer |
 | D2 | Cores are written in Lean, compiled to C and linked into Rust, without Lean's runtime | Maintainer |
-| D3 | No third-party code. Cada and Lean-gz may be used, each pinned to one commit and named in the dependency gate. Cada is used since version 0.11.0 (D70) | Maintainer |
+| D3 | No third-party code. Cada, Lean-gz and Lean-sha256 may be used, each pinned to one commit and named in the dependency gate. Cada is used since version 0.11.0 (D70), and Lean-sha256 since 0.13.1 (D76) | Maintainer |
 | D4 | MIT license. The repository was created with the text of GPL-3.0, which this replaces | Maintainer |
 | D5 | UEFI 2.11 reduced to EBBR 2.4.0, with two known gaps: optical images, and the network protocol. So EBBR's conformance profile is not claimed | Maintainer; the last point is a default |
 | D6 | One script, `scripts/check.sh`, is everything CI runs. CI runs its parts in jobs of their own, at the same time (D56) | Default |
@@ -69,7 +69,7 @@ them by saying so. Numbers are never reused.
 | D60 | Instructions are counted by the processor's own counter, in a build with the feature `counted` that is never released | Default |
 | D61 | The image's size, its memory, and the instructions and device accesses until the first program have budgets, about 25 % above version 0.9.0. CI fails above them | Maintainer |
 | D62 | Secure Boot will allow programs by a list of hashes in the image, and by lists that the owner of the guest signs with a key of their own. Both are built (D73, D75); the design is in [`SECURE_BOOT_AND_VARIABLES.md`](../planning/SECURE_BOOT_AND_VARIABLES.md) | Maintainer |
-| D63 | Odo's proved SHA-256 (its specification, core and proof) may be used here. It is the only code taken from Odo, all of which is under MIT since its version 0.1.42 | Maintainer |
+| D63 | Odo's proved SHA-256 (its specification, core and proof) may be used here. It is the only code taken from Odo, all of which is under MIT since its version 0.1.42. Since D76 it comes from a library, and nothing here is copied from Odo | Maintainer |
 | D64 | Variables that survive a restart will live on a small virtio disk of their own, which the device tree marks as reserved and the runtime part writes. Not built yet; the design is in the same document as D62 | Maintainer |
 | D65 | A device whose node names a window for DMA has its queues and buffers there, or is not used. A `memory-region` goes first | Maintainer; which node goes first, and what is refused, is a default |
 | D66 | A device's area may lie in a window that one entry of the tree's reservation block covers whole. Nothing else is given out of the reservation block | Maintainer |
@@ -77,13 +77,14 @@ them by saying so. Numbers are never reused.
 | D68 | The disk for variables needs a pool of its own. The runtime part never uses a window | Maintainer |
 | D69 | The Lean files are laid out as in every Lean project of the family: a directory for each unit, with `Spec`, `Impl`, `Refinement` and `Theorems` | Maintainer |
 | D70 | A block of at most 4 KiB of loader data, boot services data or reserved memory comes from a region of 256 KiB, which is one block of the map. Cada's proved region heap finds room in it. There are at most eight regions, and they stay until boot services end | Default |
-| D71 | SHA-256 is Odo's specification, round functions and proofs, in a unit of this project. The loops are in Lean here, and a message may come in pieces | Default |
+| D71 | SHA-256 is Odo's specification, round functions and proofs, in a unit of this project. The loops are in Lean here, and a message may come in pieces. D76 moves all but the loops into a library | Default |
 | D72 | A program's hash covers every byte of its file but the checksum, the entry for the signatures, and the signatures, which end the file. The loader gets zeros in the first two places and nothing of the third. The list of allowed hashes has the form of the variable `db` | Default |
 | D73 | The list is in a page of the image, and an empty page means no Secure Boot. A page that is damaged allows nothing. A start with Secure Boot has a budget of its own, 113 million instructions until the first program, about 25 % above what it takes | Default |
 | D74 | A signature is checked by one call, which takes the key, the signature and the message in the standard's inner form. It uses the linked functions of the core for SHA-256. NIST's test vectors come from the copy in Cloudflare's library for Go, by URL and SHA-256 | Default |
 | D75 | A signed list is the file `\EFI\LEANBOOT\ALLOWED.DB`, on the first file system that has it, of at most 16 KiB. The page of the image gets the public key and the lowest number, so its own list starts at offset 64 and has at most 83 hashes. The budget with Secure Boot stays at 113 million instructions, now with a signed list, and it allows 490 accesses of device registers, about 25 % above what a start with a second disk takes | Default |
 | D76 | A disk for variables starts with a mark and has two copies of the lasting variables, at 64 KiB and 576 KiB, each with a CRC-32 and a number that goes round. A copy has the words of the store, and is made and read with its calls. The disk needs a pool of its own of 128 KiB, in frames of 64 KiB, and its driver never uses the interrupt | Default |
 | D77 | The firmware saves a changed lasting variable before `SetVariable` returns, and changes nothing if that fails. Reading at the start and each save have 5 seconds, and it looks at the disk every tenth of a millisecond and sleeps meanwhile. A `BootNext` that cannot be taken off the disk is not followed. A guest gets the 128 KiB for this work only if it has the disk | Default |
+| D79 | SHA-256 comes from Lean-sha256, a repository that Odo uses too. The loops for a message in pieces stay here | Maintainer, 28 December 2026; where it is cut is a default |
 
 ## D2 — How a core is linked
 
@@ -590,6 +591,18 @@ The file `\EFI\LEANBOOT\ALLOWED.DB` has a signature in front, and everything aft
 - **The disk is hidden from programs.** It has no handle and no protocol. Boot programs save variables by `SetVariable` only.
 - **Memory.** A copy of the store and room to build one take 128 KiB. They are allocated when a disk is found to be fit, so that the image does not grow (D61).
 - **The firmware now writes to a disk.** By D13 it never does so to a disk that a program can see, and that stays.
+
+## D79 — SHA-256 from a repository of its own
+
+Odo and lean-boot each had a copy of the same specification, the same functions on pairs of words and the same proofs of them. All of that is now in
+[Lean-sha256](https://github.com/swva-technologies/lean-sha256), at the one commit that `lakefile.toml` and the dependency gate name.
+
+- **The loops stay here.** They work in the memory of this project's cores, go through its shared loop function, and take a message in pieces, which Odo does not need.
+  So the unit `Sha256` still has all four files, with what `progress`, the loops and their proof are about.
+- **Lake fetches the library, and Lean inlines its functions** into the core here. None of its Rust or C is used, so the build links the same objects as before. The
+  audit of the compiled code reads the inlined code.
+- **`round` and `expand` have a copy each that is not inlined,** one line that names the library's function. Without them the core would hold each several times over.
+- **No statement of a promise changed,** and neither did a byte of the image but its version number. Measured on 0.13.0, before row 11.1 was merged: with its version number put back, the image was the same.
 
 ## Open points that need no answer now
 

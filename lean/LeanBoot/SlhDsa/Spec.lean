@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import LeanBoot.Sha256.Spec
+import LeanSha256.Hash.Spec
 
 /-!
 # Signatures: what the core must answer
@@ -16,7 +16,7 @@ The standard changes one address step by step. Here each hash has its address wr
 
 namespace LeanBoot.Spec.SlhDsa
 
-open Sha256 (digest)
+open LeanSha256.Spec (digest)
 
 /-! ## Numbers and bytes (section 4.4) -/
 

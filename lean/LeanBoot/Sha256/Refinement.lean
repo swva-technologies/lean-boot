@@ -2,96 +2,22 @@
 import LeanBoot.DeviceTree.Refinement.Linked
 import LeanBoot.Sha256.Impl
 import LeanBoot.Sha256.Spec
+import LeanSha256.Hash.Refinement
 
 /-!
 # SHA-256: the core keeps its promises
 
-What the standard's definitions give, and what the functions on pairs compute, is Odo's proof
-(decision D63), Copyright (c) 2026 Adam Hall, under the same license. The loops around them, and
-messages in pieces, are proved here.
+What the functions on pairs compute is proved in the library `LeanSha256` (decision D79). The loops around them,
+and messages in pieces, are proved here.
 
 `starter`, `adder` and `ender` are the linked calls beside their specifications.
 -/
 
 namespace LeanBoot.Spec.Sha256
 
+open LeanSha256.Spec
+
 /-! ## What the definitions give -/
-
-/-- A schedule has as many words as were asked for. -/
-theorem schedule_size (block : Nat → UInt32) (n : Nat) : (schedule block n).size = n := by
-  induction n with
-  | zero => rfl
-  | succ n ih => simp [schedule, ih]
-
-/-- Word `t` of a schedule does not depend on how many words follow it. -/
-theorem schedule_getD (block : Nat → UInt32) {t n : Nat} (h : t < n) :
-    (schedule block n).getD t 0 = (schedule block (t + 1)).getD t 0 := by
-  induction n with
-  | zero => omega
-  | succ n ih =>
-    by_cases e : t = n
-    · rw [e]
-    · have hs := schedule_size block n
-      rw [← ih (by omega)]
-      conv => lhs; unfold schedule
-      simp [Array.getElem?_push, hs, e]
-
-/-- The schedule's words, as the standard gives them. -/
-theorem schedule_word (block : Nat → UInt32) {t n : Nat} (h : t < n) :
-    (schedule block n).getD t 0 =
-      let w := fun t => (schedule block n).getD t 0
-      if t < 16 then block t else
-        smallSigma1 (w (t - 2)) + w (t - 7) + smallSigma0 (w (t - 15)) + w (t - 16) := by
-  have hs := schedule_size block t
-  rw [schedule_getD block h]
-  conv => lhs; unfold schedule
-  have he : ∀ i, 0 < i → 16 ≤ t → (schedule block n).getD (t - i) 0 =
-      (schedule block t).getD (t - i) 0 := fun i hi ht => by
-    rw [schedule_getD block (show t - i < n by omega),
-      schedule_getD block (show t - i < t by omega)]
-  by_cases h16 : t < 16
-  · simp [h16, hs, Array.getElem_push]
-  · simp only [h16, ite_false]
-    rw [he 2 (by omega) (by omega), he 7 (by omega) (by omega), he 15 (by omega) (by omega),
-      he 16 (by omega) (by omega)]
-    simp [hs, Array.getElem_push]
-
-/-- A padded message is whole blocks: one more than the message fills, or two
-if the length does not fit after it. -/
-theorem pad_length (m : List UInt8) :
-    (pad m).length = 64 * (m.length / 64 + if m.length % 64 < 56 then 1 else 2) := by
-  simp only [pad, List.length_append, List.length_replicate, List.length_map, List.length_range,
-    List.length_cons, List.length_nil]
-  split <;> omega
-
-/-- Byte `k` of a padded message. -/
-theorem pad_getD (m : List UInt8) (k : Nat) :
-    (pad m).getD k 0 =
-      if h : k < m.length then m[k]
-      else if k = m.length then 0x80
-      else if k < (pad m).length - 8 then 0
-      else if k < (pad m).length then lengthByte (8 * m.length) (k + 8 - (pad m).length)
-      else 0 := by
-  have hl : (pad m).length = m.length + 1 + (119 - m.length % 64) % 64 + 8 := by
-    simp only [pad, List.length_append, List.length_replicate, List.length_map, List.length_range,
-      List.length_cons, List.length_nil]
-  rw [hl]
-  generalize hz : (119 - m.length % 64) % 64 = z
-  unfold pad
-  rw [hz]
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_append, List.length_append,
-    List.length_replicate, List.length_cons, List.length_nil]
-  by_cases h1 : k < m.length
-  · simp [h1, show k < m.length + 1 + z by omega, show k < m.length + 1 by omega]
-  by_cases h2 : k = m.length
-  · simp [h2, show m.length < m.length + 1 + z by omega]
-  by_cases h3 : k < m.length + 1 + z
-  · simp [h1, h2, h3, show ¬ k < m.length + 1 by omega,
-      show k - (m.length + 1) < z by omega]
-  · by_cases h4 : k < m.length + 1 + z + 8
-    · simp [h1, h2, h3, h4, List.getElem?_range (show k - (m.length + 1 + z) < 8 by omega),
-        show k + 8 - (m.length + 1 + z + 8) = k - (m.length + 1 + z) by omega]
-    · simp [h1, h2, h3, h4, show 8 ≤ k - (m.length + 1 + z) by omega]
 
 /-- A schedule asks for no more than the block's 16 words. -/
 theorem schedule_congr {f g : Nat → UInt32} (h : ∀ t < 16, f t = g t) (n : Nat) :
@@ -132,75 +58,16 @@ end LeanBoot.Spec.Sha256
 
 namespace LeanBoot.Core.Sha256
 
-open LeanBoot.Spec.Sha256 (State schedule schedule_word constants smallSigma0 smallSigma1 ch maj wordAt
-  absorbed absorbed_congr absorbed_succ wordAt_congr pad pad_length pad_getD lengthByte digest progress both)
+open LeanBoot.Spec.Sha256 (absorbed_congr absorbed_succ wordAt_congr progress both)
+open LeanSha256.Spec (State schedule schedule_word constants wordAt absorbed pad pad_length pad_getD lengthByte digest)
+open LeanSha256.Core (pair first second add output)
+open LeanSha256.Refinement (pair_toNat first_pair second_pair pair_wordAt split_bytes after)
 open LeanBoot.Core.DeviceTree (bytes input input_view)
 open Mem (word put)
 
 variable {n w : UInt64}
 
-/-! ## Pairs -/
-
-/-- A pair as a number. -/
-theorem pair_toNat (x y : UInt32) : (pair x y).toNat = x.toNat * 2 ^ 32 + y.toNat := by
-  have hx := x.toNat_lt
-  have hy := y.toNat_lt
-  have h32 : (32 : UInt64).toNat % 64 = 32 := rfl
-  unfold pair
-  rw [UInt64.toNat_add, UInt64.toNat_shiftLeft, h32, Nat.shiftLeft_eq, UInt32.toNat_toUInt64,
-    UInt32.toNat_toUInt64]
-  omega
-
-/-- A pair's first word as a number. -/
-theorem first_toNat (p : UInt64) : (first p).toNat = p.toNat / 2 ^ 32 := by
-  have hp := p.toNat_lt
-  have h32 : (32 : UInt64).toNat % 64 = 32 := rfl
-  unfold first
-  rw [UInt64.toNat_toUInt32, UInt64.toNat_shiftRight, h32, Nat.shiftRight_eq_div_pow]
-  omega
-
-/-- A pair's second word as a number. -/
-theorem second_toNat (p : UInt64) : (second p).toNat = p.toNat % 2 ^ 32 := by
-  unfold second
-  rw [UInt64.toNat_toUInt32]
-
-/-- A pair holds its first word. -/
-@[simp] theorem first_pair (x y : UInt32) : first (pair x y) = x := by
-  have hy := y.toNat_lt
-  rw [← UInt32.toNat_inj, first_toNat, pair_toNat]
-  omega
-
-/-- A pair holds its second word. -/
-@[simp] theorem second_pair (x y : UInt32) : second (pair x y) = y := by
-  have hy := y.toNat_lt
-  rw [← UInt32.toNat_inj, second_toNat, pair_toNat]
-  omega
-
 /-! ## Rounds and the schedule -/
-
-/-- The core's table is the specification's. -/
-theorem constant_eq {t : Nat} (h : t < 64) :
-    constant (.ofNat t) = constants.getD t 0 := by
-  have : ∀ t : Fin 64, constant (.ofNat t) = constants.getD t 0 := by decide
-  exact this ⟨t, h⟩
-
-/-- The core chooses with one operation less. -/
-theorem ch_eq (x y z : UInt32) : z ^^^ (x &&& (y ^^^ z)) = ch x y z := by
-  unfold ch
-  rw [← UInt32.toBitVec_inj]
-  ext i
-  simp only [UInt32.toBitVec_xor, UInt32.toBitVec_and, UInt32.toBitVec_not, BitVec.getElem_xor,
-    BitVec.getElem_and, BitVec.getElem_not]
-  cases x.toBitVec[i] <;> cases y.toBitVec[i] <;> cases z.toBitVec[i] <;> rfl
-
-/-- The core finds the majority with one operation less. -/
-theorem maj_eq (x y z : UInt32) : (x &&& y) ||| (z &&& (x ||| y)) = maj x y z := by
-  unfold maj
-  rw [← UInt32.toBitVec_inj]
-  ext i
-  simp only [UInt32.toBitVec_xor, UInt32.toBitVec_and, UInt32.toBitVec_or, BitVec.getElem_xor,
-    BitVec.getElem_and, BitVec.getElem_or]
-  cases x.toBitVec[i] <;> cases y.toBitVec[i] <;> cases z.toBitVec[i] <;> rfl
 
 /-- The pairs of a hash value, in the order in which the core keeps them. -/
 def pairs (s : State) : Nat → UInt64
@@ -211,136 +78,28 @@ def pairs (s : State) : Nat → UInt64
 
 /-- A round moves three pairs along. -/
 theorem moved (s : State) (k x : UInt32) :
-    pairs (Spec.Sha256.round s k x) 1 = pairs s 0 ∧ pairs (Spec.Sha256.round s k x) 2 = pairs s 1 ∧
-      pairs (Spec.Sha256.round s k x) 3 = pairs s 2 := ⟨rfl, rfl, rfl⟩
+    pairs (LeanSha256.Spec.round s k x) 1 = pairs s 0 ∧ pairs (LeanSha256.Spec.round s k x) 2 = pairs s 1 ∧
+      pairs (LeanSha256.Spec.round s k x) 3 = pairs s 2 := ⟨rfl, rfl, rfl⟩
 
 /-- A round of the core is a round of the specification. -/
 theorem round_eq (s : State) {t : Nat} (ht : t < 64) (x y : UInt32) :
     round (pairs s 0) (pairs s 1) (pairs s 2) (pairs s 3) (.ofNat t) (pair x y) =
-      pairs (Spec.Sha256.round s (constants.getD t 0) (if t % 2 = 0 then x else y)) 0 := by
-  have hw : (UInt64.ofNat t &&& 1 == 0) = decide (t % 2 = 0) := by
-    have : ∀ t : Fin 64, (UInt64.ofNat t &&& 1 == 0) = decide (t.val % 2 = 0) := by decide
-    exact this ⟨t, ht⟩
-  unfold round pairs Spec.Sha256.round
-  simp only [first_pair, second_pair, constant_eq ht, ch_eq, maj_eq, hw, decide_eq_true_eq]
-  rfl
+      pairs (LeanSha256.Spec.round s (constants.getD t 0) (if t % 2 = 0 then x else y)) 0 :=
+  congrArg LeanSha256.Refinement.Pairs.ae (LeanSha256.Refinement.round_eq_spec s ht x y)
 
 /-- The core's next pair of the schedule is the specification's next two words. -/
 theorem expand_eq_spec (blk : Nat → UInt32) {k : Nat} (hk : k + 8 < 32) :
     let w := fun t => (schedule blk 64).getD t 0
     let p := fun i => pair (w (2 * i)) (w (2 * i + 1))
-    expand (p k) (p (k + 1)) (p (k + 4)) (p (k + 5)) (p (k + 7)) = p (k + 8) := by
-  intro w p
-  have h0 : w (2 * (k + 8)) = smallSigma1 (w (2 * (k + 7))) + w (2 * (k + 4) + 1) +
-      smallSigma0 (w (2 * k + 1)) + w (2 * k) := by
-    show (schedule blk 64).getD _ 0 = _
-    rw [schedule_word blk (by omega), ite_eq_right (by omega)]
-    rfl
-  have h1 : w (2 * (k + 8) + 1) = smallSigma1 (w (2 * (k + 7) + 1)) + w (2 * (k + 5)) +
-      smallSigma0 (w (2 * (k + 1))) + w (2 * k + 1) := by
-    show (schedule blk 64).getD _ 0 = _
-    rw [schedule_word blk (by omega), ite_eq_right (by omega)]
-    rfl
-  show expand _ _ _ _ _ = pair (w _) (w _)
-  rw [h0, h1]
-  unfold expand
-  simp only [p, first_pair, second_pair]
-  rfl
-
-/-! ## Bytes -/
-
-/-- Two words of a list of bytes, as one number. -/
-theorem pair_wordAt (bytes : List UInt8) (i : Nat) :
-    let byte := fun j => (bytes.getD (i + j) 0).toNat
-    (pair (wordAt bytes i) (wordAt bytes (i + 4))).toNat =
-      byte 0 * 2 ^ 56 + byte 1 * 2 ^ 48 + byte 2 * 2 ^ 40 + byte 3 * 2 ^ 32 + byte 4 * 2 ^ 24 +
-        byte 5 * 2 ^ 16 + byte 6 * 2 ^ 8 + byte 7 := by
-  intro byte
-  have hb : ∀ j, byte j < 256 := fun j => (bytes.getD (i + j) 0).toNat_lt
-  have h0 := hb 0; have h1 := hb 1; have h2 := hb 2; have h3 := hb 3
-  have h4 := hb 4; have h5 := hb 5; have h6 := hb 6; have h7 := hb 7
-  rw [pair_toNat]
-  unfold wordAt
-  simp only [Nat.add_assoc i 4, UInt32.toNat_ofNat']
-  show (byte 0 * 2 ^ 24 + byte 1 * 2 ^ 16 + byte 2 * 2 ^ 8 + byte 3) % 2 ^ 32 * 2 ^ 32 +
-    (byte 4 * 2 ^ 24 + byte 5 * 2 ^ 16 + byte 6 * 2 ^ 8 + byte 7) % 2 ^ 32 = _
-  omega
-
-/-- A number below `2 ^ 64` is its bytes. -/
-theorem split_bytes {w : Nat} (hw : w < 2 ^ 64) :
-    let byte := fun j => w / 2 ^ (8 * (7 - j)) % 256
-    w = byte 0 * 2 ^ 56 + byte 1 * 2 ^ 48 + byte 2 * 2 ^ 40 + byte 3 * 2 ^ 32 + byte 4 * 2 ^ 24 +
-      byte 5 * 2 ^ 16 + byte 6 * 2 ^ 8 + byte 7 := by
-  simp only [Nat.reduceSub, Nat.reduceMul]
-  omega
-
-/-! ## The hash as bytes -/
-
-/-- A word's bytes reversed, as a number. -/
-theorem reverse_toNat (w : UInt32) : (reverse w).toNat =
-    w.toNat / 2 ^ 24 % 256 + 256 * (w.toNat / 2 ^ 16 % 256) + 65536 * (w.toNat / 2 ^ 8 % 256) +
-      16777216 * (w.toNat % 256) := by
-  have hw := w.toNat_lt
-  unfold reverse
-  simp only [UInt32.toNat_add, UInt32.toNat_shiftLeft, UInt32.toNat_shiftRight, Nat.shiftLeft_eq,
-    Nat.shiftRight_eq_div_pow, show (24 : UInt32).toNat % 32 = 24 from rfl,
-    show (16 : UInt32).toNat % 32 = 16 from rfl, show (8 : UInt32).toNat % 32 = 8 from rfl]
-  generalize w.toNat = n at hw
-  have h0 : n * 2 ^ 24 % 2 ^ 32 = 2 ^ 24 * (n % 2 ^ 8) := by omega
-  have h1 : n / 2 ^ 8 * 2 ^ 24 % 2 ^ 32 / 2 ^ 8 = 2 ^ 16 * (n / 2 ^ 8 % 2 ^ 8) := by
-    rw [show 2 ^ 32 = 2 ^ 8 * 2 ^ 24 from rfl, Nat.mul_mod_mul_right]; omega
-  have h2 : n / 2 ^ 16 * 2 ^ 24 % 2 ^ 32 / 2 ^ 16 = 2 ^ 8 * (n / 2 ^ 16 % 2 ^ 8) := by
-    rw [show 2 ^ 32 = 2 ^ 8 * 2 ^ 24 from rfl, Nat.mul_mod_mul_right]; omega
-  have h3 : n / 2 ^ 24 = n / 2 ^ 24 % 2 ^ 8 := by omega
-  rw [h0, h1, h2]
-  conv => lhs; rw [h3]
-  have b0 := Nat.mod_lt n (show 2 ^ 8 > 0 by decide)
-  have b1 := Nat.mod_lt (n / 2 ^ 8) (show 2 ^ 8 > 0 by decide)
-  have b2 := Nat.mod_lt (n / 2 ^ 16) (show 2 ^ 8 > 0 by decide)
-  have b3 := Nat.mod_lt (n / 2 ^ 24) (show 2 ^ 8 > 0 by decide)
-  simp only [show (256 : Nat) = 2 ^ 8 from rfl]
-  generalize n % 2 ^ 8 = c0 at *
-  generalize n / 2 ^ 8 % 2 ^ 8 = c1 at *
-  generalize n / 2 ^ 16 % 2 ^ 8 = c2 at *
-  generalize n / 2 ^ 24 % 2 ^ 8 = c3 at *
-  omega
-
-/-- Two words of the hash in one, as the manifest holds them. -/
-theorem reversed_pair (x y : UInt32) :
-    pair (reverse y) (reverse x) =
-      .ofNat (([x, y].flatMap fun w =>
-        (List.range 4).map fun i => UInt8.ofNat (w.toNat / 2 ^ (8 * (3 - i)))).foldr
-          (fun b n => b.toNat + 256 * n) 0) := by
-  rw [← UInt64.toNat_inj, pair_toNat, reverse_toNat, reverse_toNat, UInt64.toNat_ofNat']
-  simp only [List.range, List.range.loop, List.map, List.flatMap_cons, List.flatMap_nil,
-    List.cons_append, List.nil_append, List.append_nil, List.foldr, UInt8.toNat_ofNat',
-    Nat.reduceSub, Nat.reduceMul, show (256 : Nat) = 2 ^ 8 from rfl, Nat.pow_zero, Nat.div_one]
-  have bound := fun n => Nat.mod_lt n (show 2 ^ 8 > 0 by decide)
-  have x0 := bound x.toNat
-  have x1 := bound (x.toNat / 2 ^ 8)
-  have x2 := bound (x.toNat / 2 ^ 16)
-  have x3 := bound (x.toNat / 2 ^ 24)
-  have y0 := bound y.toNat
-  have y1 := bound (y.toNat / 2 ^ 8)
-  have y2 := bound (y.toNat / 2 ^ 16)
-  have y3 := bound (y.toNat / 2 ^ 24)
-  generalize x.toNat % 2 ^ 8 = a0 at *
-  generalize x.toNat / 2 ^ 8 % 2 ^ 8 = a1 at *
-  generalize x.toNat / 2 ^ 16 % 2 ^ 8 = a2 at *
-  generalize x.toNat / 2 ^ 24 % 2 ^ 8 = a3 at *
-  generalize y.toNat % 2 ^ 8 = b0 at *
-  generalize y.toNat / 2 ^ 8 % 2 ^ 8 = b1 at *
-  generalize y.toNat / 2 ^ 16 % 2 ^ 8 = b2 at *
-  generalize y.toNat / 2 ^ 24 % 2 ^ 8 = b3 at *
-  omega
+    expand (p k) (p (k + 1)) (p (k + 4)) (p (k + 5)) (p (k + 7)) = p (k + 8) :=
+  LeanSha256.Refinement.expand_eq_spec blk hk
 
 theorem output_eq (s : State) :
     output (pairs s 0) (pairs s 1) 0 = s.word 0 ∧ output (pairs s 2) (pairs s 3) 0 = s.word 1 ∧
       output (pairs s 0) (pairs s 1) 1 = s.word 2 ∧ output (pairs s 2) (pairs s 3) 1 = s.word 3 := by
-  have h0 : ∀ p q, output p q 0 = pair (reverse (first q)) (reverse (first p)) := fun _ _ => rfl
-  have h1 : ∀ p q, output p q 1 = pair (reverse (second q)) (reverse (second p)) := fun _ _ => rfl
-  simp only [pairs, h0, h1, first_pair, second_pair, reversed_pair]
-  exact ⟨rfl, rfl, rfl, rfl⟩
+  have h := LeanSha256.Refinement.output_eq_spec s
+  simp only [List.range, List.range.loop, List.map, List.cons.injEq, and_true] at h
+  exact h
 
 /-! ## Memory -/
 
@@ -359,18 +118,13 @@ theorem rounds_store (m : Mem w) (i v : UInt64) : (store m i v).rounds = m.round
 
 /-! ## One block -/
 
-/-- The working variables after `n` rounds. -/
-noncomputable def after (blk : Nat → UInt32) (s : State) (n : Nat) : State :=
-  (List.range n).foldl
-    (fun s t => Spec.Sha256.round s (constants.getD t 0) ((schedule blk 64).getD t 0)) s
-
 theorem after_succ (blk : Nat → UInt32) (s : State) (n : Nat) : after blk s (n + 1) =
-    Spec.Sha256.round (after blk s n) (constants.getD n 0) ((schedule blk 64).getD n 0) := by
+    LeanSha256.Spec.round (after blk s n) (constants.getD n 0) ((schedule blk 64).getD n 0) := by
   simp [after, List.range_succ]
 
 theorem compress_eq (blk : Nat → UInt32) (s : State) :
-    Spec.Sha256.compress s blk = (after blk s 64).add s := by
-  unfold Spec.Sha256.compress after
+    LeanSha256.Spec.compress s blk = (after blk s 64).add s := by
+  unfold LeanSha256.Spec.compress after
   simp only
 
 theorem add_eq (s t : State) {i : Nat} (hi : i < 4) :
@@ -559,7 +313,7 @@ theorem settle_rounds (m : Mem w) : (settle m).rounds = m.rounds := rfl
 theorem compress_did {blk : Nat → UInt32} {s : State} {m : Mem w}
     (hash : ∀ i < 4, m.read i = pairs s i)
     (block : ∀ j < 8, m.read (4 + j) = pair (blk (2 * j)) (blk (2 * j + 1))) :
-    (∀ i < 4, (compress m).read i = pairs (Spec.Sha256.compress s blk) i) ∧
+    (∀ i < 4, (compress m).read i = pairs (LeanSha256.Spec.compress s blk) i) ∧
       (∀ j < 8, (compress m).read (4 + j) = 0) ∧
       (∀ j, j = 12 ∨ 17 ≤ j → (compress m).read j = m.read j) ∧
       (compress m).rounds = m.rounds + 32 := by
@@ -588,7 +342,7 @@ theorem compress_did {blk : Nat → UInt32} {s : State} {m : Mem w}
     rw [l2.same j (by omega), r0, ite_eq_right (by omega), ite_eq_right (by omega),
       ite_eq_right (by omega), ite_eq_right (by omega), hash j hj]
   have adds : ∀ i < 4, add (pairs f i) (pairs s i) =
-      pairs (Spec.Sha256.compress s blk) i := fun i hi => by rw [compress_eq, hf, add_eq s _ hi]
+      pairs (LeanSha256.Spec.compress s blk) i := fun i hi => by rw [compress_eq, hf, add_eq s _ hi]
   refine ⟨fun i hi => ?_, fun j hj => ?_, fun j hj => ?_, ?_⟩
   · have x : m1.read (13 + i) = pairs f i := by
       rw [← v i hi, Nat.add_zero, Nat.mod_eq_of_lt hi]
