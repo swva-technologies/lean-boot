@@ -39,7 +39,7 @@ members = [
 exclude = ["cada"]
 
 [workspace.package]
-version = "0.13.2"
+version = "0.14.1"
 edition = "2024"
 rust-version = "1.94"
 license = "MIT"

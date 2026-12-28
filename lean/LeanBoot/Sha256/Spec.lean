@@ -4,7 +4,7 @@ import LeanSha256.Hash.Spec
 /-!
 # SHA-256: what the core must answer
 
-The hash function itself is specified in the library `LeanSha256`, which Odo uses too (decision D77). Here is what
+The hash function itself is specified in the library `LeanSha256`, which Odo uses too (decision D79). Here is what
 this core adds, since it takes a message in pieces.
 
 The standard has no hash for a message of 2^61 bytes or more. The specification has one, with the length

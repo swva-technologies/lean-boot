@@ -51,7 +51,7 @@ fn key(reach: &Reach) -> Option<([u8; 32], u64)> {
 }
 
 /// Looks for the file with the signed list, once, on the first file system that has it. If the file counts, its
-/// programs may start too, and `db` has them. No program can name the memory that the file is read into.
+/// programs may start too. No program can name the memory that the file is read into.
 pub(crate) fn find(s: &mut State, room: &'static mut [u8; MOST]) -> Result<(), Status> {
     if list(&s.reach).is_none() {
         return Ok(());
@@ -88,13 +88,17 @@ pub(crate) fn find(s: &mut State, room: &'static mut [u8; MOST]) -> Result<(), S
     }
     s.signed = bytes.get(LIST..).unwrap_or_default();
     let _ = writeln!(Console, "the signed list is good");
-    show(s)
+    Ok(())
 }
 
-/// Puts both lists into the variable `db`, one after the other, as UEFI has it.
-fn show(s: &mut State) -> Result<(), Status> {
+/// Puts both lists into the variable `db`, one after the other, as UEFI has it. Lists without bytes
+/// leave nothing to set.
+pub(crate) fn show(s: &mut State) -> Result<(), Status> {
     let first = list(&s.reach).unwrap_or_default().len() as u64;
     let second = s.signed.len() as u64;
+    if first.saturating_add(second) == 0 {
+        return Ok(());
+    }
     let both = s
         .memory
         .allocate_pool(Kind::BOOT_DATA, first.saturating_add(second))?;

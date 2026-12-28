@@ -31,6 +31,7 @@ pub(crate) fn linked(question: u64, [a, b, c, d]: [u64; 4]) -> Option<u64> {
         12 => calls::beside(a, b, c, d),
         13 => calls::key(a, b),
         14 => calls::quiet(a),
+        15 => calls::framed(a, b),
         _ => return None,
     })
 }

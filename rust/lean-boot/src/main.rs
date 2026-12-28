@@ -24,6 +24,8 @@ mod hii;
 #[cfg(target_os = "none")]
 mod images;
 #[cfg(target_os = "none")]
+mod kept;
+#[cfg(target_os = "none")]
 mod manager;
 #[cfg(target_os = "none")]
 mod pages;

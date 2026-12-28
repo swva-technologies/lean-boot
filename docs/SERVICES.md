@@ -65,7 +65,7 @@ These are in a small program of its own, in memory that stays for the operating 
 | `SetVirtualAddressMap` | Unsupported | Yes, 7 | once. A map that does not hold all of the runtime part gives `EFI_NO_MAPPING`, and nothing changes |
 | `ConvertPointer` | Unsupported | Unsupported | only a program's own runtime driver calls it, while the addresses change. Such a driver is not told of that here, so none can go on after it (D48) |
 | `GetVariable`, `GetNextVariableName`, `QueryVariableInfo` | Yes, 7 | Yes, 7 | afterwards only variables marked for run time |
-| `SetVariable` | Yes, 7 | Unsupported | 64 KiB for all, names among them, and 32 KiB for one (D11). Lost at power-off and at restart; see gap G9 of the [contract](PLATFORM_CONTRACT.md) |
+| `SetVariable` | Yes, 7 | Unsupported | 64 KiB for all, names among them, and 32 KiB for one (D11). Lost at power-off and at restart, unless the guest has the disk of section 11 of the [contract](PLATFORM_CONTRACT.md). Then a change of a lasting variable is on the disk before the call returns, and if it cannot be saved within 5 seconds, the call gives `EFI_DEVICE_ERROR` and changes nothing (D77) |
 | `ResetSystem` | Yes, 4 | Yes, 7 | PSCI; every reset is a cold one. Before `ExitBootServices` the group `RESET_SYSTEM` is notified first, but not when the watchdog resets |
 | `GetNextHighMonotonicCount` | Unsupported | Unsupported | goes with the counter above |
 | `UpdateCapsule`, `QueryCapsuleCapabilities` | Unsupported | Unsupported | Odo replaces the firmware's image file, which EBBR calls an out-of-band update |
@@ -74,7 +74,7 @@ These are in a small program of its own, in memory that stays for the operating 
 their sizes, setting the addresses and reset.
 
 **Variables with a special meaning.** `BootNext`, `BootOrder`, `Boot####` and `BootCurrent`
-work as UEFI says; `BootNext` is deleted before its option starts. `OsIndicationsSupported` is
+work as UEFI says; `BootNext` is deleted before its option starts, also on the disk that keeps it. If that fails, its option is not started. `OsIndicationsSupported` is
 0, so `OsIndications` is accepted and has no effect. Authenticated writes are unsupported.
 
 **Secure Boot** is on if the image has a list of programs (D73). Then `SecureBoot` is 1, `SetupMode` is 0, and `db` holds the list, as SHA-256 hashes. If a signed list from a disk counts (D75), `db`
@@ -97,7 +97,7 @@ Secure Boot of UEFI, which EBBR wants whole if it is there:
 | `EFI_DEVICE_PATH_TO_TEXT_PROTOCOL` | Yes, 5 | required by EBBR. Nodes that a guest here can have get their own text, and all others UEFI's general form |
 | `EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL` | Yes, 5 | UTF-8 and terminal control sequences on the virtio console, or on the debug console if there is none. One mode of 80 columns and 25 rows |
 | `EFI_SIMPLE_TEXT_INPUT_PROTOCOL`, `EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL` | Yes, 5 | both required by EBBR. ASCII, and the keys that have a scan code. A terminal does not tell of keys that are held down. 64 keys can wait, and 8 functions can be told of keys |
-| `EFI_BLOCK_IO_PROTOCOL` | Yes, 5 | on disks and partitions. Writes are passed on, since a boot loader may update its own state; the firmware itself never writes. `FlushBlocks` has a disk that was written to looked at again (D47) |
+| `EFI_BLOCK_IO_PROTOCOL` | Yes, 5 | on disks and partitions. Writes are passed on, since a boot loader may update its own state; the firmware itself writes only to the disk for its variables, which has no such protocol. `FlushBlocks` has a disk that was written to looked at again (D47) |
 | `EFI_RNG_PROTOCOL` | Yes, 5 | if there is an entropy device. One algorithm, `EFI_RNG_ALGORITHM_RAW` |
 | `EFI_SIMPLE_FILE_SYSTEM_PROTOCOL`, `EFI_FILE_PROTOCOL` | Yes, 6 | FAT12, FAT16, FAT32; read-only, so opening to write and writing return `EFI_WRITE_PROTECTED`, and `Delete` closes the file with `EFI_WARN_DELETE_FAILURE`. Revision 1, without the calls that do not wait. At most 64 files open at a time, and paths of 255 characters from the root on (D42, D45) |
 | `EFI_UNICODE_COLLATION_PROTOCOL` | Yes, 6 | required by EBBR. English, with the letters of Latin-1, and strings of at most 1,024 characters. Only under the GUID of the second protocol, which has the same functions (D46) |
@@ -108,7 +108,7 @@ Secure Boot of UEFI, which EBBR wants whole if it is there:
 | `EFI_DISK_IO_PROTOCOL` | Absent | not required by EBBR |
 | `EFI_DECOMPRESS_PROTOCOL` | Absent | not required by EBBR; compressed kernels unpack themselves |
 | `EFI_GRAPHICS_OUTPUT_PROTOCOL` | Absent | no graphics |
-| `EFI_TCG2_PROTOCOL` | Absent | no TPM. shim's fallback program restarts the machine after adding boot entries only when there is a TPM, and variables would be lost in that restart |
+| `EFI_TCG2_PROTOCOL` | Absent | no TPM. shim's fallback program restarts the machine after adding boot entries only when there is a TPM, and without a disk for them variables would be lost in that restart |
 | Security, HII form, driver override, PCI, USB, SCSI and NVMe protocols | Absent | no such device, or not required by EBBR |
 
 ## Configuration tables

@@ -155,7 +155,7 @@ impl<E: Copy> Path<E> {
 }
 
 /// Why a device is not used.
-enum Refused {
+pub(crate) enum Refused {
     /// Its place, its interrupt or its number.
     Machine(&'static str),
     /// What it says or does.
@@ -248,7 +248,7 @@ fn begin(
     let at = found.start;
     match kind {
         Kind::Disk => {
-            let driver = disk::Disk::start(shared)?;
+            let driver = disk::Disk::start(shared, true)?;
             let (blocks, size) = (driver.blocks(), driver.block_size());
             let _ = writeln!(Console, "disk at {at:#x}, {blocks} blocks of {size} bytes");
             let interface = block::make(s, &Shown::of(&driver), false, blocks)?;

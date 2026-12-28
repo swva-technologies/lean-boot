@@ -272,6 +272,9 @@ pub(crate) fn exit_boot_services(image: Handle, key: u64) -> Result<(), Status> 
         // their memory, takes the clock.
         terminal::flush(s);
         s.devices.stop();
+        if let Some(kept) = &mut s.kept {
+            kept.stop();
+        }
         s.clock.stop();
         s.events.signal_group(groups::EXIT_BOOT_SERVICES);
         Ok::<_, Status>(())

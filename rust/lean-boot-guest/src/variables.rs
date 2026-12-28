@@ -22,6 +22,8 @@ pub(crate) const OURS: Guid = Guid::new(1, 2, 3, [4; 8]);
 pub(crate) const BOOT: u32 = 2;
 /// And after that too.
 pub(crate) const BOTH: u32 = 6;
+/// And after a restart, if there is a disk for them.
+pub(crate) const LASTS: u32 = 7;
 const APPEND: u32 = 0x40;
 const BAD: Status = Status::INVALID_PARAMETER;
 const DONE: Status = Status::SUCCESS;

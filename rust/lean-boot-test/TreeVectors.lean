@@ -134,7 +134,25 @@ def trees : List (Array UInt8) :=
        .prop "interconnect-names" (texts ["dma-mem", "other"])],
      virtio 2 [.prop "interconnects" (cells [5]), .prop "interconnect-names" (texts ["dma-mem"]),
        .prop "memory-region" (cells [7])],
-     virtio 3 [.prop "interconnects" (cells [5])]])]
+     virtio 3 [.prop "interconnects" (cells [5])]]),
+   -- Reserved nodes: virtio devices with a pool, a window, and neither, and others.
+   tree [] (.node "" [.prop "#address-cells" (cells [2]), .prop "#size-cells" (cells [2]),
+     .node "reserved-memory" [.prop "#address-cells" (cells [2]), .prop "#size-cells" (cells [2]),
+       .node "pool" [.prop "compatible" (texts ["restricted-dma-pool"]), .prop "phandle" (cells [7]),
+         .prop "reg" (wide [0x50000000, 0x20000])],
+       .node "unused" [.prop "status" (texts ["reserved"]), .prop "reg" (wide [0x51000000, 0x20000])]],
+     virtio 0 [.prop "status" (texts ["reserved"]), .prop "memory-region" (cells [7])],
+     .node "bare" [.prop "status" (texts ["reserved"]), .prop "compatible" (texts ["virtio,mmio"]),
+       .prop "reg" (wide [0xa001000, 512, 0xa002000, 512])],
+     virtio 2 [.prop "status" (texts ["reserved"]), .prop "interconnects" (cells [5]),
+       .prop "interconnect-names" (texts ["dma-mem"])],
+     .node "pl011" [.prop "status" (texts ["reserved"]), .prop "compatible" (texts ["arm,pl011"]),
+       .prop "reg" (wide [0x9000000, 0x1000])],
+     .node "bus" [.prop "status" (texts ["reserved"]), .prop "phandle" (cells [5]),
+       .prop "dma-ranges" (wide [0, 0, 1])],
+     .node "memory" [.prop "status" (texts ["reserved"]), .prop "device_type" (texts ["memory"]),
+       .prop "compatible" (texts ["virtio,mmio"]), .prop "reg" (wide [0, 4096])],
+     virtio 5 [.prop "status" (texts ["fail"])]])]
 
 /-- The next number of a fixed sequence. -/
 def next (s : UInt64) : UInt64 := s * 6364136223846793005 + 1442695040888963407
@@ -161,7 +179,7 @@ structure Case where
 /-- Makes a case. Half the changes hit the header, a token, a length or a name's offset,
 since a random byte elsewhere seldom matters. -/
 def makeCase (trees : Array (Array UInt8)) : StateM UInt64 Case := do
-  let which ← oneOf #[0, 0, 0, 0, 0, 1, 1, 2, 3, 3, 3]
+  let which ← oneOf #[0, 0, 0, 0, 0, 1, 1, 2, 3, 3, 3, 4, 4, 4]
   let bytes := trees[which]!
   let mut size := bytes.size
   if (← below 10) = 0 then size ← below (bytes.size + 1)
@@ -204,6 +222,7 @@ where
     | .uart => 10
     | .clock => 11
     | .window => 12
+    | .kept => 13
 
 /-- The specification's answer for some bytes. -/
 def answer (bytes : Array UInt8) (size room : Nat) : List Nat :=

@@ -8,7 +8,7 @@ use lean_boot_variables::{Refusal, Store, Vendor};
 
 use crate::Memory;
 
-/// `EFI_VARIABLE_NON_VOLATILE`. It is accepted, and the variable is lost all the same.
+/// `EFI_VARIABLE_NON_VOLATILE`. Without a disk that keeps it, the variable is lost all the same.
 const NON_VOLATILE: u32 = 1;
 /// `EFI_VARIABLE_BOOTSERVICE_ACCESS`.
 pub const BOOT: u32 = 2;
@@ -75,21 +75,33 @@ pub const SETUP_MODE: &[u8] = name!(b"SetupMode");
 /// `db`: what is allowed.
 pub const ALLOWED: &[u8] = name!(b"db");
 
-/// Whether only the firmware may write a variable. No key of UEFI's Secure Boot is ever accepted, and
+/// The variables that only the firmware may write. No key of UEFI's Secure Boot is ever accepted, and
 /// neither is a list, so those are among them.
+const OWN: [(Guid, &[u8]); 10] = [
+    (GLOBAL, BOOT_CURRENT),
+    (GLOBAL, INDICATIONS_SUPPORTED),
+    (GLOBAL, SECURE_BOOT),
+    (GLOBAL, SETUP_MODE),
+    (GLOBAL, name!(b"PK")),
+    (GLOBAL, name!(b"KEK")),
+    (SECURITY_DATABASE, ALLOWED),
+    (SECURITY_DATABASE, name!(b"dbx")),
+    (SECURITY_DATABASE, name!(b"dbt")),
+    (SECURITY_DATABASE, name!(b"dbr")),
+];
+
+/// Whether only the firmware may write a variable.
 fn is_own(vendor: Vendor, name: &[u8]) -> bool {
-    let (platform, exchange) = (name!(b"PK"), name!(b"KEK"));
-    let global: [&[u8]; 6] = [
-        BOOT_CURRENT,
-        INDICATIONS_SUPPORTED,
-        SECURE_BOOT,
-        SETUP_MODE,
-        platform,
-        exchange,
-    ];
-    let lists: [&[u8]; 4] = [ALLOWED, name!(b"dbx"), name!(b"dbt"), name!(b"dbr")];
-    vendor == vendor_of(GLOBAL) && global.contains(&name)
-        || vendor == vendor_of(SECURITY_DATABASE) && lists.contains(&name)
+    OWN.iter()
+        .any(|&(owner, own)| vendor == vendor_of(owner) && name == own)
+}
+
+/// Takes the variables away that only the firmware may write.
+pub fn forget_own<const W: usize>(store: &mut Store<W>) {
+    for (owner, name) in OWN {
+        // One that is not there is no error here.
+        let _ = write(store, vendor_of(owner), name, 0, &[], false);
+    }
 }
 
 /// The vendor that a GUID names.

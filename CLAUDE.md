@@ -10,7 +10,7 @@ only: status and order of work are in `planning/PLAN.md`, decisions in
 lean-boot is a UEFI firmware that runs inside the guests of Odo, a virtual machine
 monitor for the seLe4n microkernel. It reads a disk, finds a boot loader and starts it.
 Decisions on outside data are made by cores proved in Lean and linked into Rust.
-Lean 4.37.1, workspace version `0.13.2`.
+Lean 4.37.1, workspace version `0.14.1`.
 
 ## Commands
 
@@ -94,13 +94,13 @@ scripts/measure.py         # what a start costs, for the documents
 
 - **No third-party code,** `uefi` and `r-efi` included. Write interface types from the
   UEFI specification.
-- Cada (allocation), Lean-gz (CRC-32) and Lean-sha256 may be used, each pinned to one commit and named
+- Cada (allocation) and Lean-gz (CRC-32) may be used, each pinned to one commit and named
   in the dependency gate. Do not prove again what they prove. Cada's crates come from the checkout that
   Lake makes in `.lake/packages` (D70); never change it there.
 - Tools: Cargo and the `llvm-tools` of its toolchain, Lake, the C compiler in Lean's
   toolchain, Python 3's standard library, shellcheck, QEMU, and what builds the QEMU of decision D67. A new tool needs a decision record.
 - Odo is under MIT too, since its version 0.1.42. Follow Odo's style, and copy none of
-  its code.
+  its code but its proved SHA-256 (decision D63).
 
 ## Gates
 

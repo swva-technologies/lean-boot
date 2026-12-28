@@ -139,6 +139,12 @@ theorem beside_eq (a b c d : UInt64) :
     · rw [pageFrom_eq]; numbers; congr 1; omega
     · unfold Spec.Devices.pageFrom; rw [ite_eq_right (by omega)]; rfl
 
+theorem framed_eq (a b : UInt64) :
+    (framed a b).toNat = Spec.Devices.framed a.toNat b.toNat := by
+  unfold framed Spec.Devices.framed
+  numbers
+  split <;> rfl
+
 /-! ## Keys -/
 
 theorem scanOfLetter_eq (b : UInt64) :
@@ -287,6 +293,7 @@ def run : Ask → UInt64
   | .beside a b c d => beside a b c d
   | .key a b => key a b
   | .quiet a => quiet a
+  | .framed a b => framed a b
 
 /-- The linked calls on what devices say. They have no loops. -/
 def caller : LeanBoot.Core Unit Ask Nat where
@@ -312,6 +319,7 @@ theorem caller_kept : caller.Promise where
     | beside => exact beside_eq ..
     | key => exact key_eq ..
     | quiet => exact quiet_eq ..
+    | framed => exact framed_eq ..
   bounded _ _ := Nat.le_refl _
 
 end LeanBoot.Core.Devices

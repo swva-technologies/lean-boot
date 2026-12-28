@@ -66,8 +66,8 @@ the format, or a node it would use with a property that makes no sense, stops th
 | `arm,pl011` | debug console on QEMU: the first one, if there is one. The firmware never waits for it, so it must accept every byte at once, as QEMU's does | no |
 | `arm,pl031` | the clock on QEMU: the first one, if there is one. It is read and set only for `GetTime` and `SetTime` | no |
 
-Nodes whose `status` is neither absent, `okay` nor `ok` are ignored. For one that is `reserved`, section 11 will change that. Others are ignored
-too: the firmware touches no register that is not in this table.
+Nodes whose `status` is neither absent, `okay` nor `ok` are ignored. The exception is a virtio device that is
+`reserved`, which section 11 is about. Others are ignored too: the firmware touches no register that is not in this table.
 
 **What the operating system gets** is a byte-for-byte copy of the tree, as a UEFI
 configuration table in `EfiACPIReclaimMemory`. The firmware edits nothing.
@@ -236,7 +236,7 @@ firmware.
 | G6 | The clock's type | a PL031 | the driver is there |
 | G7 | Block and console features, queue limits, empty slots | block offers `SIZE_MAX`, `SEG_MAX`, `BLK_SIZE` and `FLUSH`, console `SIZE`; at least 64 entries a queue; no node for an empty slot | fits section 5 |
 | G8 | How large the pool is | a field of the guest's manifest, 64 MiB by default. A window has 68 to 70 MiB | far more than the 276 KiB of section 5 |
-| G9 | A restart clears all guest memory, and UEFI variables with it | accepted. Keeping them would be a device of its own; Odo has no row for it yet | step 11 of the [plan](../planning/PLAN.md), and the contract in section 11 |
+| G9 | A restart clears all guest memory, and UEFI variables with it | accepted. Keeping them would be a device of its own; Odo has no row for it yet | the firmware keeps them on a disk by section 11, if the guest has one |
 | G10 | The state at entry | will be specified as in section 2 | section 2 stands |
 | G11 | An access to an unclaimed address | the manifest's policy | the firmware makes none |
 
@@ -253,9 +253,9 @@ The disk for variables of G9 is described in section 11.
 ## 11. The disk for variables
 
 This section is what a guest needs to keep its UEFI variables over a restart. It is final since version 0.13.1, so Odo can build
-it (row 11.1 of the [plan](../planning/PLAN.md)). **The firmware does not use such a disk yet.** Row 11.2 reads it at the start and
-saves before the operating system runs, and row 11.3 saves while that runs. Until then the firmware ignores
-the disk's node, as section 3 says. A guest without the disk works as today, and its variables are lost at a restart.
+it (row 11.1 of the [plan](../planning/PLAN.md)). **Since version 0.14.0 the firmware reads the disk at the start and saves to it until boot services end** (row 11.2). Until row 11.3 is built,
+`ExitBootServices` resets this disk like the others, its pool and registers are not marked as memory for run time, and `SetVariable` fails while the operating system runs.
+What Odo has to provide does not change with that row. A guest without the disk works as today, and its variables are lost at a restart.
 
 ### The device and its node
 
@@ -270,8 +270,10 @@ the disk's node, as section 3 says. A guest without the disk works as today, and
 | The pool | in RAM, at least 128 KiB, not marked `no-map`. It starts at a multiple of 64 KiB, and its size is one too |
 | The registers | in a frame of 64 KiB that has nothing else in it which the operating system uses. Its other addresses can be empty, or have registers that only the firmware uses |
 
-The firmware takes the first node in the tree's order that is reserved in this way and has a block device behind it. **If that one names a window, or no pool, or a pool that
-another node names too, there are no lasting variables.** The firmware never falls back to a window or to ordinary RAM. The same
+The firmware takes the first node in the tree's order that is reserved in this way and has a block device behind it. Its `memory-region` and `interconnects` have to make sense
+like those of other devices, or the start stops. It needs no interrupt, and one that is there is not looked at. **If that one names a window, or no pool, or a pool that
+another node names too, there are no lasting variables.** The firmware looks for such other nodes among the virtio devices, used and reserved, since it reads no other device's `memory-region`.
+The debug console says why a disk is not used. The firmware never falls back to a window or to ordinary RAM. The same
 holds in a guest whose other devices have a window: this disk still needs a pool.
 
 The frames of 64 KiB are there because the operating system maps the pool and the registers for the runtime part, and its pages may be of that size.

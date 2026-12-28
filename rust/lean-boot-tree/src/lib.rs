@@ -63,6 +63,8 @@ pub enum Kind {
     Clock,
     /// A range of RAM that some devices are limited to.
     Window,
+    /// The registers of a virtio device that is reserved: the operating system leaves it alone.
+    Kept,
 }
 
 /// One thing the tree describes.
@@ -136,6 +138,7 @@ fn decode(words: [u64; EACH]) -> Option<Finding> {
         10 => Kind::Uart,
         11 => Kind::Clock,
         12 => Kind::Window,
+        13 => Kind::Kept,
         _ => return None,
     };
     Some(Finding {

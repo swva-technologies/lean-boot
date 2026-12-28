@@ -31,7 +31,7 @@ use crate::shared::Around;
 use crate::state::{self, HANDLE_WORDS, LOADER_WORDS, State};
 use crate::time::{self, Clock};
 use crate::{
-    collation, hii, manager, pages, path_services, processor, runtime, secure_boot, system,
+    collation, hii, kept, manager, pages, path_services, processor, runtime, secure_boot, system,
     terminal,
 };
 
@@ -436,6 +436,7 @@ fn boot(
         signed: &[],
         loader: &mut memory.loader,
         own,
+        kept: None,
         dates,
         memory_attributes: 0,
         system,
@@ -454,7 +455,8 @@ fn boot(
             image: &image.whole(),
         };
         devices::start(s, &around)?;
-        secure_boot::find(s, &mut memory.signed)
+        secure_boot::find(s, &mut memory.signed)?;
+        kept::start(s, &around)
     })
     .map_err(full)?;
     time::return_to(tpl::APPLICATION);

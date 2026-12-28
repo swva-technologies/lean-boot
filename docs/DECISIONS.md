@@ -19,7 +19,7 @@ them by saying so. Numbers are never reused.
 | D10 | A wrong map key stops `ExitBootServices` before any notification function runs | Default |
 | D11 | Variables live in a 64 KiB store. The three distributions leave at most 7,224 bytes in it (step 8) | Default |
 | D12 | With nothing to boot, the firmware says so and powers the guest off | Default |
-| D13 | Block writes from a program are passed on. The firmware itself writes nothing to a disk | Default |
+| D13 | Block writes from a program are passed on. The firmware itself writes nothing to a disk, except to the one for its variables (D77) | Default |
 | D14 | The device tree reader makes one pass and answers with a list of findings. No range of a property's value leaves it | Default |
 | D15 | `llvm-nm` and `llvm-objcopy`, from the pinned Rust toolchain, are allowed tools | Default |
 | D16 | Page tables use the largest entries that fit, with a 4 KiB granule | Default |
@@ -83,7 +83,8 @@ them by saying so. Numbers are never reused.
 | D74 | A signature is checked by one call, which takes the key, the signature and the message in the standard's inner form. It uses the linked functions of the core for SHA-256. NIST's test vectors come from the copy in Cloudflare's library for Go, by URL and SHA-256 | Default |
 | D75 | A signed list is the file `\EFI\LEANBOOT\ALLOWED.DB`, on the first file system that has it, of at most 16 KiB. The page of the image gets the public key and the lowest number, so its own list starts at offset 64 and has at most 83 hashes. The budget with Secure Boot stays at 113 million instructions, now with a signed list, and it allows 490 accesses of device registers, about 25 % above what a start with a second disk takes | Default |
 | D76 | A disk for variables starts with a mark and has two copies of the lasting variables, at 64 KiB and 576 KiB, each with a CRC-32 and a number that goes round. A copy has the words of the store, and is made and read with its calls. The disk needs a pool of its own of 128 KiB, in frames of 64 KiB, and its driver never uses the interrupt | Default |
-| D77 | SHA-256 comes from Lean-sha256, a repository that Odo uses too. The loops for a message in pieces stay here | Maintainer, 28 December 2026; where it is cut is a default |
+| D77 | The firmware saves a changed lasting variable before `SetVariable` returns, and changes nothing if that fails. Reading at the start and each save have 5 seconds, and it looks at the disk every tenth of a millisecond and sleeps meanwhile. A `BootNext` that cannot be taken off the disk is not followed. A guest gets the 128 KiB for this work only if it has the disk | Default |
+| D79 | SHA-256 comes from Lean-sha256, a repository that Odo uses too. The loops for a message in pieces stay here | Maintainer, 28 December 2026; where it is cut is a default |
 
 ## D2 — How a core is linked
 
@@ -576,7 +577,22 @@ The file `\EFI\LEANBOOT\ALLOWED.DB` has a signature in front, and everything aft
 - **The driver waits by looking,** at the start and at run time, and never takes the interrupt. At run time there is no other way, and one driver is simpler than two. So a save is an
   exception to the rule never to spin, and lasts 5 seconds at most.
 
-## D77 — SHA-256 from a repository of its own
+## D77 — Using the disk for variables
+
+- **Reading the tree.** The proved reader has a new kind of finding, for a virtio device whose `status` is `reserved`. Every other reserved node is passed over as before. That a pool has whole
+  frames and enough of them is the answer of a core. That no other virtio device names it is checked in Rust, over what the reader found.
+- **One driver.** It is the driver of the other disks with a smaller area, for one request at a time, and without the interrupt.
+- **It sleeps while boot services run.** D76 allows it to spin. Until `ExitBootServices` there is a timer, so it need not.
+- **What is saved.** `SetVariable` keeps the store as it was, makes the change, and compares the lasting variables of the two. If they are the same, nothing is written. If a save fails, the old
+  store comes back and the caller gets `EFI_DEVICE_ERROR`. The disk may have the new variables all the same, if it was only late.
+- **After 5 seconds without an answer** the disk is reset and not used again until the next start. Later changes of lasting variables fail at once. Others work.
+- **The firmware's own variables** are taken away after reading and set anew, so nothing on the disk can pass for them. If they have no room beside those of the disk, the guest
+  starts without the disk's. Nothing is written to it then.
+- **The disk is hidden from programs.** It has no handle and no protocol. Boot programs save variables by `SetVariable` only.
+- **Memory.** A copy of the store and room to build one take 128 KiB. They are allocated when a disk is found to be fit, so that the image does not grow (D61).
+- **The firmware now writes to a disk.** By D13 it never does so to a disk that a program can see, and that stays.
+
+## D79 — SHA-256 from a repository of its own
 
 Odo and lean-boot each had a copy of the same specification, the same functions on pairs of words and the same proofs of them. All of that is now in
 [Lean-sha256](https://github.com/swva-technologies/lean-sha256), at the one commit that `lakefile.toml` and the dependency gate name.

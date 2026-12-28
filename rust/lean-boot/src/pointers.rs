@@ -24,6 +24,8 @@ use lean_boot_uefi::protocols::{DriverBinding, LoadedImage};
 use lean_boot_uefi::tables::{ConfigurationTable, SystemTable};
 use lean_boot_uefi::{Guid, Status};
 
+use crate::kept::Room;
+
 /// Types for which any bytes are a value.
 ///
 /// # Safety
@@ -53,6 +55,17 @@ unsafe impl Plain for KeyData {}
 // SAFETY: as above.
 unsafe impl Plain for Time {}
 
+/// Types for which zeros are a value.
+///
+/// # Safety
+///
+/// They are.
+pub(crate) unsafe trait Zeroed {}
+// SAFETY: it has numbers, and functions that may be missing.
+unsafe impl Zeroed for Own {}
+// SAFETY: it has numbers.
+unsafe impl Zeroed for Room {}
+
 /// How many characters of a string are read at a time.
 pub(crate) const PART: usize = 64;
 
@@ -63,8 +76,8 @@ pub(crate) struct Reach {
     tables: RefCell<Tables<'static>>,
     /// The firmware's own data, without the stack.
     own: Range<u64>,
-    /// What the runtime part keeps, once there is one.
-    kept: Range<u64>,
+    /// What the runtime part keeps, and the memory for the disk with the variables, once there are any.
+    kept: [Range<u64>; 2],
 }
 
 impl Reach {
@@ -73,7 +86,7 @@ impl Reach {
         Self {
             tables: RefCell::new(tables),
             own,
-            kept: 0..0,
+            kept: [0..0, 0..0],
         }
     }
 
@@ -91,8 +104,8 @@ impl Reach {
     /// Whether a range can be read, or written.
     fn may(&self, at: u64, length: u64, need: Need) -> Result<(), Status> {
         let end = at.checked_add(length).ok_or(Status::INVALID_PARAMETER)?;
-        let own = [&self.own, &self.kept];
-        let own = own.into_iter().any(|r| at < r.end && r.start < end);
+        let mut own = self.kept.iter().chain([&self.own]);
+        let own = own.any(|r| at < r.end && r.start < end);
         if at != 0 && !own && self.usable(at, length, need) {
             Ok(())
         } else {
@@ -100,16 +113,18 @@ impl Reach {
         }
     }
 
-    /// Takes memory of the firmware's for what the runtime part keeps. It happens once, and no
-    /// program can name this memory any more.
-    pub(crate) fn keep(&mut self, at: u64) -> Result<&'static mut Own, Status> {
-        let size = size_of::<Own>() as u64;
-        if self.kept.end != 0 || !at.is_multiple_of(align_of::<Own>() as u64) {
+    /// Takes memory that was allocated for the firmware's own use. It is never given back, and no program can
+    /// name it any more. This happens twice at most.
+    pub(crate) fn keep<T: Zeroed>(&mut self, at: u64) -> Result<&'static mut T, Status> {
+        let size = size_of::<T>() as u64;
+        let free = self.kept.iter().position(|kept| kept.end == 0);
+        let (Some(free), true) = (free, at.is_multiple_of(align_of::<T>() as u64)) else {
             return Err(Status::INVALID_PARAMETER);
-        }
+        };
         self.bytes_mut(at, size)?.fill(0);
-        self.kept = at..at.saturating_add(size);
-        // SAFETY: the memory can be written and is aligned, zeros are an `Own`, and from here on
+        let kept = self.kept.get_mut(free).ok_or(Status::OUT_OF_RESOURCES)?;
+        *kept = at..at.saturating_add(size);
+        // SAFETY: the memory can be written and is aligned, zeros are a `T`, and from here on
         // `may` refuses it, so this is the only reference while boot services run.
         Ok(unsafe { &mut *pointer(at) })
     }

@@ -31,7 +31,7 @@ struct Seen {
 }
 
 /// Ticks of the clock so far, and how many there are in a second.
-fn clock() -> (u64, u64) {
+pub(crate) fn clock() -> (u64, u64) {
     let (now, frequency): (u64, u64);
     // SAFETY: reads two registers.
     unsafe {

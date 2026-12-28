@@ -47,6 +47,9 @@ inductive Kind where
   | clock
   /-- A range of RAM that some devices are limited to: a DMA window. -/
   | window
+  /-- The registers of a virtio device that is reserved: it works, and the operating system leaves it
+  alone. -/
+  | kept
   deriving DecidableEq, Repr
 
 /-- One thing the tree describes. -/
@@ -62,7 +65,7 @@ structure Finding where
   /-- For an interrupt, that it is edge-triggered. For PSCI, that it is called with
   `smc` and not `hvc`. -/
   flag : Bool := false
-  /-- For a pool, a reserved range or a window, its handle. For a virtio device, the handle
+  /-- For a pool, a reserved range or a window, its handle. For a virtio device, reserved or not, the handle
   of the pool or the window it must use. 0 if there is none. -/
   link : Nat := 0
   deriving DecidableEq, Repr
@@ -233,6 +236,11 @@ def Node.inUse (t : Bytes) (h : Header) (n : Node) : Bool :=
   | none => true
   | some v => is t v "okay" || is t v "ok"
 
+/-- A node is reserved if its `status` says so: it works, and belongs to other software than the
+operating system. -/
+def Node.isKept (t : Bytes) (h : Header) (n : Node) : Bool :=
+  (n.value? t h "status").any (is t · "reserved")
+
 /-- The ranges in a value, each an address of `a` cells and a size of `s`. If `lead` is not 0,
 that many cells before each address say where a device sees the range. The firmware gives
 devices the addresses that it uses itself, so a range that they see elsewhere counts as
@@ -357,6 +365,17 @@ def Node.windows (t : Bytes) (h : Header) (n : Node) (root : Option (Nat × Nat)
       | some ranges => placeAll room { kind := .window, name := n.name, link := handle } ranges found
   | _, _, _, _ => .ok found
 
+/-- Adds the registers of a reserved child of the root, if that is a virtio device. The firmware
+never uses its interrupt, so it needs none. Any other reserved node is passed over. -/
+def Node.describeKept (t : Bytes) (h : Header) (n : Node) (cells : Option (Nat × Nat)) (room : Nat)
+    (found : List Finding) : Answer :=
+  match n.device? t h with
+  | some .virtio =>
+    match n.shared? t h with
+    | none => .error .malformed
+    | some link => n.placed t h cells room { kind := .kept, name := n.name, link := link } found
+  | _ => .ok found
+
 /-- Adds what a child of the root describes. -/
 def Node.describe (t : Bytes) (h : Header) (n : Node) (cells : Option (Nat × Nat)) (room : Nat)
     (found : List Finding) : Answer :=
@@ -382,6 +401,7 @@ def Node.describe (t : Bytes) (h : Header) (n : Node) (cells : Option (Nat × Na
           { kind := .virtio, name := n.name, interrupt := i, flag := edge, link := link } found
       | _, _ => .error .malformed
     | some kind => n.placed t h cells room { kind := kind, name := n.name } found
+  else if n.isKept t h then n.describeKept t h cells room found
   else .ok found
 
 /-- Adds what a child of `/reserved-memory` describes. -/

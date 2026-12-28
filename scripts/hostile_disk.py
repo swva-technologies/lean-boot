@@ -36,7 +36,7 @@ class HostileDisk:
     `honest` requests are answered well, so that the lies come at different times."""
 
     def __init__(self, path, contents, seed, pool):
-        self.contents, self.pool = contents, pool
+        self.contents, self.pool = bytearray(contents), pool
         self.numbers = random.Random(seed)
         self.each = self.numbers.choice([1, 5, 30, 300])
         self.honest = self.numbers.choice([0, 5, 30, 150, 400])
@@ -186,9 +186,17 @@ class HostileDisk:
             lie = self.numbers.choice(LIES)
             self.lies.append(lie)
         written, state = 1, 0
+        if kind == 1 and lie != "false data":
+            # A write that is reported as done, and may not be there.
+            for address, length, _ in parts[1:-1]:
+                memory, at, _ = self.place(address, length)
+                room = max(len(self.contents) - sector * SECTOR, 0)
+                data = memory[at:at + min(length, room)]
+                self.contents[sector * SECTOR:sector * SECTOR + len(data)] = data
+                sector += length // SECTOR
         buffers = [(address, length) for address, length, writable in parts[1:-1] if writable]
         for address, length in buffers:
-            data = self.contents[sector * SECTOR:sector * SECTOR + length].ljust(length, b"\0")
+            data = bytes(self.contents[sector * SECTOR:sector * SECTOR + length]).ljust(length, b"\0")
             if lie == "false data":
                 data = self.noise(data)
             self.store(address, data)

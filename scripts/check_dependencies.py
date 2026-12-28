@@ -10,7 +10,7 @@ import tomllib
 
 from rust_tools import CADA, LAKE_PACKAGES, ROOT, RUST, run
 
-# The only packages from outside, which are ours too (D70, D77), and the one commit of each.
+# The only packages from outside, which are ours too (D70, D79), and the one commit of each.
 PACKAGES = {
     "Cada": {"rev": "e56ed31637769287cda3d63afda36a22d6c05664", "url": "https://github.com/swva-technologies/cada"},
     "LeanSha256": {"rev": "b7459e13b821a43fe927ce53b643c164b7ef1b73",
@@ -26,7 +26,7 @@ MAY_USE = {
                   "lean-boot-clock", "lean-boot-option", "lean-boot-order", "lean-boot-packages",
                   "lean-boot-partition", "lean-boot-queue", "lean-boot-runtime", "lean-boot-tree", "lean-boot-uefi",
                   "lean-boot-authenticode", "lean-boot-hash-list", "lean-boot-sha256", "lean-boot-signature",
-                  "lean-boot-signed-list"},
+                  "lean-boot-signed-list", "lean-boot-saved", "lean-boot-variables"},
     "lean-boot-authenticode": set(),
     "lean-boot-blocks": {"cada-heap", "cada-tree", "lean-boot-memory"},
     "lean-boot-clock": set(),

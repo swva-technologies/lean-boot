@@ -426,7 +426,7 @@ Secure Boot on and off.
 
 ## SHA-256 (version 0.11.1)
 
-Since version 0.13.2 part of the specification, core and proofs counted here is in Lean-sha256 (D77). The linked code is the same.
+Since version 0.14.1 part of the specification, core and proofs counted here is in Lean-sha256 (D79). The linked code is the same.
 
 The firmware does not use it yet, so its image differs from the one of 0.11.0 in the version number only.
 
@@ -549,7 +549,6 @@ Of the memory, 16 KiB are for the file with the list. Both versions of the new c
 
 ## Variables on a disk (version 0.13.1)
 
-The firmware does not use the core yet.
 
 | Instructions | From Lean | in Rust |
 |---|---|---|
@@ -570,3 +569,19 @@ Both use the linked store for the variables, and both work out the CRC-32 bit by
 
 Both versions give the specification's answers to 3,495 questions: about starts of disks, numbers of copies, and 120 lives of a disk with 1,413 starts and 2,011 saves.
 A third of the saves are cut off at some word, and 1,660 times a word on the disk is changed, often with the right checksum for the change.
+
+### A start with the disk (version 0.14.0)
+
+From the firmware's first instruction until the first program starts, on QEMU's `virt` board with two small disks more. A disk that is new is read to the end of its first
+1 MiB, at each start until something is saved. Accesses are those of device registers without the debug console.
+
+| What the disk for variables has | Instructions | Accesses |
+|---|---|---|
+| There is no such disk | 7,689,005 | 1,432 |
+| Nothing: it is new | 16,850,029 | 1,557 |
+| 10 variables of 100 bytes | 8,752,628 | 1,509 |
+| the same and `BootNext`, whose removal is saved | 8,988,210 | 1,529 |
+| 100 variables of 580 bytes | 12,479,231 | 1,509 |
+| the same and `BootNext`, whose removal is saved | 17,061,249 | 1,543 |
+
+The image needs 131,072 bytes more memory only in a guest that has the disk. A save is one write and one flush, so two requests, or three if the copy is larger than 64 KiB.

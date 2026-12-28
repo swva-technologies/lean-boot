@@ -20,7 +20,7 @@ use crate::path_services::Copied;
 use crate::protocols::{path_bytes, protocol};
 use crate::registers::Console;
 use crate::state::{State, with};
-use crate::{images, runtime, time};
+use crate::{images, kept, runtime, time};
 
 /// How long a program has before the watchdog resets the machine, in seconds.
 const PATIENCE: u64 = 300;
@@ -78,14 +78,21 @@ fn free((at, _): Block) {
 /// Tries everything there is to try. It comes back when nothing is left.
 pub(crate) fn run() {
     let name = |name| with(|s| copy(s, name)).unwrap_or((0, 0));
-    let (next, order) = (name(variables::BOOT_NEXT), name(variables::BOOT_ORDER));
+    let (mut next, order) = (name(variables::BOOT_NEXT), name(variables::BOOT_ORDER));
     if next.0 != 0 {
-        // It counts once, whatever comes of it.
-        let _ = with(|s| {
-            let global = variables::vendor_of(variables::GLOBAL);
-            let name = variables::BOOT_NEXT;
-            variables::write(&mut s.own.variables, global, name, 0, &[], false)
+        // It counts once, whatever comes of it. If it cannot be taken off the disk, it would count at
+        // every start, so then it does not count at all.
+        let taken = with(|s| {
+            kept::change(s, |s| {
+                let global = variables::vendor_of(variables::GLOBAL);
+                let name = variables::BOOT_NEXT;
+                variables::write(&mut s.own.variables, global, name, 0, &[], false)
+            })
         });
+        if taken.is_err() {
+            let _ = writeln!(Console, "BootNext is not followed");
+            free(core::mem::take(&mut next));
+        }
     }
     let mut failed = 0;
     while let Some(what) = with(|s| {
