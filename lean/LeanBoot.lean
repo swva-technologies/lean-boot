@@ -86,6 +86,10 @@ import LeanBoot.Variables.Spec
 import LeanBoot.Variables.Impl
 import LeanBoot.Variables.Refinement
 import LeanBoot.Variables.Theorems
+import LeanBoot.SavedVariables.Spec
+import LeanBoot.SavedVariables.Impl
+import LeanBoot.SavedVariables.Refinement
+import LeanBoot.SavedVariables.Theorems
 import LeanBoot.BootOrder.Spec
 import LeanBoot.BootOrder.Impl
 import LeanBoot.BootOrder.Refinement

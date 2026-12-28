@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Design: Secure Boot and persistent variables
 
-**Status: decided on 26 December 2026. Rows 10.1 to 10.6 are built, in versions 0.11.0 to 0.13.0: the firmware starts only programs on the list in its image, if there is one, or on a list that the owner has signed. The variables that last are not built.** The maintainer made the choices in section 9. It is step 9 of the [plan](PLAN.md). The numbers marked "tried" come from a
+**Status: decided on 26 December 2026. Rows 10.1 to 10.6 are built, in versions 0.11.0 to 0.13.0: the firmware starts only programs on the list in its image, if there is one, or on a list that the owner has signed. Of the variables that last, version 0.13.1 has the format of the disk with its proofs (row 11.1), and the firmware does not use it yet.** The maintainer made the choices in section 9. It is step 9 of the [plan](PLAN.md). The numbers marked "tried" come from a
 prototype that was thrown away, on QEMU.
 
 ## 1. In short
@@ -218,14 +218,15 @@ in the operating system, so **variables that only programs before it could write
   disk that has no such pool. The device's registers and the pool each lie in 64 KiB frames that nothing
   else shares, because the operating system maps them for the runtime part.
 
-Odo has no row for this disk yet. It gets the final contract from row 11.1, before row 11.3 is built.
+Odo has no row for this disk yet. The final contract is section 11 of [`PLATFORM_CONTRACT.md`](../docs/PLATFORM_CONTRACT.md).
 
 A guest without such a disk behaves as today: `SetVariable` fails once the operating system runs.
 
 ### How it works
 
 1. At the start the firmware looks at a reserved block device. It uses it only if it holds this format or its first 1 MiB is all
-   zeros, so it never overwrites somebody else's data. A disk with neither is left alone.
+   zeros, so it never overwrites somebody else's data. A disk with neither is left alone. A new disk gets a mark first, so that a power cut in the first save cannot make it look like
+   somebody else's (D76).
 2. The disk holds **two copies** of the store, each with a number that counts up and a checksum. The firmware takes the newer good one.
    A save writes over the older one and then flushes, so a power cut leaves the last good copy. Two bad copies mean no
    variables, never a failed boot.
@@ -256,8 +257,8 @@ back while the device has started afresh. Row 11.3 has to find that out and eith
 
 | Subject | Promise |
 |---|---|
-| Reading the disk | Inside its buffer, always stops. What is read from a copy that the firmware wrote is what the store held |
-| Which copy is taken and which is written | The newer good one is taken, and never the one that is written over. If the device keeps the order of a write and a flush, a cut at any point leaves the old store or the new one |
+| Reading the disk | Inside its buffer, always stops. What is read from a copy that the firmware wrote is what the store held. Built in version 0.13.1: `saved_variables_safe` |
+| Which copy is taken and which is written | The newer good one is taken, and never the one that is written over. If the device keeps the order of a write and a flush, a cut at any point leaves the old store or the new one. Built in version 0.13.1: `saved_variables_safe`, as far as the checksum shows a cut copy |
 | The queue at run time | The queue core that the firmware has now, with its promises. Linking it into the runtime part is new |
 | The store, a **changed promise** | Today `read_only_after` says that every write fails once boot services end. It would say that only variables marked both non-volatile and for run time can change. This needs its own mention in the pull request that does it |
 

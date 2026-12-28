@@ -14,6 +14,7 @@ import LeanBoot.Mapping.Theorems
 import LeanBoot.MemoryMap.Theorems
 import LeanBoot.Names.Refinement
 import LeanBoot.Partition.Theorems
+import LeanBoot.SavedVariables.Theorems
 import LeanBoot.Sha256.Theorems
 import LeanBoot.SignedList.Theorems
 import LeanBoot.SlhDsa.Refinement
@@ -198,6 +199,33 @@ theorem variables_calls_core : Core.Variables.caller.Promise := Core.Variables.c
 /-- The variables, as the linked calls keep them in the words the firmware has. -/
 theorem variables_safe : Variables.Promise (Core.Variables.table Core.Variables.Sizes.firmware) :=
   Core.Variables.table_kept _
+
+/-- The linked call that says what the start of a disk is. -/
+theorem saved_kind_core : Core.SavedVariables.kinder.Promise := Core.SavedVariables.kinder_kept
+
+/-- The linked call that makes a copy of what a store holds, after any calls to the store. -/
+theorem saved_stamp_core : Core.SavedVariables.stamper.Promise := Core.SavedVariables.stamper_kept
+
+/-- The linked call that says whether a copy is good, whatever it holds. -/
+theorem saved_check_core : Core.SavedVariables.checker.Promise := Core.SavedVariables.checker_kept
+
+/-- The linked call that says which of two copies is newer. -/
+theorem saved_newer_core : Core.SavedVariables.comparer.Promise := Core.SavedVariables.comparer_kept
+
+/-- The linked call that finds the next variable that is kept on a disk. -/
+theorem saved_next_core : Core.SavedVariables.nexter.Promise := Core.SavedVariables.nexter_kept
+
+/-- Variables over a restart: what the firmware makes of a disk and what it writes there, with those calls and the
+ones of the store, in the words that it has. -/
+theorem saved_variables_safe :
+    SavedVariables.Promise (Core.SavedVariables.keeper Core.Variables.Sizes.firmware false) :=
+  Core.SavedVariables.keeper_kept _ (by decide) false
+
+/-- The same without Secure Boot. Then a disk also keeps variables that only programs before the operating system
+can read. -/
+theorem saved_variables_all_safe :
+    SavedVariables.Promise (Core.SavedVariables.keeper Core.Variables.Sizes.firmware true) :=
+  Core.SavedVariables.keeper_kept _ (by decide) true
 
 /-- The linked call that says what to try next, whatever the two variables hold. -/
 theorem boot_attempt_core : Core.BootOrder.chooser.Promise := Core.BootOrder.chooser_kept

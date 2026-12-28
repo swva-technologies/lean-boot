@@ -44,13 +44,15 @@ MAY_USE = {
     "lean-boot-partition": set(),
     "lean-boot-queue": set(),
     "lean-boot-runtime": {"lean-boot-crc32", "lean-boot-uefi", "lean-boot-variables"},
+    # Its core calls the functions of the first.
+    "lean-boot-saved": {"lean-boot-crc32", "lean-boot-variables"},
     "lean-boot-sha256": set(),
     # Its core calls the functions of the other.
     "lean-boot-signature": {"lean-boot-sha256"},
     "lean-boot-signed-list": set(),
     "lean-boot-test": {"lean-boot-authenticode", "lean-boot-blocks", "lean-boot-clock",
                        "lean-boot-hash-list", "lean-boot-option", "lean-boot-order",
-                       "lean-boot-variables",
+                       "lean-boot-saved", "lean-boot-variables",
                        "lean-boot-crc32", "lean-boot-device", "lean-boot-fat", "lean-boot-handles",
                        "lean-boot-loader", "lean-boot-mapping", "lean-boot-memory",
                        "lean-boot-names", "lean-boot-packages", "lean-boot-partition", "lean-boot-queue",

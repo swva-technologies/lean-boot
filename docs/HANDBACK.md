@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Hand-back to Odo
 
-What Odo needs to use version 0.13.0, and everything that it takes on trust.
+What Odo needs to use version 0.13.1, and everything that it takes on trust.
 
 ## The commit to pin, and the image
 
-Pin the merge commit of the pull request that brought version 0.13.0. A file cannot name the commit
+Pin the merge commit of the pull request that brought version 0.13.1. A file cannot name the commit
 that holds it, so [`PLAN.md`](../planning/PLAN.md) names it from the next change on.
 
 One command builds the one file that Odo loads, and compares it with a build in a directory of
@@ -97,6 +97,7 @@ What the firmware may rely on, one theorem for each subject:
 | Partition tables | `partitions_safe` |
 | Files and directories of FAT | `files_safe`, `directories_safe` |
 | Variables | `variables_safe` |
+| Variables on a disk of their own, which the firmware does not use yet | `saved_variables_safe`, `saved_variables_all_safe` |
 | What to boot | `boot_order_safe` |
 | Load options | `load_option_safe` |
 | HII packages | `packages_safe` |
@@ -108,7 +109,7 @@ That each linked call answers what its specification says, in a limited number o
 `mapping_start_core`, `mapping_calls_core`, `queue_start_core`, `queue_calls_core`, `devices_core`,
 `crc32_core`, `sha256_start_core`, `sha256_update_core`, `sha256_finish_core`, `authenticode_core`, `hash_list_core`, `signature_core`, `signed_list_core`, `gpt_size_core`, `gpt_header_core`, `gpt_entries_core`, `mbr_core`, `fat_open_core`,
 `fat_follow_core`, `names_next_core`, `names_same_core`, `variables_start_core`,
-`variables_calls_core`, `boot_attempt_core`, `load_option_core`, `clock_date_core`,
+`variables_calls_core`, `saved_kind_core`, `saved_stamp_core`, `saved_check_core`, `saved_newer_core`, `saved_next_core`, `boot_attempt_core`, `load_option_core`, `clock_date_core`,
 `clock_count_core`, `packages_core`, `packages_string_core`.
 
 [`PLAN.md`](../planning/PLAN.md), "Conditions the promises carry", lists where a statement says something
@@ -157,8 +158,8 @@ of uses, reads the compiler's own output, and fails if either changes.
 | `lean-boot/src/state.rs` | the one shared state |
 | `lean-boot-runtime/src/part.rs` | the runtime services, whose callers are trusted with their pointers |
 
-The twenty-two faces of the cores declare the linked functions and call them. They pass pointers to words that
+The twenty-three faces of the cores declare the linked functions and call them. They pass pointers to words that
 Rust owns, or to bytes that it borrowed: `lean-boot-authenticode`, `-blocks`, `-clock`, `-crc32`, `-device`, `-fat`, `-handles`, `-hash-list`, `-loader`,
-`-mapping`, `-memory`, `-names`, `-option`, `-order`, `-packages`, `-partition`, `-queue`, `-sha256`, `-signature`,
+`-mapping`, `-memory`, `-names`, `-option`, `-order`, `-packages`, `-partition`, `-queue`, `-saved`, `-sha256`, `-signature`,
 `-signed-list`, `-tree` and `-variables`. In each it is `src/lib.rs` and the declarations that the build writes; in `-device` it is
 `src/calls.rs`. The faces of the two cores of Cada that are linked, `cada-heap` and `cada-tree`, do the same.

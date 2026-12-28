@@ -53,6 +53,8 @@ ALLOWED = {
     "lean-boot-partition: calls.rs": 1,
     "lean-boot-queue/src/lib.rs": 3,
     "lean-boot-queue: calls.rs": 1,
+    "lean-boot-saved/src/lib.rs": 5,
+    "lean-boot-saved: calls.rs": 1,
     "lean-boot-sha256/src/lib.rs": 3,
     "lean-boot-sha256: calls.rs": 1,
     "lean-boot-signature/src/lib.rs": 1,
@@ -61,7 +63,7 @@ ALLOWED = {
     "lean-boot-signed-list: calls.rs": 1,
     "lean-boot-tree/src/lib.rs": 2,
     "lean-boot-tree: calls.rs": 1,
-    "lean-boot-variables/src/lib.rs": 6,
+    "lean-boot-variables/src/lib.rs": 7,
     "lean-boot-variables: calls.rs": 1,
     # Those of Cada's cores that are linked.
     "Cada: crates/cada-heap/src/lib.rs": 4,
