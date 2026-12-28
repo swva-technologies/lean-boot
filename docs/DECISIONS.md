@@ -62,7 +62,7 @@ them by saying so. Numbers are never reused.
 | D53 | The HII database and string protocols are built in step 7 | Maintainer |
 | D54 | The test of a Linux kernel takes Ubuntu's 6.8.0-31 from its package, by URL and SHA-256. `zstd`, which the setup needs already, unpacks it | Default |
 | D55 | HII packages are read by a proved core, in a pull request of its own before step 8 | Maintainer |
-| D56 | CI runs each part of `scripts/check.sh` in a job of its own, and the planted faults in three | Default |
+| D56 | CI runs each part of `scripts/check.sh` in a job of its own, and the planted faults in four | Default |
 | D57 | The three distributions are pinned by URL and SHA-256 and boot in CI for every pull request, not only nightly | Default |
 | D58 | The disk that lies is a backend of our own, which QEMU reaches by its vhost-user protocol | Default |
 | D59 | `image.sha256` states the image's digest. A gate builds the image in two directories and compares all three | Default |
