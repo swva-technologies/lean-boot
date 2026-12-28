@@ -15,6 +15,7 @@ import LeanBoot.MemoryMap.Theorems
 import LeanBoot.Names.Refinement
 import LeanBoot.Partition.Theorems
 import LeanBoot.Sha256.Theorems
+import LeanBoot.SlhDsa.Refinement
 import LeanBoot.SmallBlocks.Theorems
 import LeanBoot.Variables.Theorems
 import LeanBoot.Virtqueue.Theorems
@@ -134,6 +135,10 @@ message are loaded alike. `Core.HashList.checks_kept` says it whatever the words
 theorem secure_boot_safe : SecureBoot.Promise (Core.Authenticode.prepare 32 (by decide) fun _ => 0)
     (Core.HashList.look 32 (by decide) fun _ => 0) :=
   Core.HashList.checks_kept _ _ _
+
+/-- The linked call that checks a signature, by FIPS 205 for SLH-DSA-SHA2-128s. Its input is the bytes of the
+signature with those of the message after them, and the words, with the key in the first four. -/
+theorem signature_core : Core.SlhDsa.verifier.Promise := Core.SlhDsa.verifier_kept
 
 /-- The linked call that gives the size of a GPT header. -/
 theorem gpt_size_core : Core.Partition.sizer.Promise := Core.Partition.sizer_kept

@@ -13,8 +13,8 @@ Raspberry Pi 5, seLe4n or Odo.
 
 | Attribute | Value |
 |-----------|-------|
-| Version | `0.12.0` |
-| Status | steps 1 to 9 of 11 are done. Steps 10 and 11, Secure Boot and persistent variables, are [designed](planning/SECURE_BOOT_AND_VARIABLES.md). Of step 10, Secure Boot by a list of hashes in the image is built: `scripts/secure_boot.py` makes an image that starts only the programs that are named. Lists that the owner signs are not. Unmodified cloud images of Debian 13, Ubuntu 24.04 and Fedora 45 start through shim and GRUB to a login prompt, on QEMU, also with devices that are confined to a pool or a window. Not run on Odo or on hardware yet. A Linux kernel also starts by its EFI stub. The promises of every core are proved. [`HANDBACK.md`](docs/HANDBACK.md) has what Odo needs, and what is trusted |
+| Version | `0.12.1` |
+| Status | steps 1 to 9 of 11 are done. Steps 10 and 11, Secure Boot and persistent variables, are [designed](planning/SECURE_BOOT_AND_VARIABLES.md). Of step 10, Secure Boot by a list of hashes in the image is built: `scripts/secure_boot.py` makes an image that starts only the programs that are named. A proved core that checks signatures is there too, but the firmware takes no signed lists yet. Unmodified cloud images of Debian 13, Ubuntu 24.04 and Fedora 45 start through shim and GRUB to a login prompt, on QEMU, also with devices that are confined to a pool or a window. Not run on Odo or on hardware yet. A Linux kernel also starts by its EFI stub. The promises of every core are proved. [`HANDBACK.md`](docs/HANDBACK.md) has what Odo needs, and what is trusted |
 | Target | AArch64 at EL1, GICv2, virtio-mmio, described by a device tree |
 | Specifications | UEFI 2.11, reduced to EBBR 2.4.0; the differences are listed |
 | License | MIT |

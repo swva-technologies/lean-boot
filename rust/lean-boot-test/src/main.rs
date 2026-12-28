@@ -23,6 +23,7 @@ mod partitions;
 mod programs;
 mod queue;
 mod replay;
+mod signatures;
 mod variables;
 mod volumes;
 mod written;
@@ -38,6 +39,7 @@ mod written_packages;
 mod written_partitions;
 mod written_programs;
 mod written_queue;
+mod written_signatures;
 mod written_variables;
 mod written_volumes;
 
@@ -192,6 +194,12 @@ const LISTS: [(&str, checks::Allows); 2] = [
     ("written in Rust", written_checks::allows),
 ];
 
+/// What checks a signature: the linked call and one written in Rust.
+const SIGNATURES: [(&str, signatures::Signed); 2] = [
+    ("compiled from Lean", lean_boot_signature::signed),
+    ("written in Rust", written_signatures::signed),
+];
+
 /// A store of variables to replay, with where it may live.
 type Store = fn(&mut variables::Space) -> Result<usize, replay::Failure>;
 
@@ -206,6 +214,15 @@ const STORES: [(&str, Store); 2] = [
 
 #[cfg(not(target_os = "none"))]
 fn main() -> Result<(), String> {
+    // With a file of signatures, checks only those.
+    if let Some(file) = std::env::args_os().nth(1) {
+        let cases = std::fs::read(file).map_err(|e| e.to_string())?;
+        for (name, signed) in SIGNATURES {
+            let agreed = signatures::check(signed, &cases).map_err(|e| format!("{name}: {e}"))?;
+            println!("signatures, {name}: {agreed} answers agree with the file");
+        }
+        return Ok(());
+    }
     for (name, read) in READERS {
         let calls = replay::replay(read).map_err(|e| format!("device tree, {name}: {e}"))?;
         println!("device tree, {name}: {calls} answers agree with the specification");
@@ -264,6 +281,10 @@ fn main() -> Result<(), String> {
     for (name, allows) in LISTS {
         let calls = checks::replay_lists(allows).map_err(|e| format!("hash lists, {name}: {e}"))?;
         println!("hash lists, {name}: {calls} answers agree with the specification");
+    }
+    for (name, signed) in SIGNATURES {
+        let calls = signatures::replay(signed).map_err(|e| format!("signatures, {name}: {e}"))?;
+        println!("signatures, {name}: {calls} answers agree with the specification");
     }
     let mut space = [0x5a5a_5a5a_5a5a_5a5a; _];
     for (name, keep) in STORES {

@@ -49,6 +49,10 @@ class Release:
     area: tuple
     wanted: tuple
 
+    def file(self):
+        """The image, from the place where it is kept, or else from the network."""
+        return fetch(self.source, self.digest)
+
 
 # Shim leaves its table for the kernel, and GRUB puts the name of the kernel into its command line.
 WANTED = (r"\\EFI\\BOOT\\BOOTAA64\.EFI starts", r"efi: EFI v2\.11 by lean-boot", r"MOKvar=",
@@ -79,21 +83,21 @@ def allowing(image, program, here):
     return made
 
 
-def fetch(release):
-    """The file of an image, from the place where it is kept, or else from the network."""
-    kept = RUST / "target/images" / release.digest
+def fetch(source, digest):
+    """A file with this SHA-256, from the place where it is kept, or else from the network."""
+    kept = RUST / "target/images" / digest
     if not kept.exists():
         kept.parent.mkdir(parents=True, exist_ok=True)
         # Of our own, since others may fetch the same.
         part = kept.with_suffix(f".{os.getpid()}")
-        with urllib.request.urlopen(release.source, timeout=60) as answer, part.open("wb") as file:
+        with urllib.request.urlopen(source, timeout=60) as answer, part.open("wb") as file:
             while data := answer.read(MEBIBYTE):
                 file.write(data)
         part.rename(kept)
     with kept.open("rb") as file:
-        if hashlib.file_digest(file, "sha256").hexdigest() != release.digest:
+        if hashlib.file_digest(file, "sha256").hexdigest() != digest:
             kept.unlink()
-            raise ValueError(f"{release.source} is not the image that it was")
+            raise ValueError(f"{source} is not the file that it was")
     return kept
 
 
@@ -187,7 +191,7 @@ def main():
     if confine and listed:
         # If the tree names no area, the devices have to refuse what the firmware gives them.
         tests += 1
-        missing, said, _ = boot(image, fetch(listed[0]), ["nothing to boot"], WINDOW)
+        missing, said, _ = boot(image, listed[0].file(), ["nothing to boot"], WINDOW)
         refused = not missing and "Invalid read at addr" in said[2]
         failed += not refused
         print("ok      the devices refuse other addresses" if refused else f"FAILED  nothing is refused: {said}")
@@ -195,7 +199,7 @@ def main():
         area = release.area if confine else None
         # The boot loader and Linux see Secure Boot in the variables.
         wanted = [*release.wanted, *([SECURED] if confine else [])]
-        missing, said, seconds = boot(image, fetch(release), wanted, area, area, release.program if confine else None)
+        missing, said, seconds = boot(image, release.file(), wanted, area, area, release.program if confine else None)
         # QEMU says nothing, unless a device was given an address that it cannot reach.
         if said[2]:
             missing = [*missing, "silence of QEMU"]

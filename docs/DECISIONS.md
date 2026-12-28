@@ -80,6 +80,7 @@ them by saying so. Numbers are never reused.
 | D71 | SHA-256 is Odo's specification, round functions and proofs, in a unit of this project. The loops are in Lean here, and a message may come in pieces | Default |
 | D72 | A program's hash covers every byte of its file but the checksum, the entry for the signatures, and the signatures, which end the file. The loader gets zeros in the first two places and nothing of the third. The list of allowed hashes has the form of the variable `db` | Default |
 | D73 | The list is in a page of the image, and an empty page means no Secure Boot. A page that is damaged allows nothing. A start with Secure Boot has a budget of its own, 113 million instructions until the first program, about 25 % above what it takes | Default |
+| D74 | A signature is checked by one call, which takes the key, the signature and the message in the standard's inner form. It uses the linked functions of the core for SHA-256. NIST's test vectors come from the copy in Cloudflare's library for Go, by URL and SHA-256 | Default |
 
 ## D2 — How a core is linked
 
@@ -506,6 +507,26 @@ One page of the image holds the list. It starts at a multiple of 4,096 bytes of 
 
 "prohibited by secure boot policy" on the consoles of Debian and Ubuntu is a message of GRUB, whose programs hold that text. It refuses something there and
 goes on to start Linux. The firmware refuses nothing in those starts.
+
+## D74 — Signatures
+
+The parameter set is SLH-DSA-SHA2-128s of FIPS 205 (D62). `SlhDsa/Spec.lean` follows the standard's algorithms for verifying, and its docstrings
+give their numbers.
+
+- **One call answers for the whole signature.** So the theorem says what the standard's algorithm 20 says, for every key, signature and message, and Rust has no
+  part in it. The core works in 128 words of the caller.
+- **The message comes in the standard's inner form,** right after the signature. A message that is signed as it is, without a context, has two zeros in front there.
+  Whoever calls the core must check them, since a signature for another use may be good and have something else there. The script writes them.
+- **The core for SHA-256 is linked once.** This core calls its functions `place`, `compress` and `finish`, and its proof uses what is proved of them. The build still links each core
+  alone and looks for anything else that it refers to. For this one it adds the core for SHA-256, and nothing more.
+- **The first block of a hash is worked out once.** Each hash of a tree starts with the public seed and zeros, 64 bytes, so the hash value after them is kept. That saves about half of the work.
+- **The script that signs is in Python's standard library alone.** `scripts/slh_dsa.py` makes a key and signs a file, in a few seconds. It takes the 16 random bytes that the standard
+  recommends for each signature. It is not hardened against somebody who watches the owner's machine while it signs.
+- **NIST's vectors are checked in CI,** in a part of its own. They are those of NIST's validation program, which publishes them in a repository. Cloudflare's library circl has a copy, which
+  Go's module proxy serves by version, so the file does not change. None of its code is used. Of the vectors, 10 are for keys, 52 for signing and 42 for verifying. Twelve of the last
+  have a signature of another size, which only the script can be asked about.
+
+That nobody can sign without the key is an assumption about SLH-DSA, and no theorem.
 
 ## Open points that need no answer now
 

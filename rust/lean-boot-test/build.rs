@@ -51,9 +51,37 @@ fn main() -> Result<(), Box<dyn Error>> {
         let made = lake(&root, &["env", "lean", "--run", generator])?;
         fs::write(out.join(vectors), made)?;
     }
+    signature(&here, &root, &out)?;
     if env::var("CARGO_CFG_TARGET_OS")? == "none" {
         println!("cargo::rustc-link-arg-bins=-T{}", script.display());
     }
+    Ok(())
+}
+
+/// Makes a signature with the script that signs, and the vectors about it.
+fn signature(here: &Path, root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
+    let (maker, generator) = (
+        here.join("signed_file.py"),
+        here.join("SignatureVectors.lean"),
+    );
+    for input in [&maker, &generator, &root.join("scripts/slh_dsa.py")] {
+        println!("cargo::rerun-if-changed={}", input.display());
+    }
+    let signed = out.join("signed.bin");
+    // `-B`: it leaves nothing beside the script.
+    let made = Command::new("python3")
+        .arg("-B")
+        .arg(&maker)
+        .arg(&signed)
+        .status()?;
+    if !made.success() {
+        return Err("signed_file.py failed".into());
+    }
+    lake(root, &["build", "LeanBoot.SlhDsa.Spec"])?;
+    let paths = generator.to_str().zip(signed.to_str());
+    let (generator, signed) = paths.ok_or("the path is not UTF-8")?;
+    let made = lake(root, &["env", "lean", "--run", generator, signed])?;
+    fs::write(out.join("signatures.vectors"), made)?;
     Ok(())
 }
 

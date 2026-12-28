@@ -25,6 +25,7 @@ CONFINED = [sys.executable, "scripts/distributions.py", "--confined", "Debian"]
 BUDGETS = [sys.executable, "scripts/measure.py", "--budgets", "Ubuntu"]
 CARGO = ["cargo", "--config", "term.quiet=true"]
 FACE = [*CARGO, "build", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-tree"]
+SIGNATURES = [sys.executable, "scripts/signature_vectors.py", "--answers"]
 REPLAY = [*CARGO, "run", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-test"]
 DRIVERS = [*CARGO, "test", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot", "virtio"]
 TABLES = [*CARGO, "test", "--manifest-path", "rust/Cargo.toml", "-p", "lean-boot-mapping"]
@@ -74,7 +75,7 @@ def replace(name, old, new):
 
 
 def costly(name, old, new):
-    """A change whose gate starts a distribution. The copies share the images that are kept here, and
+    """A change whose gate wants large files. The copies share the images that are kept here, and
     the QEMU that is built here."""
     def change(tree):
         replace(name, old, new)(tree)
@@ -195,6 +196,12 @@ CASES = [
     ("a list whose last hash is not looked at",
      replace("lean/LeanBoot/HashList/Impl.lean", "search t (n / 48) m", "search t (n / 48 - 1) m"),
      LEAN, "HashList/Refinement.lean"),
+    ("a signature that is right for half of a key",
+     replace("lean/LeanBoot/SlhDsa/Impl.lean", "word m 21 = word m 29 ∧ word m 22 = word m 30", "word m 21 = word m 29"),
+     LEAN, "SlhDsa/Refinement.lean"),
+    ("a chain that is one step short",
+     replace("lean/LeanBoot/SlhDsa/Impl.lean", "loop (15 - first)", "loop (14 - first)"),
+     LEAN, "SlhDsa/Refinement.lean"),
     ("a core that recurses by itself",
      append(CORE, "set_option linter.unusedVariables false\n" + EXPORT +
             "def planted (x : UInt64) : UInt64 :=\n"
@@ -356,6 +363,12 @@ CASES = [
     ("another answer about a list of hashes",
      replace("rust/lean-boot-test/ListVectors.lean", "hash then 1 else 0", "hash then 0 else 1"),
      REPLAY, "hash lists, compiled from Lean: after"),
+    ("another answer about a signature",
+     replace("rust/lean-boot-test/SignatureVectors.lean", "if answer then 1 else 0", "if answer then 0 else 1"),
+     REPLAY, "signatures, compiled from Lean: after"),
+    ("a script that finds every signature right",
+     costly("scripts/slh_dsa.py", "return node == public[16:]", "return True"),
+     SIGNATURES, "slh_dsa.py: 70 of 94 answers"),
     ("another answer about a FAT volume",
      replace("rust/lean-boot-test/FatVectors.lean", "[2, at_.cluster, at_.index]", "[2, at_.cluster, at_.index + 1]"),
      REPLAY, "FAT volumes, compiled from Lean: after"),

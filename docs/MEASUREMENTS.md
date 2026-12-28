@@ -499,3 +499,24 @@ GRUB and of the kernel by their own code.
 | Memory, `image_size` | 1,704 KiB | 1,716 KiB |
 
 Both are within the budgets. One page of the file is the list's.
+
+## Signatures (version 0.12.1)
+
+The firmware does not use the core yet. With the version number put back, its image is that of 0.12.0, byte for byte.
+
+| Instructions | From Lean | in Rust |
+|---|---|---|
+| Check a signature of a message of 35 bytes | 10,901,619 | 11,247,917 |
+
+How many it takes depends on the signature, because the chains that are left to go have different lengths. The proved limit is on rounds, and 32 of
+them are one block of SHA-256. This signature took 2,059 blocks, and the limit allows about twice as many.
+
+| | |
+|---|---|
+| Machine code of the core, beside that of SHA-256 | 5,744 bytes |
+| Rounds of all loops in one call, on any input, proved | at most 132,824, and for a message of `n` bytes `n` more, and 32 for each 64 bytes of `n + 120` |
+| Specification, lines | 142 |
+| Running core, lines | 267 |
+| Proofs, lines | 1,379 in 91 theorems |
+
+Both versions give the specification's answers to 16 questions about one signature, with a change in each of its parts, and NIST's answers to 82 more, of which 58 are yes.

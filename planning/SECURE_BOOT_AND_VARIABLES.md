@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Design: Secure Boot and persistent variables
 
-**Status: decided on 26 December 2026. Rows 10.1 to 10.4 are built, in versions 0.11.0 to 0.12.0: the firmware starts only programs on the list in its image, if there is one. The signed list and the variables that last are not built.** The maintainer made the choices in section 9. It is step 9 of the [plan](PLAN.md). The numbers marked "tried" come from a
+**Status: decided on 26 December 2026. Rows 10.1 to 10.5 are built, in versions 0.11.0 to 0.12.1: the firmware starts only programs on the list in its image, if there is one, and the core that checks signatures is ready. The signed list and the variables that last are not built.** The maintainer made the choices in section 9. It is step 9 of the [plan](PLAN.md). The numbers marked "tried" come from a
 prototype that was thrown away, on QEMU.
 
 ## 1. In short
@@ -108,7 +108,7 @@ quantum computers. LMS ([RFC 8554](https://www.rfc-editor.org/rfc/rfc8554)) is s
 must never use a part of the key twice, and a restored backup is enough to do that. RSA and elliptic curves need arithmetic
 on large numbers.
 
-**Signing happens away from the guest,** by a script of this project on the owner's machine. The private key never comes near the firmware, Odo or a
+**Signing happens away from the guest,** by a script of this project on the owner's machine, `scripts/slh_dsa.py`. The private key never comes near the firmware, Odo or a
 repository. Whoever has it can approve programs for every guest with that key, and nothing else. If it is lost or stolen, a new
 image with a new key replaces it.
 
@@ -136,7 +136,7 @@ there, so `SERVICES.md` would list the difference.
 |---|---|
 | SHA-256 | It equals FIPS 180-4 on every input. Built in version 0.11.1 from Odo's proof, which had 245 lines of specification, 138 of core and 520 of proof |
 | What is hashed | The ranges that are hashed are those that Authenticode names, inside the file, in order, and none twice. A file whose ranges make no sense is refused. Built in version 0.11.2 (D72) |
-| The signature | It accepts exactly what the verification of FIPS 205 accepts, on every input, in a fixed largest number of hashes |
+| The signature | It accepts exactly what the verification of FIPS 205 accepts, on every input, in a fixed largest number of hashes. Built in version 0.12.1 (D74) |
 | Reading the signed list | Inside the file, always stops. Every byte that is used is covered by the signature |
 | The decision | A program is allowed exactly if its hash is in the image's list, or in a list that has a good signature and a number that is not too low. Nothing else on the disk, no variable and no time can change the answer |
 | The loader, one new promise | Two files that agree on every hashed byte load as the same program. So the bytes left out of the hash cannot matter. Built in version 0.11.2: the loader gets the same bytes for both |
@@ -151,7 +151,7 @@ Odo's SHA-256 takes 75 instructions a byte, by its own measurement. The three sh
 **73 to 78 million instructions, where a start until shim now has a budget of 10.3 million** (D61). It is 1 to 2.3 % of all
 instructions until boot services end. The signature adds about 2,100 short hashes on average and at most about 3,900, so some 10 to 19 million instructions. That is an estimate from the
 parameters and Odo's number, not a measurement. The core that was built since takes 79 instructions a byte, so 77 to 82 million for the shims, and 5,410 for a hash of one block,
-so 11 to 21 million for the signature. The check by the list was measured with version 0.12.0: a start until shim takes 85 to 90 million, with a budget of 113 million (D73).
+so 11 to 21 million for the signature. The core for signatures was measured with version 0.12.1: 10.9 million for one signature. The check by the list was measured with version 0.12.0: a start until shim takes 85 to 90 million, with a budget of 113 million (D73).
 The processor's SHA-256 instructions would be faster, but they would be trusted assembly. That is not proposed.
 
 ## 5. What signatures as on a PC would need

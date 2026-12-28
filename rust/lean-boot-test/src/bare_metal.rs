@@ -35,12 +35,13 @@ use crate::partitions::{self, Question, Tables};
 use crate::programs::{self, Opens, Reads as _};
 use crate::queue::{self, Calls as _, Queues};
 use crate::replay::{self, BLANK, Failure};
+use crate::signatures;
 use crate::variables::{self, Calls as _, Stores, Value};
 use crate::volumes::{self, Asked};
 use crate::written_memory::Written;
 use crate::{
     BOOT, DEVICES, DIVIDERS, HASHES, LISTS, LOADERS, MAPPERS, MAPS, NAMES, PACKAGES, PARTITIONS,
-    QUEUES, READERS, ROOM, STORES, TABLES, VOLUMES, devices, written, written_boot,
+    QUEUES, READERS, ROOM, SIGNATURES, STORES, TABLES, VOLUMES, devices, written, written_boot,
     written_devices, written_handles, written_mapping, written_names, written_packages,
     written_partitions, written_programs, written_queue, written_variables, written_volumes,
 };
@@ -111,6 +112,10 @@ extern "C" fn run() -> ! {
         good &= says("hash lists", name, checks::replay_lists(allows));
     }
     good &= measure_checks().is_some();
+    for (name, signed) in SIGNATURES {
+        good &= says("signatures", name, signatures::replay(signed));
+    }
+    good &= measure_signatures().is_some();
     stop(u64::from(!good))
 }
 
@@ -463,6 +468,19 @@ fn measure_checks() -> Option<()> {
         "to look for a hash that is not among 100",
     ];
     compare(&names, &linked, &direct)
+}
+
+/// Counts the instructions of checking a signature.
+#[inline(never)]
+fn measure_signatures() -> Option<()> {
+    let (key, bytes) = signatures::right()?;
+    let mut counts = [[0; 1]; 2];
+    for ([one], (_, signed)) in counts.iter_mut().zip(SIGNATURES) {
+        count(one, || signed(black_box(key), black_box(bytes)))?;
+    }
+    let [linked, direct] = counts;
+    writeln!(Console, "signatures, instructions:").ok()?;
+    compare(&["to check one of a short message"], &linked, &direct)
 }
 
 /// Counts the instructions of reading a volume, and of finding a file in its table.

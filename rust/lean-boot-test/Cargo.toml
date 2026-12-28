@@ -27,6 +27,7 @@ lean-boot-packages = { path = "../lean-boot-packages" }
 lean-boot-partition = { path = "../lean-boot-partition" }
 lean-boot-queue = { path = "../lean-boot-queue" }
 lean-boot-sha256 = { path = "../lean-boot-sha256" }
+lean-boot-signature = { path = "../lean-boot-signature" }
 lean-boot-tree = { path = "../lean-boot-tree" }
 lean-boot-variables = { path = "../lean-boot-variables" }
 

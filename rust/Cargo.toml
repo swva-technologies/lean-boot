@@ -27,6 +27,7 @@ members = [
     "lean-boot-queue",
     "lean-boot-runtime",
     "lean-boot-sha256",
+    "lean-boot-signature",
     "lean-boot-test",
     "lean-boot-tree",
     "lean-boot-uefi",
@@ -36,7 +37,7 @@ members = [
 exclude = ["cada"]
 
 [workspace.package]
-version = "0.12.0"
+version = "0.12.1"
 edition = "2024"
 rust-version = "1.94"
 license = "MIT"

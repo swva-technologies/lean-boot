@@ -25,9 +25,17 @@ pub(crate) struct Core {
     pub(crate) calls: &'static [(&'static str, &'static str, &'static str)],
 }
 
+// Each build script that includes this file calls one of the first two.
+#[allow(dead_code)]
 impl Core {
     /// Builds and links the core.
     pub(crate) fn link(&self) -> Result<(), Box<dyn Error>> {
+        self.link_with(&[])
+    }
+
+    /// The same for a core that calls the functions of others. Their crates link them, and this one
+    /// has to depend on those.
+    pub(crate) fn link_with(&self, others: &[&str]) -> Result<(), Box<dyn Error>> {
         let here = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
         let root = here.join("../..").canonicalize()?;
         let out = PathBuf::from(env::var("OUT_DIR")?);
@@ -51,7 +59,8 @@ impl Core {
             // The proof is built too: a core never links without it.
             .arg("build")
             .args(proofs)
-            .arg(format!("{code}:c")))?;
+            .arg(format!("{code}:c"))
+            .args(others.iter().map(|unit| format!("LeanBoot.{unit}.Impl:c"))))?;
         let prefix =
             run(Command::new("lake")
                 .current_dir(&root)
@@ -59,8 +68,13 @@ impl Core {
         turn.unlock()?;
 
         let tools = Path::new(prefix.trim());
-        let object = self.compile(&root, &code, tools, &out)?;
-        self.link_alone(&root, tools, &out, &object)?;
+        let object = compile(&root, &code, self.calls, tools, &out.join("core"))?;
+        let mut objects = vec![object.clone()];
+        for unit in others {
+            let code = format!("LeanBoot.{unit}.Impl");
+            objects.push(compile(&root, &code, &[], tools, &out.join(unit))?);
+        }
+        self.link_alone(&root, tools, &out, &objects)?;
         let module = self.module;
         let archive = out.join(format!("liblean_boot_{module}.a"));
         if archive.exists() {
@@ -87,53 +101,13 @@ impl Core {
         (format!("LeanBoot.{unit}.Impl"), proofs)
     }
 
-    /// Compiles the module's C, with an assertion on the type of each call.
-    fn compile(
-        &self,
-        root: &Path,
-        code: &str,
-        tools: &Path,
-        out: &Path,
-    ) -> Result<PathBuf, Box<dyn Error>> {
-        let generated = root
-            .join(".lake/build/ir")
-            .join(code.replace('.', "/"))
-            .with_extension("c");
-        let mut source = format!("#include \"{}\"\n", generated.display());
-        for (name, _, c) in self.calls {
-            source.push_str(&format!(
-                "_Static_assert(__builtin_types_compatible_p(__typeof__({name}), {c}), \
-                 \"{name} is not {c}\");\n"
-            ));
-        }
-        let path = out.join("core.c");
-        fs::write(&path, source)?;
-        let object = out.join("core.o");
-        run(Command::new(tools.join("bin/clang"))
-            .args(target_flags(&env::var("TARGET")?)?)
-            .args(["-std=c11", "-O2", "-ffreestanding", "-nostdinc"])
-            .args(["-ffunction-sections", "-Wall", "-Werror"])
-            // Lean emits labels and temporaries it does not always use.
-            .args(["-Wno-unused-label", "-Wno-unused-variable"])
-            .args(["-Wno-unused-value", "-Wno-unused-but-set-variable"])
-            .arg("-isystem")
-            .arg(tools.join("include/clang"))
-            .arg("-isystem")
-            .arg(tools.join("include"))
-            .arg("-c")
-            .arg(&path)
-            .arg("-o")
-            .arg(&object))?;
-        Ok(object)
-    }
-
-    /// Links the core by itself, keeping what its calls reach.
+    /// Links the core by itself, or with those that it calls, keeping what its calls reach.
     fn link_alone(
         &self,
         root: &Path,
         tools: &Path,
         out: &Path,
-        object: &Path,
+        objects: &[PathBuf],
     ) -> Result<(), Box<dyn Error>> {
         run(Command::new(tools.join("bin/ld.lld"))
             .arg("--gc-sections")
@@ -146,7 +120,7 @@ impl Core {
             .arg(root.join("rust/core-build/alone.ld"))
             .arg("-o")
             .arg(out.join("alone.elf"))
-            .arg(object))
+            .args(objects))
         .map_err(|e| format!("the core does not stand alone: {e}"))?;
         Ok(())
     }
@@ -164,6 +138,46 @@ impl Core {
         fs::write(out.join("calls.rs"), text)?;
         Ok(())
     }
+}
+
+/// Compiles a module's C, with an assertion on the type of each call. `out` is where, without an extension.
+fn compile(
+    root: &Path,
+    code: &str,
+    calls: &[(&str, &str, &str)],
+    tools: &Path,
+    out: &Path,
+) -> Result<PathBuf, Box<dyn Error>> {
+    let generated = root
+        .join(".lake/build/ir")
+        .join(code.replace('.', "/"))
+        .with_extension("c");
+    let mut source = format!("#include \"{}\"\n", generated.display());
+    for (name, _, c) in calls {
+        source.push_str(&format!(
+            "_Static_assert(__builtin_types_compatible_p(__typeof__({name}), {c}), \
+             \"{name} is not {c}\");\n"
+        ));
+    }
+    let path = out.with_extension("c");
+    fs::write(&path, source)?;
+    let object = out.with_extension("o");
+    run(Command::new(tools.join("bin/clang"))
+        .args(target_flags(&env::var("TARGET")?)?)
+        .args(["-std=c11", "-O2", "-ffreestanding", "-nostdinc"])
+        .args(["-ffunction-sections", "-Wall", "-Werror"])
+        // Lean emits labels and temporaries it does not always use.
+        .args(["-Wno-unused-label", "-Wno-unused-variable"])
+        .args(["-Wno-unused-value", "-Wno-unused-but-set-variable"])
+        .arg("-isystem")
+        .arg(tools.join("include/clang"))
+        .arg("-isystem")
+        .arg(tools.join("include"))
+        .arg("-c")
+        .arg(&path)
+        .arg("-o")
+        .arg(&object))?;
+    Ok(object)
 }
 
 /// The compiler flags that match a Rust target's code.

@@ -48,6 +48,11 @@ reproduce() {
   python3 scripts/reproduce.py
 }
 
+# The script that signs and the linked core, against NIST's test vectors.
+signatures() {
+  python3 scripts/signature_vectors.py
+}
+
 hostile() {
   python3 scripts/test_hostile.py
 }
@@ -63,11 +68,11 @@ confined() {
 }
 
 if (($# == 0)); then
-  set -- code firmware hostile reproduce gates distributions confined
+  set -- code signatures firmware hostile reproduce gates distributions confined
 fi
 for part in "$@"; do
   case "${part}" in
-    code | firmware | hostile | reproduce | gates | distributions | confined) "${part}" ;;
+    code | signatures | firmware | hostile | reproduce | gates | distributions | confined) "${part}" ;;
     gates-*) gates --share "${part#gates-}" ;;
     *)
       echo "there is no part ${part}" >&2
