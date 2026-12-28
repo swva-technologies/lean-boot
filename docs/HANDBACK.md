@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Hand-back to Odo
 
-What Odo needs to use version 0.14.0, and everything that it takes on trust.
+What Odo needs to use version 0.15.0, and everything that it takes on trust.
 
 ## The commit to pin, and the image
 
-Pin the merge commit of the pull request that brought version 0.14.0. A file cannot name the commit
+Pin the merge commit of the pull request that brought version 0.15.0. A file cannot name the commit
 that holds it, so [`PLAN.md`](../planning/PLAN.md) names it from the next change on.
 
 One command builds the one file that Odo loads, and compares it with a build in a directory of
@@ -68,8 +68,9 @@ virtio slots and no PL011. **Nothing has run on Odo or on real hardware yet.**
 
 No program in them was refused for a section that is both writable and executable.
 
-**Variables over a restart** need a small disk of their own, by section 11 of the contract. Since version 0.14.0 the firmware reads it at the start and saves to it
-until boot services end. Without the disk nothing changes. While the operating system runs, `SetVariable` still fails, until row 11.3 of the plan.
+**Variables over a restart** need a small disk of their own, by section 11 of the contract. Since version 0.15.0 the firmware saves to it while
+the operating system runs, too, for tools such as `efibootmgr` and for installers. Debian, Ubuntu and Fedora each made a boot option in the way of `efibootmgr`, put it first, and were started by it after a restart. Without the disk nothing changes.
+Each save starts the device and resets it again, about 40 accesses of its registers.
 
 ## Services
 
@@ -160,6 +161,7 @@ of uses, reads the compiler's own output, and fails if either changes.
 | `lean-boot/src/pointers.rs` | every pointer that a program passes, and the memory that the firmware keeps for the runtime part and the disk for variables |
 | `lean-boot/src/state.rs` | the one shared state |
 | `lean-boot-runtime/src/part.rs` | the runtime services, whose callers are trusted with their pointers |
+| `lean-boot-runtime/src/part/device.rs` | registers and shared memory of the disk for variables, while the operating system runs |
 
 The twenty-three faces of the cores declare the linked functions and call them. They pass pointers to words that
 Rust owns, or to bytes that it borrowed: `lean-boot-authenticode`, `-blocks`, `-clock`, `-crc32`, `-device`, `-fat`, `-handles`, `-hash-list`, `-loader`,

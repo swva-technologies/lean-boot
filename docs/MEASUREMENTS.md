@@ -583,3 +583,16 @@ From the firmware's first instruction until the first program starts, on QEMU's 
 | the same and `BootNext`, whose removal is saved | 17,061,249 | 1,543 |
 
 The image needs 131,072 bytes more memory only in a guest that has the disk. A save is one write and one flush, so two requests, or three if the copy is larger than 64 KiB.
+
+### A save while the operating system runs (version 0.15.0)
+
+On the same board. The device is started for each save and reset afterwards. The instructions include the looks at a disk that is not done yet, so they differ from one save to the next, and
+they are counted by a clock that has a tick for every 16.
+
+| What changes | Requests | Accesses | Instructions |
+|---|---|---|---|
+| A variable of 100 bytes | 5: three reads, the write and the flush | 40 | 860,000 to 910,000 |
+| A variable of 29,000 bytes | 5 | 40 | 2,850,000 to 3,050,000 |
+| Nothing: 29,000 bytes that are the same as before | 0 | 0 | 640,000 |
+
+A save takes 2,864 bytes of the caller's stack. UEFI promises a runtime service 8 KiB.

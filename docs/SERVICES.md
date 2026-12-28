@@ -62,16 +62,16 @@ These are in a small program of its own, in memory that stays for the operating 
 |---|---|---|---|
 | `GetTime`, `SetTime` | Yes, 7, if there is a clock; else unsupported | Unsupported | seconds, from 1970 to 2106. The time zone is only given back. Afterwards the clock is the operating system's, by EBBR |
 | `GetWakeupTime`, `SetWakeupTime` | Unsupported | Unsupported | no wake-up device |
-| `SetVirtualAddressMap` | Unsupported | Yes, 7 | once. A map that does not hold all of the runtime part gives `EFI_NO_MAPPING`, and nothing changes |
+| `SetVirtualAddressMap` | Unsupported | Yes, 7 | once. A map that does not hold all of the runtime part, or the registers and the memory for the disk that keeps variables, gives `EFI_NO_MAPPING`, and nothing changes |
 | `ConvertPointer` | Unsupported | Unsupported | only a program's own runtime driver calls it, while the addresses change. Such a driver is not told of that here, so none can go on after it (D48) |
 | `GetVariable`, `GetNextVariableName`, `QueryVariableInfo` | Yes, 7 | Yes, 7 | afterwards only variables marked for run time |
-| `SetVariable` | Yes, 7 | Unsupported | 64 KiB for all, names among them, and 32 KiB for one (D11). Lost at power-off and at restart, unless the guest has the disk of section 11 of the [contract](PLATFORM_CONTRACT.md). Then a change of a lasting variable is on the disk before the call returns, and if it cannot be saved within 5 seconds, the call gives `EFI_DEVICE_ERROR` and changes nothing (D77) |
+| `SetVariable` | Yes, 7 | Yes, 11, if the guest has the disk for variables; else unsupported | 64 KiB for all, names among them, and 32 KiB for one (D11). Lost at power-off and at restart, unless the guest has the disk of section 11 of the [contract](PLATFORM_CONTRACT.md). Then a change of a lasting variable is on the disk before the call returns, and if it cannot be saved within 5 seconds, the call gives `EFI_DEVICE_ERROR` and changes nothing (D77). Afterwards only variables with exactly the attributes non-volatile, boot services and runtime can change, and everything else gives `EFI_WRITE_PROTECTED` (D78) |
 | `ResetSystem` | Yes, 4 | Yes, 7 | PSCI; every reset is a cold one. Before `ExitBootServices` the group `RESET_SYSTEM` is notified first, but not when the watchdog resets |
 | `GetNextHighMonotonicCount` | Unsupported | Unsupported | goes with the counter above |
 | `UpdateCapsule`, `QueryCapsuleCapabilities` | Unsupported | Unsupported | Odo replaces the firmware's image file, which EBBR calls an out-of-band update |
 
 `EFI_RT_PROPERTIES_TABLE` states `RuntimeServicesSupported = 0x24b0`: reading variables,
-their sizes, setting the addresses and reset.
+their sizes, setting the addresses and reset. With the disk for variables it is `0x24f0`, which adds `SetVariable`.
 
 **Variables with a special meaning.** `BootNext`, `BootOrder`, `Boot####` and `BootCurrent`
 work as UEFI says; `BootNext` is deleted before its option starts, also on the disk that keeps it. If that fails, its option is not started. `OsIndicationsSupported` is

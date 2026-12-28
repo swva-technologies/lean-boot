@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Starts the released firmware with device trees and disks that are damaged from fixed seeds, and
-with a disk whose backend lies, for programs or for variables, and in the last kind an operating system saves there. Whatever they hold, the firmware must come to an end without a
-fault of its own. Every other start has Secure Boot, with a signed list on the disks. With words, it
-runs only the kinds whose names hold one of them. With `--seed N`, only that seed."""
+"""Starts the released firmware with device trees and disks that are damaged from fixed seeds, and with a
+disk whose backend lies: for programs, for variables, and for variables that an operating system saves.
+Whatever they hold, the firmware must come to an end without a fault of its own. Every other start has
+Secure Boot, with a signed list on the disks. With words, it runs only the kinds whose names hold one of
+them. With `--seed N`, only that seed."""
 
 import collections
 import functools

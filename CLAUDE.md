@@ -10,7 +10,7 @@ only: status and order of work are in `planning/PLAN.md`, decisions in
 lean-boot is a UEFI firmware that runs inside the guests of Odo, a virtual machine
 monitor for the seLe4n microkernel. It reads a disk, finds a boot loader and starts it.
 Decisions on outside data are made by cores proved in Lean and linked into Rust.
-Lean 4.37.1, workspace version `0.14.0`.
+Lean 4.37.1, workspace version `0.15.0`.
 
 ## Commands
 
@@ -84,7 +84,7 @@ scripts/measure.py         # what a start costs, for the documents
   back to ordinary RAM.
 - **Never hold a borrow of global state across a call out of the firmware.** A program's
   notification function can call back in.
-- Wait with `WFI`, never by spinning. Keep device register accesses few.
+- Wait with `WFI`, never by spinning, but for a save while the operating system runs (D76, D78). Keep device register accesses few.
 - The firmware's own pages are never both writable and executable, nor are those of a
   program it loads. Only memory a program allocates as code may be both (decision D8).
 - Runtime code is a separate part, with no absolute pointers and no use of boot-time

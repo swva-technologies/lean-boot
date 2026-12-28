@@ -9,6 +9,7 @@ as an administrator does, and is started again, and then the firmware has to fol
 
 import dataclasses
 import hashlib
+import json
 import os
 import pathlib
 import re
@@ -64,20 +65,35 @@ WANTED = (r"\\EFI\\BOOT\\BOOTAA64\.EFI starts", r"efi: EFI v2\.11 by lean-boot",
           r"command line: BOOT_IMAGE=", r" login: ")
 # What Linux says when it finds that Secure Boot is on.
 SECURED = r"[Ss]ecure boot enabled"
-# What a distribution does at its first start, and says at every one: an option for its own boot loader, which is
-# made the first. Both consoles are told, since a distribution uses only one of them.
-CHOICE = "chosen by the administrator"
-SCRIPT = f"""#cloud-config
-bootcmd:
-  - |
-    if ! efibootmgr | grep -q '{CHOICE}'; then
-      system=$(lsblk -nro NAME,PARTTYPE | grep c12a7328-f81f-11d2-ba4b-00a0c93ec93b | cut -d ' ' -f 1)
-      loader=$(cd /boot/efi && ls -d EFI/*/shimaa64.efi | head -n 1)
-      efibootmgr -c -d "/dev/${{system%%[0-9]*}}" -p "${{system##*[a-z]}}" -L '{CHOICE}' -l "/$loader" && echo "option made"
-    fi > /run/made 2>&1
-    (cat /run/made; efibootmgr; echo "end of the options") | sed 's/^/firmware has: /' | tee /dev/ttyAMA0 > /dev/hvc0
+# What a distribution does at every start, by its `cloud-init`: at the first it makes an option for its own boot loader
+# and puts it first, as `efibootmgr` does, which is not in all of them. Then it says what it reads.
+# Both consoles are told, since a distribution uses only one of them.
+OPTION = "0A0A"
+SCRIPT = f"""
+import glob, os, struct, subprocess, uuid
+def place(name): return f"/sys/firmware/efi/efivars/{{name}}-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+def value(name): return open(place(name), "rb").read()[4:] if os.path.exists(place(name)) else b""
+def order(): return ",".join("%04X" % number for number, in struct.iter_unpack("<H", value("BootOrder")))
+def put(name, data):
+    with open(place(name), "wb", buffering=0) as file: file.write(struct.pack("<I", 7) + data)
+said = ""
+if not value("Boot{OPTION}"):
+    names = subprocess.check_output(["lsblk", "-nro", "NAME,PARTTYPE,PARTUUID"], text=True).split("\\n")
+    [(name, _, own)] = [line.split() for line in names if "c12a7328-f81f-11d2-ba4b-00a0c93ec93b" in line]
+    number, start, size = (int(open(f"/sys/class/block/{{name}}/{{what}}").read()) for what in ("partition", "start", "size"))
+    file = glob.glob("/boot/efi/EFI/*/shimaa64.efi")[0].removeprefix("/boot/efi").replace("/", "\\\\")
+    text = file.encode("utf-16le") + bytes(2)
+    path = struct.pack("<BBHIQQ16sBB", 4, 1, 42, number, start, size, uuid.UUID(own).bytes_le, 2, 2)
+    path += struct.pack("<BBH", 4, 4, 4 + len(text)) + text + bytes([127, 255, 4, 0])
+    put("Boot{OPTION}", struct.pack("<IH", 1, len(path)) + "set by Linux".encode("utf-16le") + bytes(2) + path)
+    put("BootOrder", bytes.fromhex("{OPTION}") + value("BootOrder"))
+    said = f"option for {{file}} made, "
+current = value("BootCurrent")[::-1].hex().upper() or "the program for removable disks"
+for console in "/dev/ttyAMA0", "/dev/hvc0":
+    with open(console, "w") as file: print(f"\\n{{said}}started by {{current}}, the order is {{order()}}.", file=file)
 """
-MADE = r"firmware has: option made[^$]*firmware has: end of the options"
+FIRST = rf"option for \\EFI\\\w+\\shimaa64\.efi made, started by [\w ]+, the order is {OPTION}[,.]"
+SECOND = rf"\nstarted by {OPTION}, the order is {OPTION}[,.]"
 # What is in these directories never changes, and they are kept for years.
 RELEASES = [
     Release("Debian 13", "https://cloud.debian.org/images/cloud/trixie/20261217-2695/"
@@ -178,12 +194,15 @@ def started(machine, image, here, blob):
 def keeping(image, here, options, kept):
     """The command for a machine whose first device is a disk for variables, in this file, and which has one with the
     script for the distribution."""
-    seed = disk_images.volume(12, 3000, {"meta-data": b"instance-id: lean-boot\n", "user-data": SCRIPT.encode()},
+    user = "#cloud-config\n" + json.dumps({"bootcmd": [["python3", "-c", SCRIPT]]})
+    seed = disk_images.volume(12, 3000, {"meta-data": b"instance-id: lean-boot\n", "user-data": user.encode()},
                               label=b"CIDATA     ")
     (here / "seed").write_bytes(seed)
     machine = [*MACHINE, "-drive", f"if=none,id=k,file={kept},format=raw", "-device", "virtio-blk-device,drive=k",
                *options, "-drive", f"if=none,id=s,file={here}/seed,format=raw,read-only=on",
-               "-device", "virtio-blk-device,drive=s"]
+               "-device", "virtio-blk-device,drive=s",
+               # A network that leads nowhere, since some wait two minutes for one.
+               "-netdev", "user,id=n,restrict=on", "-device", "virtio-net-device,netdev=n"]
     root = qemu_tree.read(machine, here)
     qemu_tree.keep(root, kept_disk.POOL)
     return started(machine, image, here, device_tree.write(root))
@@ -242,20 +261,30 @@ def main():
         failed += not refused
         print("ok      the devices refuse other addresses" if refused else f"FAILED  nothing is refused: {said}")
     for release in listed:
-        area = release.area if confine else None
-        # The boot loader and Linux see Secure Boot in the variables.
-        wanted = [*release.wanted, *([SECURED] if confine else [])]
-        missing, said, seconds = boot(image, release.file(), wanted, area, area, release.program if confine else None)
-        # QEMU says nothing, unless a device was given an address that it cannot reach.
-        if said[2]:
-            missing = [*missing, "silence of QEMU"]
+        if confine:
+            # The boot loader and Linux see Secure Boot in the variables.
+            starts = [([*release.wanted, SECURED], (release.area, release.area, release.program))]
+        else:
+            starts = [([*release.wanted, FIRST], ()), ([r"\\shimaa64\.efi starts", *release.wanted[1:], SECOND], ())]
+        with tempfile.TemporaryDirectory() as directory:
+            kept = None if confine else pathlib.Path(directory) / "variables"
+            if kept:
+                kept.write_bytes(bytes(kept_disk.SIZE))
+            for wanted, how in starts:
+                missing, said, seconds = boot(image, release.file(), wanted, *how, kept=kept)
+                # QEMU says nothing, unless a device was given an address that it cannot reach.
+                if said[2]:
+                    missing = [*missing, "silence of QEMU"]
+                if missing:
+                    break
+                print(f"        {release.name} asks for a login after {seconds:.0f} seconds")
         failed += bool(missing)
         if missing:
             for name, text in zip(["debug console", "console", "QEMU"], said):
                 print(f"{release.name}, {name}:\n{text[:4000]}\n...\n{text[-4000:]}")
             print(f"FAILED  {release.name}: no {missing}")
         else:
-            print(f"ok      {release.name} asks for a login after {seconds:.0f} seconds")
+            print(f"ok      {release.name}" + ("" if confine else ", and it is started by the option that it made"))
     print(f"distributions: {tests - failed} of {tests} passed")
     return 1 if failed else 0
 

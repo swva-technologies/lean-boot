@@ -257,7 +257,7 @@ pub(crate) fn overtaken() -> Status {
     off()
 }
 
-/// Saves on a disk that may do anything. Each time it works or it does not.
+/// Saves on a disk that may do anything. Each time it works or it does not, and after it once has not, it never does.
 pub(crate) fn try_later() -> Status {
     let mut now = *b"0";
     let first = set("Tried", &OURS, LASTS, &now);
@@ -271,9 +271,11 @@ pub(crate) fn try_later() -> Status {
             (DONE, Status::UNSUPPORTED)
         );
     } else if first == DONE {
+        let mut last = DONE;
         for new in *b"12345678" {
             let status = set("Tried", &OURS, LASTS, &[new]);
-            same!(status == DONE || status == FAILED, true);
+            same!(status == last || status == FAILED, true);
+            last = status;
             if status == DONE {
                 now = [new];
                 good += 1;
