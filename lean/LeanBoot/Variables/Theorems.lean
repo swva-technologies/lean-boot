@@ -526,7 +526,7 @@ theorem hold_at (c : Sizes) {s : State} (g : Good (room c.words) s) : At (c.hold
       if j = 2 then .ofNat (total s.entries) else if j = 3 then if s.ended then 1 else 0
       else (encodeAll s.entries).getD (j - 32) 0 := by
     intro j hj
-    simp only [Sizes.hold, Sizes.mem, Mem.read, Array.getD_eq_getD_getElem?, Array.getElem?_ofFn,
+    simp only [Sizes.hold, Sizes.mem, Mem.read, Mem.words_holding, Array.getD_eq_getD_getElem?, Array.getElem?_ofFn,
       dite_eq_left hj, Option.getD_some]
   refine ⟨⟨?_, fun j hj => ?_, fits⟩, ?_⟩
   · rw [at_ 2 (by omega), ite_eq_left rfl, ofNat_nat (by omega)]
@@ -538,14 +538,14 @@ theorem hold_at (c : Sizes) {s : State} (g : Good (room c.words) s) : At (c.hold
   · rw [at_ 3 (by omega), ite_eq_right (by decide), ite_eq_left rfl]
 
 /-- Bytes as an input. -/
-def inputOf (l : List UInt8) (h : l.length < 2 ^ 64) : Input (.ofNat l.length) :=
-  ⟨l.toArray, by rw [ofNat_nat h]; simp⟩
+noncomputable def inputOf (l : List UInt8) (h : l.length < 2 ^ 64) : Input (.ofNat l.length) :=
+  .holding l.toArray (by rw [ofNat_nat h]; simp)
 
 @[simp] theorem bytesOf_input (l : List UInt8) (h : l.length < 2 ^ 64) : bytesOf (inputOf l h) = l := by
   simp [bytesOf, inputOf]
 
 /-- A write as the linked call. -/
-def asking (more : Bool) (name : Name) (value : LeanBoot.Variables.Value) (hn : name.2.length < 2 ^ 64)
+noncomputable def asking (more : Bool) (name : Name) (value : LeanBoot.Variables.Value) (hn : name.2.length < 2 ^ 64)
     (hd : value.data.length < 2 ^ 64) : Ask :=
   .set (inputOf name.2 hn) (inputOf value.data hd) name.1.1 name.1.2 (attributesOf value) more
 

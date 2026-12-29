@@ -776,7 +776,7 @@ theorem sections_did (a : Asked) {table count headers : UInt64}
     generalize section_ t (table + 40 * x) (x + 1) a.entry a.address a.length m'.tick = m1
       at d kept rounds
     have k1 : Kept m m1 := k.trans (m' := m') kept
-    have r1 : m1.rounds = m'.rounds + 1 := rounds
+    have r1 : m1.rounds = m'.rounds + 1 := rounds.trans (Mem.rounds_tick _)
     have zero : word m1 0 = m1.read 0 := Mem.word_eq ..
     have step : Spec.Loader.parts t.view headers.toNat table.toNat (m.read 1).toNat (x.toNat + 1) =
         (Spec.Loader.part t.view table.toNat (m.read 1).toNat x.toNat (Spec.Loader.stop ps)).map
@@ -1221,7 +1221,7 @@ structure Sizes where
 
 /-- The words as the caller left them: anything at all. -/
 def Sizes.mem (s : Sizes) (earlier : Nat → UInt64) : Mem s.words :=
-  ⟨Array.ofFn fun i : Fin s.words.toNat => earlier i, by simp, s.enough, 0⟩
+  .holding (Array.ofFn fun i : Fin s.words.toNat => earlier i) (by simp) s.enough
 
 /-- The linked call `lean_boot_loader_open` beside its specification. Its input is the file
 and what the words held before. -/
@@ -1258,7 +1258,8 @@ theorem opener_kept : opener.Promise where
     exact this
   bounded s i := by
     have := (open_did (input s.file i.1) (s.mem i.2)).rounds
-    exact Nat.le_trans this (Nat.le_of_eq (Nat.zero_add _))
+    rw [Sizes.mem, Mem.rounds_holding, Nat.zero_add] at this
+    exact this
 
 /-- What stays true from call to call. -/
 theorem after_did (s : Sizes) (t : Input s.file) (m : Mem s.words) : ∀ calls,

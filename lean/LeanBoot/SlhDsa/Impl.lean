@@ -262,6 +262,6 @@ def verify (t : @& Input n) (m : Mem w) : Mem w :=
 /-- Says whether the signature at the start of `n` bytes is right for the bytes after it and for the key in words 0
 to 3. -/
 @[export lean_boot_signature_verify]
-def verifyCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w := Mem.after t (verify t m)
+def verifyCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w := verify t m
 
 end LeanBoot.Core.SlhDsa

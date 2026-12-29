@@ -953,8 +953,10 @@ theorem kinder_kept : kinder.Promise where
     have := (kind_did (DeviceTree.input s.bytes i.1) (s.mem i.2)).1
     rw [DeviceTree.input_view] at this
     exact this
-  bounded s i :=
-    Nat.le_trans (kind_did (DeviceTree.input s.bytes i.1) (s.mem i.2)).2 (Nat.le_of_eq (Nat.zero_add _))
+  bounded s i := by
+    have := (kind_did (DeviceTree.input s.bytes i.1) (s.mem i.2)).2
+    rw [s.mem_rounds, Nat.zero_add] at this
+    exact this
 
 /-- The linked call `lean_boot_saved_check`. Its input is the words, which hold anything. -/
 noncomputable def checker : LeanBoot.Core Variables.Sizes (Nat → UInt64) (Option (UInt64 × List Entry)) where
@@ -970,7 +972,10 @@ theorem checker_kept : checker.Promise where
     have := (check_did c.real (c.mem x)).opened c.real
     rw [s] at this
     exact this
-  bounded c x := Nat.le_trans (check_did c.real (c.mem x)).rounds (Nat.le_of_eq (Nat.zero_add _))
+  bounded c x := by
+    have := (check_did c.real (c.mem x)).rounds
+    rw [Variables.Sizes.mem, Mem.rounds_holding, Nat.zero_add] at this
+    exact this
 
 /-- The words of a copy, as the caller writes them to a disk. -/
 noncomputable def written (m : Mem w) : List UInt64 := (List.range (3 + (m.read 31).toNat)).map (shown m)
@@ -1059,6 +1064,6 @@ theorem comparer_kept : comparer.Promise where
     rw [mem_all c x 0, mem_all c x 1, ite_eq_left (show 0 < c.words.toNat by omega),
       ite_eq_left (show 1 < c.words.toNat by omega)] at this
     exact this
-  bounded c x := Nat.le_of_eq (newer_did (c.mem x)).2
+  bounded c x := Nat.le_of_eq ((newer_did (c.mem x)).2.trans (Mem.rounds_holding ..))
 
 end LeanBoot.Core.SavedVariables

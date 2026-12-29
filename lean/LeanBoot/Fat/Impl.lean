@@ -164,7 +164,7 @@ def file (m : Mem w) (first size index cluster offset length : UInt64) : Mem w :
 /-- Reads the first sector of a volume. -/
 @[export lean_boot_fat_open]
 def openCall (n w blocks : UInt64) (t : Input n) (m : Mem w) : Mem w :=
-  Mem.after t (openVolume t blocks m)
+  openVolume t blocks m
 
 /-- Starts to read a file. -/
 @[export lean_boot_fat_file]
@@ -179,6 +179,6 @@ def directoryCall (w first : UInt64) (m : Mem w) : Mem w :=
 /-- Goes on reading, with a part of the table. -/
 @[export lean_boot_fat_follow]
 def followCall (n w number : UInt64) (t : Input n) (m : Mem w) : Mem w :=
-  Mem.after t (follow t number m)
+  follow t number m
 
 end LeanBoot.Core.Fat

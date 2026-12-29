@@ -25,6 +25,6 @@ def fits (t : @& Input n) (m : Mem w) : Mem w := if good t (word m 0) then put m
 
 /-- Says whether what surrounds the list in `n` bytes is right for the lowest number in word 0. -/
 @[export lean_boot_signed_list_fits]
-def fitsCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w := Mem.after t (fits t m)
+def fitsCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w := fits t m
 
 end LeanBoot.Core.SignedList

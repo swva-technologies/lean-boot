@@ -138,6 +138,6 @@ theorem chooser_equal (s : Sizes) (g : Given) : chooser.running s g = chooser.sp
 
 theorem chooser_kept : chooser.Promise where
   equal := chooser_equal
-  bounded _ _ := Nat.le_refl _
+  bounded s g := Nat.le_of_eq (LeanBoot.Core.Sizes.mem_rounds ⟨0, s.words, s.enough⟩ g.2.2.1)
 
 end LeanBoot.Core.BootOrder

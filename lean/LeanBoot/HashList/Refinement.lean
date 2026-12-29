@@ -232,18 +232,14 @@ noncomputable def answers (call : Sizes → (Nat → UInt8) × (Nat → UInt64) 
 noncomputable def asker : LeanBoot.Core Sizes ((Nat → UInt8) × (Nat → UInt64)) Bool :=
   answers fun s i => ⟨s.words, allowCall s.bytes s.words (input s.bytes i.1) (s.mem i.2)⟩
 
-/-- Said of any memory: with the search in place of `m`, Lean's kernel would run it to see this. -/
-theorem after_is (t : Input n) (m : Mem w) : Mem.after t m = m := rfl
-
 theorem allowed (s : Sizes) (i : (Nat → UInt8) × (Nat → UInt64)) :
     Says (allowCall s.bytes s.words (input s.bytes i.1) (s.mem i.2))
       (Spec.HashList.allows (bytes s.bytes.toNat i.1) (held i.2) = true) (s.bytes.toNat / 48) := by
   have d := allows_did (input s.bytes i.1) (s.mem i.2)
   have e : held (s.mem i.2).read = held i.2 := held_congr fun j hj => s.mem_read _ (by omega)
-  have r : (s.mem i.2).rounds = 0 := rfl
+  have r : (s.mem i.2).rounds = 0 := s.mem_rounds _
   rw [input_view, e, r, Nat.zero_add] at d
   unfold allowCall
-  rw [after_is]
   exact d
 
 theorem Says.tells {m : Mem w} {yes : Bool} {most : Nat} (d : Says m (yes = true) most) :

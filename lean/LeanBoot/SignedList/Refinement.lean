@@ -57,9 +57,8 @@ theorem fitted (s : Sizes) (i : (Nat → UInt8) × (Nat → UInt64)) :
     Says (fitsCall s.bytes s.words (input s.bytes i.1) (s.mem i.2))
       (Spec.SignedList.fits (i.2 0).toNat (bytes s.bytes.toNat i.1)) 0 := by
   have d := fits_did (input s.bytes i.1) (s.mem i.2)
-  rw [input_view, s.mem_read i.2 (by omega : 0 < 32)] at d
+  rw [input_view, s.mem_read i.2 (by omega : 0 < 32), s.mem_rounds] at d
   unfold fitsCall
-  rw [HashList.after_is]
   exact d
 
 theorem answers_kept {call : Sizes → (Nat → UInt8) × (Nat → UInt64) → (w : UInt64) × Mem w}

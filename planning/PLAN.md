@@ -1,13 +1,14 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Plan
 
-**Status (28 December 2026, version 0.15.1):** steps 1 to 8 are merged, with the page mapping
+**Status (29 December 2026, version 0.15.2):** steps 1 to 8 are merged, with the page mapping
 core, row 4.6, the move to Lean 4.37.1 (D38) and the core for HII packages, row 7.6. Odo pins
 `7222794c0ebe07feedf3882f55293d73aea39c95`, version 0.10.0. Step 9, the design for Secure
 Boot and persistent variables, is decided (D62 to D64), and steps 10 and 11 come from it. Of step 10, row 10.1 is merged as commit
 `374505d`, version 0.11.0, row 10.2 as `548df7a`, version 0.11.1, row 10.3 as
 `71ce73d`, version 0.11.2, row 10.4 as `16c25d8`, version 0.12.0, row 10.5 as `993f88c`, version 0.12.1, and row 10.6 as `c269b59`,
-version 0.13.0. Of step 11, row 11.1 is merged as commit `2524789`, version 0.13.1, row 11.2 as `e63b488`, version 0.14.0, and row 11.3 as `6c7c6fa`, version 0.15.0. It is the last row of step 11. Row 10.7 is merged as `9cdfe45`, version 0.14.1, and row 10.9 comes with version 0.15.1.
+version 0.13.0. Of step 11, row 11.1 is merged as commit `2524789`, version 0.13.1, row 11.2 as `e63b488`, version 0.14.0, and row 11.3 as `6c7c6fa`, version 0.15.0. It is the last row of step 11. Row 10.7 is merged as `9cdfe45`, version 0.14.1, and row 10.9 as `c6bfc33`, version 0.15.1.
+Version 0.15.2 belongs to no step. It leaves less C to trust, and checks what is left (D81).
 Version 0.10.0 adds what Odo asked for on 26 December 2026, row 8.5 (D65 to D68). Since then the Lean files
 moved to one layout (D69), in versions 0.10.1 to 0.10.5. The last of them is commit
 `0e0d47fdff60bbe57c62f50477b342cadd87d6fa`, whose image is that of 0.10.0 but for its version number.

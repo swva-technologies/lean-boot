@@ -398,7 +398,7 @@ theorem reader_kept : reader.Promise := by
     rw [e] at this
     exact this
   · have := (date_did (i.1 % 4294967296) (by rw [e]; exact Nat.mod_lt _ (by decide)) (s.mem i.2)).2
-    rw [show (s.mem i.2).rounds = 0 from rfl, Nat.zero_add] at this
+    rw [show (s.mem i.2).rounds = 0 from Mem.rounds_holding .., Nat.zero_add] at this
     exact this
 
 /-- The linked call `lean_boot_clock_count`. Its input is the words, which hold a date. -/
@@ -417,7 +417,7 @@ theorem counter_kept : counter.Promise := by
       s.mem_read i (by decide), s.mem_read i (by decide), s.mem_read i (by decide)] at this
     exact this
   · have := (count_did (s.mem i)).2
-    rw [show (s.mem i).rounds = 0 from rfl, Nat.zero_add] at this
+    rw [show (s.mem i).rounds = 0 from Mem.rounds_holding .., Nat.zero_add] at this
     exact this
 
 end LeanBoot.Core.Clock

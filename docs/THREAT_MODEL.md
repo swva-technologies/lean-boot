@@ -79,7 +79,8 @@ handled correctly. A program's own use of a device is its own concern.
 
 - Lean's kernel, and the axioms `propext`, `Classical.choice` and `Quot.sound`.
 - Lean's compiler to C, the C compiler and linker in its toolchain, and Rust 1.94.1.
-- The load and store functions that connect a core to memory, and those of Cada's, which connect its heap.
+- Three lines of C that connect a core to memory: a load of a byte, a load of a word and a store of a word. Cada has a load and a store of its own for
+  its heap. Nothing proves that they do what the Lean definitions beside them say. CI holds each to the one instruction that it must be (D81).
 - The processor, the GIC and the timer behave as Arm specifies, and Odo builds the machine
   that [`PLATFORM_CONTRACT.md`](PLATFORM_CONTRACT.md) describes.
 - That the specifications say what UEFI, FAT, virtio and the device tree standard mean.

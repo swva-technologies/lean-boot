@@ -153,10 +153,10 @@ def walk (t : @& Input n) (m : Mem w) : Mem w :=
 
 /-- Reads the program in `n` bytes. What the words held does not matter. -/
 @[export lean_boot_loader_open]
-def openCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w := Mem.after t (openProgram t m)
+def openCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w := openProgram t m
 
 /-- Finds the next word to relocate, after a call that opened the same bytes. -/
 @[export lean_boot_loader_next]
-def nextCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w := Mem.after t (walk t m)
+def nextCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w := walk t m
 
 end LeanBoot.Core.Loader

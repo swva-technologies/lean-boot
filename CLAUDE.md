@@ -10,7 +10,7 @@ only: status and order of work are in `planning/PLAN.md`, decisions in
 lean-boot is a UEFI firmware that runs inside the guests of Odo, a virtual machine
 monitor for the seLe4n microkernel. It reads a disk, finds a boot loader and starts it.
 Decisions on outside data are made by cores proved in Lean and linked into Rust.
-Lean 4.37.1, workspace version `0.15.1`.
+Lean 4.37.1, workspace version `0.15.2`.
 
 ## Commands
 
@@ -63,6 +63,10 @@ scripts/measure.py         # what a start costs, for the documents
 - **A core stands alone.** It works on machine words and on memory the caller gives it,
   allocates nothing, is total on every input, and links with no other code. At most one
   changed memory passes through a call: Lean allocates to return two.
+- **Only `Memory` makes a memory or an input,** and no core looks at an address. When they run they are addresses, so
+  a core that made one could say what it likes of it.
+- **Each C text (`extern`) is listed twice:** by its form in `LeanBootAudit/Compiled.lean`, and by its instructions on the target in
+  `scripts/check_memory.py`. A new or changed one goes on both in a pull request that says so. `implemented_by` is refused.
 - **A core's loops go through the one shared loop function,** which counts rounds, so
   that the bound on its work is about the code that runs.
 - `autoImplicit` is off and every declaration has a docstring.

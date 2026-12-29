@@ -942,7 +942,7 @@ structure Sizes where
 
 /-- The words before anything was done. -/
 def Sizes.mem (c : Sizes) (earlier : Nat → UInt64) : Mem c.words :=
-  ⟨Array.ofFn fun i : Fin c.words.toNat => earlier i, by simp, c.enough, 0⟩
+  .holding (Array.ofFn fun i : Fin c.words.toNat => earlier i) (by simp) c.enough
 
 /-- How a queue is started, and what the words held before. -/
 structure Begin where
@@ -1129,6 +1129,7 @@ theorem starter_kept : starter.Promise where
     exact decide_eq_decide.mpr u
   bounded c b := by
     have := (start_did (c.mem b.earlier) b.offered b.first b.length).2.2.2
-    exact Nat.le_trans this (Nat.le_of_eq (Nat.zero_add _))
+    rw [Sizes.mem, Mem.rounds_holding, Nat.zero_add] at this
+    exact this
 
 end LeanBoot.Core.Virtqueue

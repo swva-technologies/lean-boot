@@ -7,7 +7,26 @@ import LeanBoot.Memory.Impl
 
 namespace LeanBoot.Core
 
+/-- An input with these bytes, for what a caller hands over. Its address says nothing. -/
+noncomputable def Input.holding {n : UInt64} (bytes : Array UInt8) (sized : bytes.size = n.toNat) : Input n :=
+  ⟨0, (bytes = ·), bytes, sized, rfl⟩
+
+@[simp] theorem Input.bytes_holding {n : UInt64} (bytes : Array UInt8) (sized : bytes.size = n.toNat) :
+    (Input.holding bytes sized).bytes = bytes :=
+  (congrFun (Classical.choose_spec (Input.holding bytes sized).one).2 bytes).mpr rfl
+
 namespace Mem
+
+/-- A memory with these words, for what a caller hands over. No round was made with it. -/
+def holding {w : UInt64} (words : Array UInt64) (sized : words.size = w.toNat) (room : 32 ≤ w.toNat) : Mem w :=
+  ⟨words, sized, room, (0 = ·), 0, rfl⟩
+
+@[simp] theorem words_holding {w : UInt64} (words : Array UInt64) (sized : words.size = w.toNat)
+    (room : 32 ≤ w.toNat) : (holding words sized room).words = words := rfl
+
+@[simp] theorem rounds_holding {w : UInt64} (words : Array UInt64) (sized : words.size = w.toNat)
+    (room : 32 ≤ w.toNat) : (holding words sized room).rounds = 0 :=
+  (congrFun (Classical.choose_spec (holding words sized room).one) 0).mpr rfl
 
 /-- Word `j`, for specifications: 0 outside the memory. -/
 noncomputable def read {w : UInt64} (m : Mem w) (j : Nat) : UInt64 := m.words.getD j 0
@@ -26,8 +45,13 @@ variable {w : UInt64} (m : Mem w)
   · subst e; simp
   · rw [ite_eq_right (fun x => e x.symm), ite_eq_right e]
 
+/-- It takes one step, whatever the memories are, so that Lean's kernel need not work them out to see it. -/
+theorem rounds_congr {v : UInt64} {m : Mem w} {m' : Mem v} (h : m.isRounds = m'.isRounds) : m.rounds = m'.rounds :=
+  ((congrFun (Classical.choose_spec m.one) m'.rounds).trans
+    ((congrFun h _).trans (congrFun (Classical.choose_spec m'.one) m'.rounds).symm)).mpr rfl
+
 @[simp] theorem rounds_set (i v : UInt64) (h : i.toNat < w.toNat) :
-    (m.set i v h).rounds = m.rounds := rfl
+    (m.set i v h).rounds = m.rounds := rounds_congr rfl
 
 @[simp] theorem word_eq (i : UInt64) (h : i.toNat < 32) : m.word i h = m.read i.toNat := by
   simp [word]
@@ -36,11 +60,12 @@ variable {w : UInt64} (m : Mem w)
     (m.put i v h).read j = if j = i.toNat then v else m.read j := by simp [put]
 
 @[simp] theorem rounds_put (i v : UInt64) (h : i.toNat < 32) :
-    (m.put i v h).rounds = m.rounds := rfl
+    (m.put i v h).rounds = m.rounds := rounds_congr rfl
 
 @[simp] theorem read_tick (j : Nat) : m.tick.read j = m.read j := rfl
 
-@[simp] theorem rounds_tick : m.tick.rounds = m.rounds + 1 := rfl
+@[simp] theorem rounds_tick : m.tick.rounds = m.rounds + 1 :=
+  (congrFun (Classical.choose_spec m.tick.one) (m.rounds + 1)).mpr rfl
 
 end Mem
 
@@ -90,7 +115,7 @@ structure Sizes where
 
 /-- The words as the caller left them: anything at all. -/
 def Sizes.mem (s : Sizes) (earlier : Nat → UInt64) : Mem s.words :=
-  ⟨Array.ofFn fun i : Fin s.words.toNat => earlier i, by simp, s.enough, 0⟩
+  .holding (Array.ofFn fun i : Fin s.words.toNat => earlier i) (by simp) s.enough
 
 theorem Sizes.mem_read (s : Sizes) (earlier : Nat → UInt64) {j : Nat} (h : j < 32) :
     (s.mem earlier).read j = earlier j := by
@@ -98,12 +123,13 @@ theorem Sizes.mem_read (s : Sizes) (earlier : Nat → UInt64) {j : Nat} (h : j <
   have h' : j < s.words.toNat := by omega
   simp [Sizes.mem, Mem.read, Array.getD, h']
 
+@[simp] theorem Sizes.mem_rounds (s : Sizes) (earlier : Nat → UInt64) : (s.mem earlier).rounds = 0 :=
+  Mem.rounds_holding ..
+
 /-- The rounds that were counted. It has a name of its own so that Lean's kernel, when it compares
 two of these, does not work out the memory. -/
-def spent {w : UInt64} (m : Mem w) : Nat := m.rounds
+noncomputable def spent {w : UInt64} (m : Mem w) : Nat := m.rounds
 
 theorem spent_eq {w : UInt64} (m : Mem w) : m.rounds = spent m := rfl
-
-theorem after_eq {n w : UInt64} (t : Input n) (m : Mem w) : Mem.after t m = m := rfl
 
 end LeanBoot.Core

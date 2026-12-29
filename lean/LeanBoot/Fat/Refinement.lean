@@ -919,15 +919,15 @@ def Boot.answer (s : Sizes) (b : Boot) : Option Geometry :=
   Spec.Fat.opened b.blocks.toNat (bytes s.bytes.toNat b.sector)
 
 /-- The words after that. -/
-def begun (s : Sizes) (b : Boot) : Mem s.words :=
+noncomputable def begun (s : Sizes) (b : Boot) : Mem s.words :=
   openCall s.bytes s.words b.blocks (input s.bytes b.sector) (s.mem b.earlier)
 
 theorem begun_did (s : Sizes) (b : Boot) :
     accepted (begun s b) = b.answer s ∧ spent (begun s b) = 0 := by
   have h := open_did (input s.bytes b.sector) b.blocks (s.mem b.earlier)
   have e : begun s b = openVolume (input s.bytes b.sector) b.blocks (s.mem b.earlier) := by
-    unfold begun openCall; rw [after_eq]
-  rw [input_view, ← e, spent_eq (begun s b)] at h
+    unfold begun openCall; rfl
+  rw [input_view, ← e, spent_eq (begun s b), s.mem_rounds] at h
   unfold Boot.answer
   exact ⟨h.1, h.2⟩
 
@@ -1143,7 +1143,7 @@ theorem made_did {blocks : Nat} {g : Geometry} {s : State w} {p : Place} (h : Te
       have d := follow_did (input size table) number sound (steady l)
       rw [input_view] at d
       have e : followCall size w number (input size table) s.mem =
-          follow (input size table) number s.mem := by unfold followCall; rw [after_eq]
+          follow (input size table) number s.mem := by unfold followCall; rfl
       rw [← e] at d
       generalize followCall size w number (input size table) s.mem = m at d
       obtain ⟨d1, d2, d3, d4⟩ := d

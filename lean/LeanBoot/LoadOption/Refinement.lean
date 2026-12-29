@@ -309,7 +309,7 @@ theorem reader_kept : reader.Promise where
     exact this
   bounded s i := by
     have := (read_did (m := s.mem i.2) (input s.bytes i.1)).2
-    rw [show (s.mem i.2).rounds = 0 from rfl, Nat.zero_add] at this
+    rw [s.mem_rounds, Nat.zero_add] at this
     exact this
 
 end LeanBoot.Core.LoadOption

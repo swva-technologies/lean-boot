@@ -30,6 +30,7 @@ code() {
   )
   python3 scripts/check_dependencies.py
   python3 scripts/check_unsafe.py
+  python3 scripts/check_memory.py
   python3 scripts/check_image.py
 }
 

@@ -956,7 +956,7 @@ theorem hold_holds (c : Sizes) (g : Good (room c.words) s) : Holds (c.hold s) s 
           | some r => field r ((j - 32) % 4)
           | none => 0) = v → ((c.hold s).read j).toNat = v := by
     intro j hj v hv e
-    simp only [Sizes.hold, Sizes.mem, Mem.read, Array.getD_eq_getD_getElem?, Array.getElem?_ofFn,
+    simp only [Sizes.hold, Sizes.mem, Mem.read, Mem.words_holding, Array.getD_eq_getD_getElem?, Array.getElem?_ofFn,
       dite_eq_left hj, Option.getD_some, UInt64.toNat_ofNat', e]
     exact Nat.mod_eq_of_lt hv
   refine ⟨at_ 2 (by omega) _ (by omega) rfl, at_ 3 (by omega) _ g.key rfl, ?_, fun i hi k hk => ?_⟩

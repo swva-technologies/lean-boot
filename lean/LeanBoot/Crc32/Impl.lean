@@ -32,6 +32,6 @@ def update (t : @& Input n) (m : Mem w) : Mem w :=
 
 /-- Goes on with the checksum in word 0 for `n` more bytes. -/
 @[export lean_boot_crc32_update]
-def updateCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w := Mem.after t (update t m)
+def updateCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w := update t m
 
 end LeanBoot.Core.Crc32

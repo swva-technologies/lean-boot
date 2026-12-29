@@ -301,7 +301,7 @@ theorem hold_state (c : Sizes) {s : State} (g : Good (room c.words) s) : state (
           else if (j - 32) % 4 = 2 then r.id.2 else UInt64.ofNat r.interface
         | none => 0 := by
     intro j hj
-    simp only [Sizes.hold, Sizes.mem, Mem.read, Array.getD_eq_getD_getElem?, Array.getElem?_ofFn,
+    simp only [Sizes.hold, Sizes.mem, Mem.read, Mem.words_holding, Array.getD_eq_getD_getElem?, Array.getElem?_ofFn,
       dite_eq_left hj, Option.getD_some]
   have r : rows (c.hold s) = s.rows := by
     refine rows_eq ?_ fun i hi => ?_
