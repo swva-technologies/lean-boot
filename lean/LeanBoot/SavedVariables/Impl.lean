@@ -48,7 +48,7 @@ def kind (t : @& Input n) (m : Mem w) : Mem w :=
 
 /-- Leaves 1 for bytes that start with the mark, 2 for zeros only, and else 0. -/
 @[export lean_boot_saved_kind]
-def kindCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w := Mem.after t (kind t m)
+def kindCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w := kind t m
 
 /-! ## The checksum -/
 

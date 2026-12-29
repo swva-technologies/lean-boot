@@ -1655,7 +1655,6 @@ theorem guarded {t : Input n} {q : Question} {place : UInt64} {count : Nat} {m' 
 
 theorem good_call (t : Input n) : Answers m (goodCall n w t m) n 0 (ask .good t.view) := by
   unfold goodCall
-  rw [after_eq]
   refine guarded rfl fun hn _ => ?_
   obtain ⟨h1, h2⟩ := good_did (m := m) t hn
   refine ⟨?_, by unfold mostRounds; omega⟩
@@ -1670,7 +1669,6 @@ theorem package_call (t : Input n) {place : UInt64} :
   have refused : Answers m (put m 0 0) n 2 none :=
     ⟨said_none read_same, by unfold mostRounds; rw [Mem.rounds_put]; omega⟩
   unfold packageCall
-  rw [after_eq]
   by_cases d : 2 ^ 32 ≤ n.toNat ∨ n.toNat < place.toNat
   · rw [Bool.eq_false_iff.mpr (mt fits_iff.mp (not_not_intro d)), ask_none d]
     exact refused
@@ -1691,7 +1689,6 @@ theorem typed_call (t : Input n) {kind low high place : UInt64} :
     Answers m (typedCall n w kind low high place t m) n 1
       (ask (.typed kind.toNat low.toNat high.toNat place.toNat) t.view) := by
   unfold typedCall
-  rw [after_eq]
   refine guarded rfl fun hn hp => ?_
   obtain ⟨h1, h2⟩ := typed_did (m := m) t (kind := kind) (low := low) (high := high) hn hp
   refine ⟨?_, by unfold mostRounds; omega⟩
@@ -1704,7 +1701,6 @@ theorem typed_call (t : Input n) {kind low high place : UInt64} :
 
 theorem strings_call (t : Input n) : Answers m (stringsCall n w t m) n 5 (ask .strings t.view) := by
   unfold stringsCall
-  rw [after_eq]
   refine guarded rfl fun hn _ => ?_
   obtain ⟨-, h1, h2⟩ := strings_did (m := m) t (p := 0) (stop := n) (by omega) (by decide)
   rw [show (0 : UInt64).toNat = 0 from rfl] at h1 h2
@@ -1731,7 +1727,6 @@ theorem strings_call (t : Input n) : Answers m (stringsCall n w t m) n 5 (ask .s
 theorem named_call (t : Input n) {number : UInt64} :
     Answers m (namedCall n w number t m) n 10 (ask (.named number.toNat) t.view) := by
   unfold namedCall
-  rw [after_eq]
   refine guarded rfl fun hn _ => ?_
   obtain ⟨-, h1, h2⟩ := named_did (m := m) t (number := number) hn
   refine ⟨?_, by unfold mostRounds; omega⟩
@@ -1749,7 +1744,6 @@ theorem named_call (t : Input n) {number : UInt64} :
 theorem font_call (t : Input n) {place : UInt64} :
     Answers m (fontCall n w place t m) n 4 (ask (.font place.toNat) t.view) := by
   unfold fontCall
-  rw [after_eq]
   refine guarded rfl fun hn hp => ?_
   obtain ⟨h1, h2⟩ := font_did (m := m) t (place := place) hn (by omega)
   refine ⟨?_, by unfold mostRounds; omega⟩
@@ -1765,7 +1759,6 @@ theorem font_call (t : Input n) {place : UInt64} :
 
 theorem face_call (t : Input n) : Answers m (faceCall n w t m) n 1 (ask .face t.view) := by
   unfold faceCall
-  rw [after_eq]
   refine guarded rfl fun hn _ => ?_
   obtain ⟨-, h1⟩ := after_did (m := m) t (stop := n) (wide := 2) (also := 0) (count := 1) (place := 26)
     (.inr rfl) (by omega) (by decide)
@@ -1792,7 +1785,6 @@ theorem face_call (t : Input n) : Answers m (faceCall n w t m) n 1 (ask .face t.
 theorem layout_call (t : Input n) {i place : UInt64} :
     Answers m (layoutCall n w i place t m) n 1 (ask (.layout i.toNat place.toNat) t.view) := by
   unfold layoutCall
-  rw [after_eq]
   have refused : Answers m (put m 0 0) n 1 none :=
     ⟨said_none read_same, by unfold mostRounds; rw [Mem.rounds_put]; omega⟩
   by_cases d : 2 ^ 32 ≤ n.toNat ∨ n.toNat < place.toNat
@@ -1856,7 +1848,7 @@ theorem caller_kept : caller.Promise where
     exact this
   bounded s i := by
     have := (run_did (m := s.mem i.2.2) i.1 (input s.bytes i.2.1)).2
-    rw [show (s.mem i.2.2).rounds = 0 from rfl, Nat.zero_add] at this
+    rw [s.mem_rounds, Nat.zero_add] at this
     exact this
 
 /-- The most rounds to find a string. -/
@@ -1866,7 +1858,6 @@ theorem string_call (t : Input n) {number : UInt64} :
     said (stringCall n w number t m) 4 = ask (.string number.toNat) t.view ∧
       (stringCall n w number t m).rounds ≤ m.rounds + mostFollowed n := by
   unfold stringCall
-  rw [after_eq]
   by_cases d : 2 ^ 32 ≤ n.toNat ∨ n.toNat < 0
   · rw [ite_eq_right (mt (fits_iff (place := 0)).mp (not_not_intro d)), ask_none d]
     exact ⟨said_none read_same, Nat.le_add_right _ _⟩
@@ -1906,7 +1897,7 @@ theorem follower_kept : follower.Promise where
     exact this
   bounded s i := by
     have := (string_call (m := s.mem i.2.2) (input s.bytes i.2.1) (number := i.1)).2
-    rw [show (s.mem i.2.2).rounds = 0 from rfl, Nat.zero_add] at this
+    rw [s.mem_rounds, Nat.zero_add] at this
     exact this
 
 end LeanBoot.Core.Hii

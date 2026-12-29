@@ -38,6 +38,6 @@ def places (t : @& Input n) (m : Mem w) : Mem w :=
 
 /-- Finds the places that divide the file in `n` bytes. What the words held does not matter. -/
 @[export lean_boot_authenticode_places]
-def placesCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w := Mem.after t (places t m)
+def placesCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w := places t m
 
 end LeanBoot.Core.Authenticode

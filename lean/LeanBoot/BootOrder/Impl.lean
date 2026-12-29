@@ -27,6 +27,6 @@ def attempt (next : @& Input n) (order : @& Input d) (disks i : UInt64) : UInt64
 /-- Says what to try after `i` things failed. -/
 @[export lean_boot_boot_attempt]
 def attemptCall (n d w disks i : UInt64) (next : Input n) (order : Input d) (m : Mem w) : Mem w :=
-  Mem.after next (Mem.after order (Mem.put m 0 (attempt next order disks i)))
+  Mem.put m 0 (attempt next order disks i)
 
 end LeanBoot.Core.BootOrder

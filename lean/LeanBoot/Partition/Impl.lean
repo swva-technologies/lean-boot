@@ -128,21 +128,21 @@ def mbr (t : @& Input n) (blocks : UInt64) (m : Mem w) : Mem w :=
 /-- Tells over how many bytes of this block a GPT header has its checksum. -/
 @[export lean_boot_gpt_size]
 def sizeCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w :=
-  Mem.after t (put m 0 (headerSize t))
+  put m 0 (headerSize t)
 
 /-- Reads a GPT header. -/
 @[export lean_boot_gpt_header]
 def headerCall (n w blocks lba checksum : UInt64) (t : Input n) (m : Mem w) : Mem w :=
-  Mem.after t (header t blocks lba checksum m)
+  header t blocks lba checksum m
 
 /-- Reads the entries of the GPT whose header was read by the call before. -/
 @[export lean_boot_gpt_entries]
 def entriesCall (n w checksum : UInt64) (t : Input n) (m : Mem w) : Mem w :=
-  Mem.after t (gpt t checksum m)
+  gpt t checksum m
 
 /-- Reads a classic MBR. -/
 @[export lean_boot_mbr]
 def mbrCall (n w blocks : UInt64) (t : Input n) (m : Mem w) : Mem w :=
-  Mem.after t (mbr t blocks m)
+  mbr t blocks m
 
 end LeanBoot.Core.Partition

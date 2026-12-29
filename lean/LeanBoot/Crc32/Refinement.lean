@@ -106,7 +106,8 @@ theorem updater_kept : updater.Promise where
     exact this
   bounded s i := by
     have := (update_did (input s.bytes i.1) (s.mem i.2)).2
-    exact Nat.le_trans this (Nat.le_of_eq (Nat.zero_add _))
+    rw [Sizes.mem_rounds, Nat.zero_add] at this
+    exact this
 
 end Crc32
 

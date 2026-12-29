@@ -413,7 +413,7 @@ structure Life where
 
 /-- The words before anything was done. -/
 def Sizes.mem (c : Sizes) (earlier : Nat → UInt64) : Mem c.words :=
-  ⟨Array.ofFn fun i : Fin c.words.toNat => earlier i, by simp, c.enough, 0⟩
+  .holding (Array.ofFn fun i : Fin c.words.toNat => earlier i) (by simp) c.enough
 
 /-- The words after the calls that set up the map. -/
 def Life.begun (l : Life) (c : Sizes) : Mem c.words :=

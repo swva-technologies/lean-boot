@@ -176,7 +176,7 @@ def same (count : UInt64) (m : Mem w) : Mem w :=
 /-- Finds the next entry of a directory from slot `from_` on, or the volume's label. -/
 @[export lean_boot_names_next]
 def nextCall (n w wide label from_ : UInt64) (t : Input n) (m : Mem w) : Mem w :=
-  Mem.after t (next t wide label from_ m)
+  next t wide label from_ m
 
 /-- Compares a name of so many units with the two of the entry that was found last. -/
 @[export lean_boot_names_same]

@@ -1332,11 +1332,10 @@ theorem verified (s : Sizes) (i : (Nat → UInt8) × (Nat → UInt64)) :
   have d := verify_did (input s.bytes i.1) (s.mem i.2)
   have e : HashList.held (s.mem i.2).read = HashList.held i.2 :=
     HashList.held_congr fun j hj => s.mem_read _ (by omega)
-  have r : (s.mem i.2).rounds = 0 := rfl
+  have r : (s.mem i.2).rounds = 0 := s.mem_rounds _
   unfold signature message at d
   rw [input_view, ← held_nodes, e, r, Nat.zero_add] at d
   unfold verifyCall
-  rw [HashList.after_is]
   exact d
 
 theorem answers_kept {call : Sizes → (Nat → UInt8) × (Nat → UInt64) → (w : UInt64) × Mem w}

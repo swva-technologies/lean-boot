@@ -117,7 +117,7 @@ theorem compress_did {blk : Nat → UInt32} {s : State} {m : Mem w}
   unfold compress LeanSha256.Core.compressPairs
   simp only [Mem.word_eq, UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, a0, a1, a2, a3, b0, b1, b2, b3, b4, b5, b6,
     b7, first_pair, second_pair]
-  refine ⟨fun i hi => ?_, fun j hj => ?_, fun j hj => ?_, rfl⟩
+  refine ⟨fun i hi => ?_, fun j hj => ?_, fun j hj => ?_, by simp only [Mem.rounds_put]⟩
   · have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
     rcases this with e | e | e | e <;> subst e <;> simp [Mem.read_put, pairs]
   · have : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7 := by omega
@@ -436,7 +436,7 @@ theorem update_did {a : List UInt8} (t : Input n) {m : Mem w} (h : Held a m) :
           rw [UInt64.toNat_add]; simp only [UInt64.toNat_ofNat]; omega
         have g' := g.on (c := p = 56) (length := UInt64.ofNat (a.length + i.toNat) + 8) hb
           (by rw [← UInt64.toNat_inj, ← lp]; simp only [UInt64.toNat_ofNat]; omega) (by omega)
-          d.1 d.2 rfl (ofNat_add _ 8)
+          d.1 d.2 ((Mem.rounds_put ..).trans (Mem.rounds_tick _)) (ofNat_add _ 8)
         by_cases f : p = 56
         · simp only [f, ite_true] at g' ⊢
           exact ⟨by omega, by omega, i8 ▸ g'⟩
@@ -451,7 +451,7 @@ theorem update_did {a : List UInt8} (t : Input n) {m : Mem w} (h : Held a m) :
           rw [UInt64.toNat_add]; simp only [UInt64.toNat_ofNat]; omega
         have g' := g.on (c := p = 63) (length := UInt64.ofNat (a.length + i.toNat) + 1) hb
           (by rw [← UInt64.toNat_inj, ← lp]; simp only [UInt64.toNat_ofNat]; omega) (by omega)
-          d.1 d.2.1 d.2.2 (ofNat_add _ 1)
+          d.1 d.2.1 (d.2.2.trans (Mem.rounds_tick _)) (ofNat_add _ 1)
         by_cases f : p = 63
         · simp only [f, ite_true] at g' ⊢
           exact ⟨by omega, by omega, i1 ▸ g'⟩
@@ -566,7 +566,7 @@ theorem finish_did {l : List UInt8} {m : Mem w} (h : Held l m) :
   have same₂ : ∀ j, 17 ≤ j → (m₁.put 11 (UInt64.ofNat l.length <<< 3)).read j = m.read j := by
     intro j hj
     rw [Mem.read_put, ite_eq_right (by simp only [UInt64.toNat_ofNat]; omega), same j hj]
-  have work₂ : (m₁.put 11 (UInt64.ofNat l.length <<< 3)).rounds = m₁.rounds := rfl
+  have work₂ : (m₁.put 11 (UInt64.ofNat l.length <<< 3)).rounds = m₁.rounds := Mem.rounds_put ..
   generalize m₁.put 11 (UInt64.ofNat l.length <<< 3) = m₂ at f same₂ work₂ ⊢
   generalize compress m₂ = m₃ at f ⊢
   have dig : digest l = absorbed (pad l) (c + 1) := by
@@ -635,7 +635,7 @@ noncomputable def starter : LeanBoot.Core Sizes (Nat → UInt64) (List UInt64) w
 
 theorem starter_kept : starter.Promise where
   equal s i := (start_did (s.mem i)).1.progress
-  bounded s i := Nat.le_of_eq (start_did (s.mem i)).2.2
+  bounded s i := Nat.le_of_eq ((start_did (s.mem i)).2.2.trans (s.mem_rounds _))
 
 /-- The linked call `lean_boot_sha256_update` beside its specification. Its input is the message so far,
 which the words hold, the bytes to go on with, and what the other words hold. -/
@@ -655,7 +655,7 @@ theorem adder_kept : adder.Promise where
     exact g
   bounded s i := by
     have g := (update_did (input s.bytes i.2.1) (holding_held s i.1 i.2.2)).work
-    have z : (s.mem (holding i.1 i.2.2)).rounds = 0 := rfl
+    have z : (s.mem (holding i.1 i.2.2)).rounds = 0 := s.mem_rounds _
     rw [z] at g
     show (update _ _).rounds ≤ s.bytes.toNat
     omega
@@ -678,11 +678,11 @@ noncomputable def ender : LeanBoot.Core Sizes (List UInt8 × (Nat → UInt64)) (
 
 theorem ender_kept : ender.Promise where
   equal s i := by
-    have k := finish_kept (holding_held s i.1 i.2) rfl
+    have k := finish_kept (holding_held s i.1 i.2) (s.mem_rounds _)
     simp only [ender]
     exact k.1
   bounded s i := by
-    have k := finish_kept (holding_held s i.1 i.2) rfl
+    have k := finish_kept (holding_held s i.1 i.2) (s.mem_rounds _)
     simp only [ender]
     exact Nat.le_of_eq k.2
 

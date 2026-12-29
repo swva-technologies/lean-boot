@@ -417,6 +417,6 @@ def readTree (t : @& Input n) (m : Mem w) : Mem w :=
 /-- The same, as the caller calls it. What the words held does not matter. -/
 @[export lean_boot_tree_read]
 def read (n w : UInt64) (t : Input n) (m : Mem w) : Mem w :=
-  Mem.after t (readTree t m)
+  readTree t m
 
 end LeanBoot.Core.DeviceTree

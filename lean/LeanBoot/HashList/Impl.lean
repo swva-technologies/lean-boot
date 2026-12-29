@@ -38,6 +38,6 @@ def allows (t : @& Input n) (m : Mem w) : Mem w :=
 
 /-- Says whether the list in `n` bytes has the hash that the words hold. -/
 @[export lean_boot_hashes_allow]
-def allowCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w := Mem.after t (allows t m)
+def allowCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w := allows t m
 
 end LeanBoot.Core.HashList

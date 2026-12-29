@@ -138,7 +138,7 @@ theorem fillOne_did {t first last : UInt64} (a : UInt64) (ht : t < slots w)
           by_cases y : (first ≤ start + i * size && start + i * size + size ≤ last &&
               (size == 1 || cell m'.tick t i ht c % 4 != 3)) = true
           · rw [ite_eq_left y]
-            refine step _ rfl fun j => ?_
+            refine step _ (Mem.rounds_tick _) fun j => ?_
             rw [setCell_read]
             split
             next q =>
@@ -148,7 +148,7 @@ theorem fillOne_did {t first last : UInt64} (a : UInt64) (ht : t < slots w)
               · exact absurd (q ▸ test.mp y) z
             next => rfl
           · rw [ite_eq_right y]
-            refine step _ rfl fun j => ?_
+            refine step _ (Mem.rounds_tick _) fun j => ?_
             split
             next q =>
               rcases hitCell_nat (s := first.toNat) (e := last.toNat) (a := a)

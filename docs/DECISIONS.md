@@ -87,6 +87,7 @@ them by saying so. Numbers are never reused.
 | D78 | While the operating system runs, each save starts the disk's device afresh and resets it afterwards, and is refused if the disk is not as the firmware left it. Only variables with the attributes non-volatile, boot services and runtime can change then, which is a changed promise of the store | Default |
 | D79 | SHA-256 comes from Lean-sha256, a repository that Odo uses too. The loops for a message in pieces stay here | Maintainer, 28 December 2026; where it is cut is a default |
 | D80 | SHA-256 works on a block in one step, with the 64 rounds written out, from Lean-sha256 0.3.0. The budget with Secure Boot goes from 113 to 70 million instructions, about 25 % above what it takes now | Maintainer, 28 December 2026; the budget is a default |
+| D81 | CI holds each trusted C text to its form and to its instructions on the target, and refuses other code in the place of proved code. Two of the five texts are gone, and Lean's compiler drops what they hid | Maintainer, 29 December 2026. The form of the checks is a default |
 
 ## D2 — How a core is linked
 
@@ -94,7 +95,7 @@ The method is Cada's D11 and Odo's D2. A core's state is 64-bit words the caller
 load and a store of one line each connect Lean to memory, and both take a proof that the
 address is inside. The build links each core by itself, which fails if it needs anything
 else, and an audit reads the form Lean turns into C and refuses any allocation or
-reference count.
+reference count. D81 says how the loads and the store are checked.
 
 ## D7 — How "a limited amount of work" is stated
 
@@ -633,6 +634,25 @@ value and the 16 words of a block and gives the next hash value, with the 64 rou
   message does one block at most, which is straight code of a fixed length.
 - **It costs code.** The core for SHA-256 is 8,480 bytes of machine code, where it was 2,036 with its constants.
 - **The budget with Secure Boot** (D73) had to follow. With 113 million, a firmware that hashes each program twice would have been within it, and the gate has to notice that. The other budgets stay.
+- **No statement of a promise changed.**
+
+## D81 — Less C to trust
+
+A core has loads and stores whose code is a line of C, by `extern`. Nothing proves that the C does what the Lean definition beside it says. There were five such texts, and
+a review found that no check read them: a store that cut its place to 32 bits passed the audits and all comparisons with the specifications. It
+also found that `implemented_by` passed the audits. With it Lean runs one function, and the proofs are about another. No code here had one. The methods are those of Lean-gz and Cada.
+
+- **Two texts are gone.** One hid the count of rounds and one let go of the input. Now a memory holds a statement that says which count it has, and
+  an input is an address with a statement that says which bytes are there. Lean's compiler drops statements and proofs, so nothing is left to hide. The other three
+  are two loads and a store. They stay: inputs differ in size, and a store changes memory in place.
+- **What could now be forged.** A core that made an input of its own, or gave a memory another count, would compile to nothing that shows it. So `LeanBootAudit/Compiled.lean` also reads the Lean
+  code of each core. It refuses one that makes or opens a memory or an input, or looks at an address, but by the few definitions that say in the model what they do.
+- **The form of each text** is in the same audit, with which arguments it borrows, for the three here and the three of Cada that are linked. Any other `extern` is refused, and so is
+  `implemented_by`, here and in the two libraries.
+- **The instructions of each text** are in `scripts/check_memory.py`. It compiles each alone for the target, twice: as a core is compiled, where it has to be the one load or
+  store, and without the optimizer, which can hide that a text reads past a variable.
+- **What is still trusted:** that the two lists say what the Lean definitions mean, and that the compiler does the same where it writes a text out in a core.
+- **An input is a `uint64_t` in the C of the linked calls,** where it was a pointer. The register and what is in it are the same.
 - **No statement of a promise changed.**
 
 ## Open points that need no answer now

@@ -187,7 +187,7 @@ def set (t : @& Input n) (u : @& Input d) (a b attributes more : UInt64) (m : Me
 /-- `SetVariable`, as it is linked. -/
 @[export lean_boot_variables_set]
 def setCall (n d w a b attributes more : UInt64) (t : Input n) (u : Input d) (m : Mem w) : Mem w :=
-  Mem.after t (Mem.after u (set t u a b attributes more m))
+  set t u a b attributes more m
 
 /-- `GetVariable`: leaves the place of the variable. -/
 def find (t : @& Input n) (a b : UInt64) (m : Mem w) : Mem w :=
@@ -196,7 +196,7 @@ def find (t : @& Input n) (a b : UInt64) (m : Mem w) : Mem w :=
 
 /-- `GetVariable`, as it is linked. -/
 @[export lean_boot_variables_find]
-def findCall (n w a b : UInt64) (t : Input n) (m : Mem w) : Mem w := Mem.after t (find t a b m)
+def findCall (n w a b : UInt64) (t : Input n) (m : Mem w) : Mem w := find t a b m
 
 /-- `GetNextVariableName`: leaves the place of the next variable. Word 0 is 1 if there is no variable
 with this name, and word 4 is 0 if there is none after it. -/
@@ -212,7 +212,7 @@ def next (t : @& Input n) (a b : UInt64) (m : Mem w) : Mem w :=
 
 /-- `GetNextVariableName`, as it is linked. -/
 @[export lean_boot_variables_next]
-def nextCall (n w a b : UInt64) (t : Input n) (m : Mem w) : Mem w := Mem.after t (next t a b m)
+def nextCall (n w a b : UInt64) (t : Input n) (m : Mem w) : Mem w := next t a b m
 
 /-- Boot services end. -/
 @[export lean_boot_variables_close]

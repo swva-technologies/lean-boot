@@ -11,7 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             (
                 "lean_boot_saved_kind",
                 "(n: u64, w: u64, bytes: *const u8, words: *mut u64) -> *mut u64",
-                "lean_object *(uint64_t, uint64_t, lean_object *, lean_object *)",
+                "lean_object *(uint64_t, uint64_t, uint64_t, lean_object *)",
             ),
             (
                 "lean_boot_saved_stamp",

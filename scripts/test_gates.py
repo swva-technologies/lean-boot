@@ -19,6 +19,7 @@ AUDIT = ["lake", "env", "lean", "lean/LeanBootAudit/Audit.lean"]
 COMPILED = ["lake", "build", "LeanBootAudit.Compiled"]
 DEPENDENCIES = [sys.executable, "scripts/check_dependencies.py"]
 UNSAFE = [sys.executable, "scripts/check_unsafe.py"]
+TEXTS = [sys.executable, "scripts/check_memory.py"]
 IMAGE = [sys.executable, "scripts/check_image.py"]
 REPRODUCE = [sys.executable, "scripts/reproduce.py"]
 CONFINED = [sys.executable, "scripts/distributions.py", "--confined", "Debian"]
@@ -104,6 +105,14 @@ def plant_module(name, text="", imported=True):
     return change
 
 
+def plant_text(text, definition, instructions):
+    """Adds a C text, and says in the list of the gate that it is these instructions."""
+    def change(tree):
+        plant_module("Impl", USES_MEMORY + DOC + f'@[extern c inline "{text}"]\n{definition}\n')(tree)
+        replace("scripts/check_memory.py", "EXPECTED = {\n", f'EXPECTED = {{\n    "planted": {instructions},\n')(tree)
+    return change
+
+
 def link_specification(attribute):
     """Exports a function that runs a definition from a specification."""
     def change(tree):
@@ -137,6 +146,8 @@ def plant_crate(user, path, name):
 
 
 EXPORT = DOC + "@[export lean_boot_planted] "
+TEXT = DOC + '@[extern c inline "#1"] '
+USES_MEMORY = "import LeanBoot.Memory.Impl\nopen LeanBoot.Core\n"
 ALLOCATOR = """
 extern crate alloc;
 struct Planted;
@@ -191,6 +202,34 @@ CASES = [
     ("a specification that is linked", link_specification(""), COMPILED, "planted is linked, and is in LeanBoot.Clock.Spec"),
     ("a specification that the compiler writes out in linked code", link_specification("@[inline] "),
      COMPILED, "planted is linked, and is in LeanBoot.Clock.Spec"),
+    ("a function that runs in the place of the proved one",
+     plant_module("Impl", DOC + "def other (x : UInt64) : UInt64 := x + 1\n" +
+                  DOC + "@[implemented_by other] def planted (x : UInt64) : UInt64 := x\n"),
+     COMPILED, "planted runs other in its place"),
+    ("a C text that is not on the list", plant_module("Impl", TEXT + "def planted (x : UInt64) : UInt64 := x\n"),
+     COMPILED, "planted is `extern`, and not on the list"),
+    ("a load whose C text is not the one that is listed",
+     replace("lean/LeanBootAudit/Compiled.lean", '((uint8_t const *)#2)[#3]', '((uint16_t const *)#2)[#3]'),
+     COMPILED, "LeanBoot.Core.Input.get does not have the C text"),
+    ("a core that says how many rounds it made",
+     plant_module("Impl", USES_MEMORY + EXPORT + "def planted (w : UInt64) (m : Mem w) : Mem w :=\n"
+                  "  { m.tick with isRounds := (0 = ·), one := ⟨0, rfl⟩ }\n"),
+     COMPILED, "planted uses LeanBoot.Core.Mem"),
+    ("a core that reads its input from another place",
+     plant_module("Impl", USES_MEMORY + EXPORT + "def planted (n : UInt64) (t : Input n) : UInt64 :=\n"
+                  "  if h : 0 < n.toNat then ({ t with address := t.address + 1 } : Input n).get 0 h else 0\n"),
+     COMPILED, "planted uses LeanBoot.Core.Input"),
+    ("a C text whose instructions nobody listed", plant_module("Impl", TEXT + "def planted (x : UInt64) : UInt64 := x\n"),
+     TEXTS, "planted: a C text that is not on the list"),
+    ("a load of more than a byte",
+     plant_text("((uint64_t)((uint16_t const *)#2)[#3])", "def planted {n : UInt64} (t : Input n) (i : UInt64)"
+                " (h : i.toNat < n.toNat) : UInt64 := t.get i h", '["ldrb w0, [x1, x2]"]'),
+     TEXTS, "planted: compiles to"),
+    ("a store that reads past a variable",
+     plant_text("({ uint32_t v = (uint32_t)#4; __builtin_memcpy((uint64_t *)#2 + #3, &v, 8); #2; })",
+                "def planted {w : UInt64} (m : Mem w) (i v : UInt64) (h : i.toNat < w.toNat) : Mem w := m.set i v h",
+                '["mov x0, x1", "str x3, [x1, x2, lsl #3]"]'),
+     TEXTS, "planted: not optimized"),
     ("no docstring", append(PROMISES, "def LeanBoot.planted : Nat := 0\n"), LEAN, "missing doc"),
     ("a wrong checksum", replace(PROMISES, "0xedb88320", "0xedb88321"), LEAN, "Crc32/Refinement.lean"),
     ("a hash whose length lies over the end of its message",

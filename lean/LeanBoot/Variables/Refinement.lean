@@ -218,7 +218,7 @@ theorem gather_eq {byte : UInt64 → UInt64} {i : UInt64} {f : Nat → Nat} (hi 
     (g 5 (by decide)) (g 6 (by decide)) (g 7 (by decide))
 
 /-- The bytes of an input. -/
-def bytesOf {n : UInt64} (t : Input n) : List UInt8 := t.bytes.toList
+noncomputable def bytesOf {n : UInt64} (t : Input n) : List UInt8 := t.bytes.toList
 
 @[simp] theorem bytesOf_length {n : UInt64} (t : Input n) : (bytesOf t).length = n.toNat := by
   simp [bytesOf, t.sized]
@@ -1619,7 +1619,7 @@ noncomputable def Ask.reads (m : Mem w) : Ask → Reply
   | .close => .closed
 
 /-- What the specification says. -/
-def Ask.leads (room : Nat) (s : State) : Ask → State × Reply
+noncomputable def Ask.leads (room : Nat) (s : State) : Ask → State × Reply
   | .set t u a b attributes more =>
     let r := write room s more ⟨(a, b), bytesOf t, attributes, bytesOf u⟩
     (r.1, .wrote r.2)
@@ -1655,7 +1655,7 @@ structure Sizes where
 
 /-- The words before anything was done. -/
 def Sizes.mem (c : Sizes) (earlier : Nat → UInt64) : Mem c.words :=
-  ⟨Array.ofFn fun i : Fin c.words.toNat => earlier i, by simp, c.enough, 0⟩
+  .holding (Array.ofFn fun i : Fin c.words.toNat => earlier i) (by simp) c.enough
 
 /-- What was done with the words so far. -/
 structure Life where
@@ -1669,7 +1669,7 @@ def Life.now (l : Life) (c : Sizes) : Mem c.words :=
   l.asked.foldl Ask.run (start c.words (c.mem l.earlier))
 
 /-- The state that they should lead to. -/
-def Life.leads (l : Life) (room : Nat) : State :=
+noncomputable def Life.leads (l : Life) (room : Nat) : State :=
   l.asked.foldl (fun s a => (a.leads room s).1) fresh
 
 theorem asked_right (r : Real w) (l : List Ask) : ∀ {m : Mem w} {s : State}, At m s → Good (room w) s →
@@ -1712,6 +1712,6 @@ theorem caller_kept : caller.Promise where
 
 theorem starter_kept : starter.Promise where
   equal c _ := (start_did _).1.state_eq c.real
-  bounded _ _ := Nat.le_of_eq (start_did _).2
+  bounded _ _ := Nat.le_of_eq ((start_did _).2.trans (Mem.rounds_holding ..))
 
 end LeanBoot.Core.Variables

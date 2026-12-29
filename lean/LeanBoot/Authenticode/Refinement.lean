@@ -94,11 +94,11 @@ theorem divider_kept : divider.Promise where
   equal s i := by
     have := (places_did (input s.bytes i.1) (s.mem i.2)).1
     rw [input_view] at this
-    simp only [divider, placesCall, Mem.after]
+    simp only [divider, placesCall]
     exact this
   bounded s i := by
     have := (places_did (input s.bytes i.1) (s.mem i.2)).2
-    simp only [divider, placesCall, Mem.after]
-    exact Nat.le_of_eq this
+    simp only [divider, placesCall]
+    exact Nat.le_of_eq (this.trans (s.mem_rounds _))
 
 end LeanBoot.Core.Authenticode

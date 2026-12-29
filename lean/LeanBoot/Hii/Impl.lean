@@ -262,23 +262,23 @@ def typed (t : @& Input n) (kind low high place : UInt64) (m : Mem w) : Mem w :=
 /-- Checks a list. -/
 @[export lean_boot_hii_good]
 def goodCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w :=
-  Mem.after t (if fits n 0 then good t m else put m 0 0)
+  if fits n 0 then good t m else put m 0 0
 
 /-- Reads the header of a package. -/
 @[export lean_boot_hii_package]
 def packageCall (n w place : UInt64) (t : Input n) (m : Mem w) : Mem w :=
-  Mem.after t (if fits n place && package t place then
-    put (put (put m 0 1) 1 (t.at (place + 3))) 2 (place + length t place) else put m 0 0)
+  if fits n place && package t place then
+    put (put (put m 0 1) 1 (t.at (place + 3))) 2 (place + length t place) else put m 0 0
 
 /-- Finds the next package of a type. -/
 @[export lean_boot_hii_typed]
 def typedCall (n w kind low high place : UInt64) (t : Input n) (m : Mem w) : Mem w :=
-  Mem.after t (if fits n place then typed t kind low high place m else put m 0 0)
+  if fits n place then typed t kind low high place m else put m 0 0
 
 /-- Reads all of a package of strings. -/
 @[export lean_boot_hii_strings]
 def stringsCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w :=
-  Mem.after t (if fits n 0 then
+  if fits n 0 then
     let m := strings t 0 n m
     let good := word m 27
     let languages := word m 28
@@ -287,17 +287,17 @@ def stringsCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w :=
     let place := word m 25
     let top := word m 23
     put (put (put (put (put (put m 0 good) 1 languages) 2 language) 3 first) 4 place) 5 top
-  else put m 0 0)
+  else put m 0 0
 
 /-- Finds the block of a number. -/
 @[export lean_boot_hii_named]
 def namedCall (n w number : UInt64) (t : Input n) (m : Mem w) : Mem w :=
-  Mem.after t (if fits n 0 then named t number m else put m 0 0)
+  if fits n 0 then named t number m else put m 0 0
 
 /-- Finds the string of a number. -/
 @[export lean_boot_hii_string]
 def stringCall (n w number : UInt64) (t : Input n) (m : Mem w) : Mem w :=
-  Mem.after t (if fits n 0 then
+  if fits n 0 then
     let m := string t number m
     let good := word m 27
     let wide := word m 8
@@ -305,26 +305,26 @@ def stringCall (n w number : UInt64) (t : Input n) (m : Mem w) : Mem w :=
     let start := word m 9
     let end_ := word m 10
     put (put (put (put (put m 0 good) 1 wide) 2 font) 3 start) 4 end_
-  else put m 0 0)
+  else put m 0 0
 
 /-- Finds the next font. -/
 @[export lean_boot_hii_font]
 def fontCall (n w place : UInt64) (t : Input n) (m : Mem w) : Mem w :=
-  Mem.after t (if fits n place then font t place m else put m 0 0)
+  if fits n place then font t place m else put m 0 0
 
 /-- Finds the end of the name of a font. -/
 @[export lean_boot_hii_face]
 def faceCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w :=
-  Mem.after t (if fits n 0 then
+  if fits n 0 then
     let m := after t n 2 0 1 26 m
     let e := word m 21
     put (put m 0 (if e = 0 then 0 else 1)) 1 e
-  else put m 0 0)
+  else put m 0 0
 
 /-- Reads the header of a keyboard layout. -/
 @[export lean_boot_hii_layout]
 def layoutCall (n w i place : UInt64) (t : Input n) (m : Mem w) : Mem w :=
-  Mem.after t (if fits n place && i < t.half 4 && layout t n place then
-    put (put m 0 1) 1 (place + t.half place) else put m 0 0)
+  if fits n place && i < t.half 4 && layout t n place then
+    put (put m 0 1) 1 (place + t.half place) else put m 0 0
 
 end LeanBoot.Core.Hii

@@ -53,6 +53,6 @@ def read (t : @& Input n) (m : Mem w) : Mem w :=
 
 /-- Reads an option, as it is linked. -/
 @[export lean_boot_option_read]
-def readCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w := Mem.after t (read t m)
+def readCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w := read t m
 
 end LeanBoot.Core.LoadOption

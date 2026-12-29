@@ -22,7 +22,7 @@ structure Sizes where
 
 /-- The words before anything was done. -/
 def Sizes.mem (c : Sizes) (earlier : Nat → UInt64) : Mem c.words :=
-  ⟨Array.ofFn fun i : Fin c.words.toNat => earlier i, by simp, by have := c.enough; omega, 0⟩
+  .holding (Array.ofFn fun i : Fin c.words.toNat => earlier i) (by simp) (by have := c.enough; omega)
 
 /-- What was done with the words so far. -/
 structure Life where
@@ -92,6 +92,7 @@ theorem starter_kept : starter.Promise where
     exact Prod.ext z (funext k.finds)
   bounded c x := by
     obtain ⟨-, -, r⟩ := start_did c.enough x.2 (c.mem x.1)
-    exact Nat.le_of_eq (r.trans (Nat.zero_add _))
+    rw [Sizes.mem, Mem.rounds_holding, Nat.zero_add] at r
+    exact Nat.le_of_eq r
 
 end LeanBoot.Core.Mapping

@@ -703,7 +703,7 @@ attribute [local irreducible] headerSize header gpt mbr Spec.Partition.header Sp
   Spec.Partition.mbr Spec.Partition.headerSize
 
 /-- The words after a block was asked for the size of its header. -/
-def asked (s : Sizes) (block : Nat → UInt8) (earlier : Nat → UInt64) : Mem s.words :=
+noncomputable def asked (s : Sizes) (block : Nat → UInt8) (earlier : Nat → UInt64) : Mem s.words :=
   sizeCall s.bytes s.words (input s.bytes block) (s.mem earlier)
 
 /-- What the call `lean_boot_gpt_size` answers. -/
@@ -715,7 +715,7 @@ theorem sized_did (s : Sizes) (block : Nat → UInt8) (earlier : Nat → UInt64)
     sized s block earlier = Spec.Partition.headerSize (bytes s.bytes.toNat block) := by
   have h := headerSize_eq (input s.bytes block)
   rw [input_view] at h
-  simp only [sized, asked, sizeCall, after_eq, Mem.read_put, UInt64.toNat_ofNat, Nat.reducePow,
+  simp only [sized, asked, sizeCall, Mem.read_put, UInt64.toNat_ofNat, Nat.reducePow,
     Nat.zero_mod, ite_true]
   by_cases z : headerSize (input s.bytes block) = 0
   · rw [ite_eq_left z, h.2.mp z]
@@ -726,7 +726,7 @@ theorem sized_did (s : Sizes) (block : Nat → UInt8) (earlier : Nat → UInt64)
 
 theorem sized_rounds (s : Sizes) (block : Nat → UInt8) (earlier : Nat → UInt64) :
     spent (asked s block earlier) = 0 := by
-  unfold asked sizeCall; rw [after_eq, ← spent_eq, Mem.rounds_put]; rfl
+  unfold asked sizeCall; rw [← spent_eq, Mem.rounds_put, s.mem_rounds]
 
 /-- The linked call `lean_boot_gpt_size` beside its specification. Its input is the block and
 what the words held before. -/
@@ -760,7 +760,7 @@ def Question.answer (s : Sizes) (q : Question) : Except Refusal Header :=
     (bytes s.bytes.toNat q.block)
 
 /-- The words after a header was read. -/
-def headed (s : Sizes) (q : Question) : Mem s.words :=
+noncomputable def headed (s : Sizes) (q : Question) : Mem s.words :=
   headerCall s.bytes s.words q.blocks q.lba q.checksum (input s.bytes q.block) (s.mem q.earlier)
 
 theorem headed_did (s : Sizes) (q : Question) :
@@ -769,8 +769,8 @@ theorem headed_did (s : Sizes) (q : Question) :
   have h := header_did (input s.bytes q.block) q.blocks q.lba q.checksum (s.mem q.earlier)
   rw [input_view] at h
   have e : headed s q = header (input s.bytes q.block) q.blocks q.lba q.checksum
-    (s.mem q.earlier) := by unfold headed headerCall; rw [after_eq]
-  rw [← e, spent_eq (headed s q)] at h
+    (s.mem q.earlier) := rfl
+  rw [← e, spent_eq (headed s q), s.mem_rounds] at h
   unfold Question.answer
   exact ⟨h.1, h.2.1, h.2.2⟩
 
@@ -799,7 +799,7 @@ def Rest.answer (s : Sizes) (q : Question) (r : Rest) : Except Refusal (List Ent
   (q.answer s).bind (Spec.Partition.gpt · r.checksum.toNat (bytes r.size.toNat r.entries))
 
 /-- The words after the entries were read too. -/
-def entered (s : Sizes) (q : Question) (r : Rest) : Mem s.words :=
+noncomputable def entered (s : Sizes) (q : Question) (r : Rest) : Mem s.words :=
   entriesCall r.size s.words r.checksum (input r.size r.entries) (headed s q)
 
 /-- What the call `lean_boot_gpt_entries` answers after the one before it. -/
@@ -811,7 +811,7 @@ theorem entered_did (s : Sizes) (q : Question) (r : Rest) : listed s q r = r.ans
   obtain ⟨h1, h2, h3⟩ := headed_did s q
   have g := gpt_did (input r.size r.entries) r.checksum h2
   have e : entered s q r = gpt (input r.size r.entries) r.checksum (headed s q) := by
-    unfold entered entriesCall; rw [after_eq]
+    unfold entered entriesCall; rfl
   rw [← e, input_view, h1, spent_eq (headed s q), h3, Nat.zero_add,
     spent_eq (entered s q r)] at g
   exact g
@@ -830,7 +830,7 @@ theorem lister_kept : lister.Promise where
   bounded s i := (entered_did s i.1 i.2).2
 
 /-- The words after block 0 was read as an MBR. -/
-def divided (s : Sizes) (block : Nat → UInt8) (earlier : Nat → UInt64) (blocks : UInt64) :
+noncomputable def divided (s : Sizes) (block : Nat → UInt8) (earlier : Nat → UInt64) (blocks : UInt64) :
     Mem s.words :=
   mbrCall s.bytes s.words blocks (input s.bytes block) (s.mem earlier)
 
@@ -845,8 +845,8 @@ theorem divided_did (s : Sizes) (block : Nat → UInt8) (earlier : Nat → UInt6
       spent (divided s block earlier blocks) ≤ 20 := by
   have g := mbr_did (input s.bytes block) blocks (s.mem earlier)
   have e : divided s block earlier blocks = mbr (input s.bytes block) blocks (s.mem earlier) := by
-    unfold divided mbrCall; rw [after_eq]
-  rw [← e, input_view, show (s.mem earlier).rounds = 0 from rfl, Nat.zero_add,
+    unfold divided mbrCall; rfl
+  rw [← e, input_view, s.mem_rounds, Nat.zero_add,
     spent_eq (divided s block earlier blocks)] at g
   exact g
 

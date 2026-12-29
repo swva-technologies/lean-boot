@@ -113,7 +113,7 @@ def startCall (w : UInt64) (m : Mem w) : Mem w :=
 
 /-- Goes on with `n` more bytes of the message. -/
 @[export lean_boot_sha256_update]
-def updateCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w := Mem.after t (update t m)
+def updateCall (n w : UInt64) (t : Input n) (m : Mem w) : Mem w := update t m
 
 /-- Ends the message. -/
 @[export lean_boot_sha256_finish]

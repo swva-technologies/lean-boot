@@ -198,8 +198,8 @@ theorem answer_eq {a : Answer} (s : Shows m a) : answer m = a := by
 /-! ## The two calls as cores -/
 
 /-- The bytes `n`, as the memory a caller hands over. -/
-def input (n : UInt64) (byte : Nat → UInt8) : Input n :=
-  ⟨Array.ofFn fun i : Fin n.toNat => byte i, by simp⟩
+noncomputable def input (n : UInt64) (byte : Nat → UInt8) : Input n :=
+  .holding (Array.ofFn fun i : Fin n.toNat => byte i) (by simp)
 
 /-- Bytes that end where the memory does. -/
 def bytes (n : Nat) (byte : Nat → UInt8) : Bytes := ⟨n, fun i => if i < n then byte i else 0⟩
@@ -209,7 +209,7 @@ theorem input_view (n : UInt64) (byte : Nat → UInt8) :
   unfold Input.view input bytes
   congr 1
   funext i
-  simp only [Array.getD_eq_getD_getElem?, Array.getElem?_ofFn]
+  simp only [Input.bytes_holding, Array.getD_eq_getD_getElem?, Array.getElem?_ofFn]
   split <;> rfl
 
 /-- How much memory a caller hands over. -/
@@ -223,7 +223,7 @@ structure Sizes where
 
 /-- The words as the caller left them: anything at all. -/
 def Sizes.mem (s : Sizes) (earlier : Nat → UInt64) : Mem s.words :=
-  ⟨Array.ofFn fun i : Fin s.words.toNat => earlier i, by simp, s.enough, 0⟩
+  .holding (Array.ofFn fun i : Fin s.words.toNat => earlier i) (by simp) s.enough
 
 /-- The linked call `lean_boot_tree_read` beside its specification. Its input is what the
 bytes hold and what the words held before. -/

@@ -1014,8 +1014,7 @@ theorem finder_kept : finder.Promise where
   bounded s i := by
     have := (next_did (input s.bytes i.byte) i.wide i.label i.start (s.mem i.earlier) s.names).2
     refine Nat.le_trans this ?_
-    show 0 + _ + _ ≤ _
-    rw [Nat.zero_add]; exact Nat.le_refl _
+    rw [s.mem_rounds, Nat.zero_add]; exact Nat.le_refl _
 
 /-- The linked call `lean_boot_names_same` beside its specification. Its input is how long the
 name is, and the words: the entry that was found last and the name. -/
@@ -1035,7 +1034,6 @@ theorem comparer_kept : comparer.Promise where
     exact this
   bounded s i := by
     refine Nat.le_trans (same_did i.1 (s.mem i.2) s.names).2 ?_
-    show 0 + _ ≤ _
-    rw [Nat.zero_add]; exact Nat.le_refl _
+    rw [s.mem_rounds, Nat.zero_add]; exact Nat.le_refl _
 
 end LeanBoot.Core.Names

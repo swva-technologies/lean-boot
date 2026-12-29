@@ -10,7 +10,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         calls: &[(
             "lean_boot_option_read",
             "(n: u64, w: u64, option: *const u8, words: *mut u64) -> *mut u64",
-            "lean_object *(uint64_t, uint64_t, lean_object *, lean_object *)",
+            "lean_object *(uint64_t, uint64_t, uint64_t, lean_object *)",
         )],
     }
     .link()
